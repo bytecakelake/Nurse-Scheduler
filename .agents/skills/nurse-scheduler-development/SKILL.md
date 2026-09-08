@@ -9,7 +9,7 @@ disable-model-invocation: false
 
 ## Purpose
 
-Apply the project requirements in `간호사-3교대-스케줄러-프롬프트.md` whenever inspecting, designing, editing, testing, or reviewing this repository. This is a required engineering workflow, not an optional feature brief.
+Apply the domain requirements in `.agents/skills/nurse-scheduler-requirements/SKILL.md` whenever inspecting, designing, editing, testing, or reviewing this repository. That skill is the authoritative domain specification; this skill defines the implementation workflow.
 
 ## Before Any Code Change
 
@@ -27,22 +27,7 @@ Apply the project requirements in `간호사-3교대-스케줄러-프롬프트.m
 - MiniExcel is strictly limited to monthly schedule import/export; never use Excel as staff-master storage.
 - Solver orchestration should accept explicit staff, wanted-off requests, previous-month carryover, delegates, and random seed inputs.
 - UI code presents state and commands; it must not duplicate solver or persistence rules.
-
-## Domain Rules That Must Not Regress
-
-- Roles are exactly `Leader`, `General`, and `Newbie`.
-- Leaders may work only `D`, `N`, `M`, or `OFF`; `E` is forbidden.
-- General and Newbie staff may work `D`, `E`, `N`, `M`, or `OFF`, subject to all other constraints.
-- Each day requires one Team 1 and one Team 2 worker for each of `D`, `E`, and `N` (six assignments total).
-- `M` requires exactly one assignment on Mondays and Fridays and zero on other days.
-- Wanted-off (`W`) requests are absolute and must result in `OFF`/`W`.
-- Enforce each staff member's maximum consecutive working days, default 4, including previous-month carryover.
-- Allow at most three consecutive `N` shifts; after a night sequence ends, force two consecutive `OFF` days, including carryover effects.
-- Forbid `E -> D` transitions.
-- Team 1 and Team 2 Newbies cannot receive the same working shift on the same day.
-- Leaders must receive two two-night blocks, four `N` assignments total, with the specified off pattern where applicable.
-- Night assignments not covered by Leaders may use only the user-selected General/Newbie delegates.
-- Preserve random seeds and pass them to CP-SAT so different seeds can yield different valid candidates.
+- All Avalonia UI text must use the bundled Pretendard font files under `./NurseScheduler/Assets/fonts/Pretendard`; do not use system, package, or fallback fonts when defining application typography.
 
 ## Implementation Workflow
 
@@ -72,4 +57,4 @@ Run the narrowest relevant executable check immediately after editing, then broa
 - UI/manual-edit tests for real-time validation and confirmation persistence
 - Monthly Excel round-trip tests for values, colors, and summary rows
 
-Before completion, verify that no Excel path handles staff master data, no Leader receives `E`, all changed public contracts have callers/tests updated, and any unverified NativeAOT or platform assumption is reported.
+Before completion, verify that no Excel path handles staff master data, no Leader receives `E`, all application typography uses `./NurseScheduler/Assets/fonts/Pretendard`, all changed public contracts have callers/tests updated, and any unverified NativeAOT or platform assumption is reported.
