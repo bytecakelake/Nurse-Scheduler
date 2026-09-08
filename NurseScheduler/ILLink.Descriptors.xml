@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="Google.OrTools">
+    <!-- CP-SAT 네임스페이스 하위의 모든 타입 보존 -->
+    <type fullname="Google.OrTools.Sat.*" preserve="all" />
+    <!-- SWIG P/Invoke 마샬링용 핵심 래퍼 클래스 보존 -->
+    <type fullname="Google.OrTools.Init.*" preserve="all" />
+  </assembly>
+</linker>
