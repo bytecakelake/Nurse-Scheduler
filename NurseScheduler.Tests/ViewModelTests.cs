@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.ViewModels;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+public class ViewModelTests : IDisposable
+{
+    private readonly string _testDbPath;
+    private readonly DatabaseService _dbService;
+
+    public ViewModelTests()
+    {
+        _testDbPath = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid()}.db");
+        _dbService = new DatabaseService(_testDbPath);
+    }
+
+    [Fact]
+    public void StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
+    {
+        var vm = new StaffManagementViewModel(_dbService);
+        int initialCount = vm.StaffList.Count;
+
+        // Add
+        vm.NameInput = "새로운간호사";
+        vm.SelectedRole = NurseRole.General;
+        vm.SelectedTeam = NurseTeam.Team2;
+        vm.MaxConsecutiveDaysInput = 4;
+
+        vm.SaveStaffCommand.Execute(null);
+
+        Assert.Equal(initialCount + 1, vm.StaffList.Count);
+        var added = vm.StaffList.First(s => s.Name == "새로운간호사");
+        Assert.Equal(NurseRole.General, added.Role);
+        Assert.Equal(NurseTeam.Team2, added.Team);
+
+        // Edit
+        vm.StartEditCommand.Execute(added);
+        Assert.True(vm.IsEditing);
+        Assert.Equal("새로운간호사", vm.NameInput);
+
+        vm.NameInput = "변경된이름";
+        vm.SaveStaffCommand.Execute(null);
+
+        Assert.False(vm.IsEditing);
+        Assert.Contains(vm.StaffList, s => s.Name == "변경된이름");
+
+        // Delete
+        var toDelete = vm.StaffList.First(s => s.Name == "변경된이름");
+        vm.DeleteStaffCommand.Execute(toDelete);
+        Assert.Equal(initialCount, vm.StaffList.Count);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_GenerateAndManualEdit_UpdatesValidationAndPersists()
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 5,
+            RandomSeed = 42
+        };
+
+        // Generate schedule
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasCandidate);
+        Assert.NotEmpty(vm.RosterRows);
+        Assert.Empty(vm.ValidationWarnings);
+
+        // Find a cell and manually change it to violate a rule:
+        // Change a Leader cell to Evening (E)
+        var leaderRow = vm.RosterRows.First(r => r.Staff.Role == NurseRole.Leader);
+        var cell = leaderRow.Cells.First(c => c.Day == 1);
+
+        vm.OnCellShiftChanged(cell, ShiftCodes.Evening);
+
+        Assert.True(cell.IsManualEdit);
+        Assert.NotEmpty(vm.ValidationWarnings);
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName.Contains("Evening"));
+
+        // Confirm and save to DB
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+
+        // Reload from DB
+        var newVm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 5
+        };
+        newVm.CheckAndLoadConfirmedSchedule();
+
+        Assert.True(newVm.HasConfirmedSchedule);
+        var reloadedLeaderRow = newVm.RosterRows.First(r => r.Staff.Role == NurseRole.Leader);
+        var reloadedCell = reloadedLeaderRow.Cells.First(c => c.Day == 1);
+        Assert.Equal(ShiftCodes.Evening, reloadedCell.ShiftCode);
+        Assert.True(reloadedCell.IsManualEdit);
+    }
+
+    public void Dispose()
+    {
+        _dbService.Dispose();
+        if (File.Exists(_testDbPath))
+        {
+            try { File.Delete(_testDbPath); } catch { }
+        }
+    }
+}
+

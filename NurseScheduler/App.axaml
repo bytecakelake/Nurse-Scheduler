@@ -2,14 +2,37 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="NurseScheduler.App"
              xmlns:local="using:NurseScheduler"
-             RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             RequestedThemeVariant="Light">
 
     <Application.DataTemplates>
         <local:ViewLocator />
     </Application.DataTemplates>
 
+    <Application.Resources>
+        <FontFamily x:Key="PretendardFont">avares://NurseScheduler/Assets/fonts/Pretendard#Pretendard</FontFamily>
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme />
+        
+        <!-- Global Typography using bundled Pretendard font -->
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
+        <Style Selector="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
+        <Style Selector="Button">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
+        <Style Selector="ContentControl">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        </Style>
     </Application.Styles>
 </Application>

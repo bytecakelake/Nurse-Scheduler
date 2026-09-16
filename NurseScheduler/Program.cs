@@ -1,5 +1,5 @@
-﻿using Avalonia;
 using System;
+using Avalonia;
 
 namespace NurseScheduler;
 
@@ -19,6 +19,5 @@ sealed class Program
 #if DEBUG
             .WithDeveloperTools()
 #endif
-            .WithInterFont()
             .LogToTrace();
 }

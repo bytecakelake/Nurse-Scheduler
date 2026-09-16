@@ -1,22 +1,310 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:NurseScheduler.ViewModels"
+        xmlns:m="using:NurseScheduler.Models"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
         x:Class="NurseScheduler.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
-        Title="NurseScheduler">
+        Title="NurseScheduler v1.0 - 3교대 간호사 자동 배치 시스템"
+        Width="1280" Height="850"
+        WindowStartupLocation="CenterScreen">
 
     <Design.DataContext>
-        <!-- This only sets the DataContext for the previewer in an IDE,
-             to set the actual DataContext for runtime, set the DataContext property in code (look at App.axaml.cs) -->
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <TextBox Text="{Binding Greeting}"
-             HorizontalAlignment="Center"
-             VerticalAlignment="Center" />
+    <Grid RowDefinitions="Auto, *">
+        <!-- Top Navigation Header -->
+        <Border Grid.Row="0" Background="#1E293B" Padding="16,12">
+            <Grid ColumnDefinitions="Auto, *, Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock Text="🏥 NurseScheduler" FontSize="20" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
+                    <Border Background="#3B82F6" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock Text="v1.0 (NativeAOT)" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                    </Border>
+                </StackPanel>
 
+                <!-- Navigation Tabs -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Content="📅 월간 스케줄 편성"
+                            Command="{Binding SwitchToRosterTabCommand}"
+                            Background="{Binding SelectedTabIndex, Converter={x:Null}}"
+                            Foreground="White" FontWeight="SemiBold" Padding="14,8" />
+                    <Button Content="👥 간호사 인력 관리"
+                            Command="{Binding SwitchToStaffTabCommand}"
+                            Foreground="White" FontWeight="SemiBold" Padding="14,8" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Content Area -->
+        <Carousel Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex}">
+            <!-- TAB 0: Roster Scheduler -->
+            <Grid Margin="16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
+                <!-- Control Bar -->
+                <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Year/Month Selector -->
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Text="대상 연월:" FontWeight="Bold" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" Width="90" />
+                            <TextBlock Text="년" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="70" />
+                            <TextBlock Text="월" VerticalAlignment="Center" />
+                            <Button Content="조회/새로고침" Command="{Binding RefreshMonthCommand}" Margin="6,0,0,0" />
+                        </StackPanel>
+
+                        <!-- Seed Configuration -->
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Text="랜덤 시드:" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding RandomSeed}" Width="90" VerticalAlignment="Center" />
+                            <Button Content="🎲 시드 변경" Command="{Binding RandomizeSeedCommand}" />
+                        </StackPanel>
+
+                        <!-- Action Buttons -->
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="⚡ 스케줄 자동 생성"
+                                    Command="{Binding GenerateScheduleCommand}"
+                                    IsEnabled="{Binding !IsGenerating}"
+                                    Background="#2563EB" Foreground="White" FontWeight="Bold" Padding="16,8" />
+                            <Button Content="💾 확정 저장 (SQLite)"
+                                    Command="{Binding ConfirmScheduleCommand}"
+                                    IsEnabled="{Binding HasCandidate}"
+                                    Background="#059669" Foreground="White" FontWeight="Bold" Padding="14,8" />
+                            <Button Content="📊 Excel 내보내기"
+                                    Command="{Binding ExportToExcelCommand}"
+                                    IsEnabled="{Binding HasCandidate}" />
+                        </StackPanel>
+                    </WrapPanel>
+                </Border>
+
+                <!-- Configuration & Status Banner -->
+                <Grid Grid.Row="1" ColumnDefinitions="*, Auto" Margin="0,0,0,10">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                            <TextBlock Text="{Binding StatusMessage}" Foreground="#1E40AF" FontWeight="Medium" />
+                        </Border>
+
+                        <!-- Diagnostics (if any) -->
+                        <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,2">
+                                        <TextBlock Text="{Binding}" Foreground="#DC2626" FontSize="12" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Night Delegates Quick Selector -->
+                    <Expander Grid.Column="1" Header="야간 대리자(Night Delegates) 설정" IsExpanded="False" Margin="10,0,0,0">
+                        <ScrollViewer MaxHeight="180">
+                            <ItemsControl ItemsSource="{Binding NightDelegateList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DelegateSelectionItem">
+                                        <CheckBox IsChecked="{Binding IsSelected}" Margin="4,2">
+                                            <TextBlock Text="{Binding Staff.Name, StringFormat='{}{0}'}" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Expander>
+                </Grid>
+
+                <!-- Schedule Preview Table -->
+                <Border Grid.Row="2" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="4">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- Roster Table Header -->
+                            <Border Background="#F1F5F9" Padding="8,6" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="140, 80, 80, *">
+                                    <TextBlock Grid.Column="0" Text="이름" FontWeight="Bold" HorizontalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="팀" FontWeight="Bold" HorizontalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="역할" FontWeight="Bold" HorizontalAlignment="Center" />
+                                    <TextBlock Grid.Column="3" Text="일별 근무표 (1일 ~ 말일)" FontWeight="Bold" HorizontalAlignment="Center" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Staff Schedule Rows -->
+                            <ItemsControl ItemsSource="{Binding RosterRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RosterRowViewModel">
+                                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,4">
+                                            <Grid ColumnDefinitions="140, 80, 80, Auto, Auto">
+                                                <TextBlock Grid.Column="0" Text="{Binding Staff.Name}" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Staff.Team}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Staff.Role}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+
+                                                <!-- Day Cells -->
+                                                <ItemsControl Grid.Column="3" ItemsSource="{Binding Cells}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:RosterCellViewModel">
+                                                            <Border Width="32" Height="30"
+                                                                    Background="{Binding BackgroundColor}"
+                                                                    BorderBrush="{Binding HasWarning, Converter={x:Null}}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="3"
+                                                                    ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
+                                                                <TextBox Text="{Binding ShiftCode, Mode=TwoWay}"
+                                                                         FontSize="11"
+                                                                         FontWeight="{Binding IsBold}"
+                                                                         Foreground="{Binding TextColor}"
+                                                                         Background="Transparent"
+                                                                         BorderThickness="0"
+                                                                         HorizontalContentAlignment="Center"
+                                                                         VerticalContentAlignment="Center"
+                                                                         MaxLength="3" />
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <!-- Counts Summary -->
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TotalWorkCount, StringFormat='근무:{0}'}" FontWeight="Bold" Foreground="#1E293B" />
+                                                    <TextBlock Text="{Binding NCount, StringFormat='(N:{0})'}" Foreground="#D97706" />
+                                                    <TextBlock Text="{Binding OffCount, StringFormat='(OFF:{0})'}" Foreground="#64748B" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Daily Staffing Summary Rows -->
+                            <Border Background="#F8FAFC" BorderBrush="#94A3B8" BorderThickness="0,2,0,0" Margin="0,8,0,0" Padding="4,6">
+                                <ItemsControl ItemsSource="{Binding SummaryRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:DailySummaryRowViewModel">
+                                            <Grid ColumnDefinitions="300, Auto" Margin="0,2">
+                                                <TextBlock Grid.Column="0" Text="{Binding SummaryType}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <ItemsControl Grid.Column="1" ItemsSource="{Binding DailyCounts}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Width="32" Height="22" Background="#E2E8F0" CornerRadius="2">
+                                                                <TextBlock Text="{Binding}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Validation Warnings Bottom Bar -->
+                <Border Grid.Row="3" Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,8,0,0"
+                        IsVisible="{Binding ValidationWarnings.Count}">
+                    <Expander Header="{Binding ValidationWarnings.Count, StringFormat='⚠️ 실시간 제약조건 위반 경고 ({0}건)'}" IsExpanded="False">
+                        <ScrollViewer MaxHeight="120">
+                            <ItemsControl ItemsSource="{Binding ValidationWarnings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:ValidationWarning">
+                                        <TextBlock Text="{Binding Message, StringFormat='• {0}'}" Foreground="#B45309" FontSize="12" Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Expander>
+                </Border>
+            </Grid>
+
+            <!-- TAB 1: Staff Master Management -->
+            <Grid Margin="16" ColumnDefinitions="*, 360" DataContext="{Binding StaffManagementVm}" x:DataType="vm:StaffManagementViewModel">
+                <!-- Left: Staff List -->
+                <Border Grid.Column="0" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,12,0">
+                    <Grid RowDefinitions="Auto, *">
+                        <TextBlock Grid.Row="0" Text="간호사 인력 목록 (SQLite)" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+
+                        <ScrollViewer Grid.Row="1">
+                            <ItemsControl ItemsSource="{Binding StaffList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:StaffMemberEntity">
+                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+                                            <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto">
+                                                <TextBlock Grid.Column="0" Text="{Binding Id, StringFormat='[#{0}]'}" Foreground="#64748B" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                                                <Border Grid.Column="2" Background="#DBEAFE" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Team}" FontSize="12" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                                                </Border>
+                                                <Border Grid.Column="3" Background="#FEF3C7" CornerRadius="4" Padding="6,2" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Role}" FontSize="12" Foreground="#B45309" FontWeight="SemiBold" />
+                                                </Border>
+
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                                                    <Button Content="수정"
+                                                            Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).StartEditCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Padding="10,4" />
+                                                    <Button Content="삭제"
+                                                            Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).DeleteStaffCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Foreground="#EF4444" Padding="10,4" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- Right: Add / Edit Form -->
+                <Border Grid.Column="1" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="간호사 등록 / 수정" FontSize="16" FontWeight="Bold" />
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="이름:" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" PlaceholderText="간호사 이름 입력" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="역할 (Role):" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding AvailableRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch" />
+                            <TextBlock Text="* Leader: E 근무 불가, 월 4회 N(2연속 2블록)" FontSize="11" Foreground="#64748B" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="소속 팀 (Team):" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="최대 연속 근무일 (Max Consecutive Days):" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" />
+                            <TextBlock Text="* 기본값 4일 (4일 연속 근무 후 필수 1일 휴무)" FontSize="11" Foreground="#64748B" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                            <Button Content="저장하기" Command="{Binding SaveStaffCommand}" Background="#2563EB" Foreground="White" FontWeight="Bold" Padding="18,8" />
+                            <Button Content="취소" Command="{Binding ResetFormCommand}" Padding="14,8" />
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding StatusMessage}" Foreground="#2563EB" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Carousel>
+    </Grid>
 </Window>

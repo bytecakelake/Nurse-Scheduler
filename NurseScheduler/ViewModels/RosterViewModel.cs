@@ -1,0 +1,508 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Scheduler;
+
+namespace NurseScheduler.ViewModels;
+
+public partial class DelegateSelectionItem : ObservableObject
+{
+    public StaffMemberEntity Staff { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public DelegateSelectionItem(StaffMemberEntity staff, bool isSelected = false)
+    {
+        Staff = staff;
+        _isSelected = isSelected;
+    }
+}
+
+public partial class RosterCellViewModel : ObservableObject
+{
+    public uint StaffId { get; }
+    public int Day { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundColor))]
+    [NotifyPropertyChangedFor(nameof(TextColor))]
+    [NotifyPropertyChangedFor(nameof(IsBold))]
+    private string _shiftCode = ShiftCodes.Off;
+
+    [ObservableProperty]
+    private bool _isManualEdit;
+
+    [ObservableProperty]
+    private bool _hasWarning;
+
+    public string BackgroundColor => ShiftCode switch
+    {
+        ShiftCodes.Evening => "#FF9900", // bright orange
+        ShiftCodes.Night => "#FFFF00",   // bright yellow
+        ShiftCodes.Mid => "#2F5597",     // dark navy
+        ShiftCodes.Day => "#E8F5E9",     // light green
+        ShiftCodes.WantedOff => "#FFCDD2", // light red
+        _ => "#F0F0F0"                   // light grey
+    };
+
+    public string TextColor => ShiftCode switch
+    {
+        ShiftCodes.Mid => "#FFFFFF", // bold white text
+        _ => "#000000"
+    };
+
+    public string IsBold => ShiftCode == ShiftCodes.Mid ? "Bold" : "Normal";
+
+    public RosterCellViewModel(uint staffId, int day, string shiftCode = ShiftCodes.Off, bool isManualEdit = false)
+    {
+        StaffId = staffId;
+        Day = day;
+        _shiftCode = shiftCode;
+        _isManualEdit = isManualEdit;
+    }
+}
+
+public partial class RosterRowViewModel : ObservableObject
+{
+    public StaffMemberEntity Staff { get; }
+
+    [ObservableProperty]
+    private ObservableCollection<RosterCellViewModel> _cells = [];
+
+    [ObservableProperty]
+    private int _dCount;
+
+    [ObservableProperty]
+    private int _eCount;
+
+    [ObservableProperty]
+    private int _nCount;
+
+    [ObservableProperty]
+    private int _mCount;
+
+    [ObservableProperty]
+    private int _offCount;
+
+    [ObservableProperty]
+    private int _totalWorkCount;
+
+    public RosterRowViewModel(StaffMemberEntity staff, IEnumerable<RosterCellViewModel> cells)
+    {
+        Staff = staff;
+        _cells = new ObservableCollection<RosterCellViewModel>(cells);
+        RecalculateCounts();
+    }
+
+    public void RecalculateCounts()
+    {
+        DCount = Cells.Count(c => c.ShiftCode == ShiftCodes.Day);
+        ECount = Cells.Count(c => c.ShiftCode == ShiftCodes.Evening);
+        NCount = Cells.Count(c => c.ShiftCode == ShiftCodes.Night);
+        MCount = Cells.Count(c => c.ShiftCode == ShiftCodes.Mid);
+        OffCount = Cells.Count(c => ShiftCodes.IsOff(c.ShiftCode));
+        TotalWorkCount = DCount + ECount + NCount + MCount;
+    }
+}
+
+public partial class DailySummaryRowViewModel : ObservableObject
+{
+    public string SummaryType { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    private ObservableCollection<int> _dailyCounts = [];
+}
+
+public partial class RosterViewModel : ViewModelBase
+{
+    private readonly DatabaseService _databaseService;
+    private readonly CpSatSchedulerEngine _schedulerEngine;
+    private readonly RosterExcelService _excelService;
+
+    public RosterViewModel(DatabaseService databaseService)
+    {
+        _databaseService = databaseService;
+        _schedulerEngine = new CpSatSchedulerEngine();
+        _excelService = new RosterExcelService();
+
+        var today = DateTime.Today;
+        _selectedYear = today.Year;
+        _selectedMonth = today.Month;
+
+        LoadStaffAndSetupMonth();
+    }
+
+    [ObservableProperty]
+    private int _selectedYear;
+
+    [ObservableProperty]
+    private int _selectedMonth;
+
+    [ObservableProperty]
+    private int _randomSeed = 42;
+
+    [ObservableProperty]
+    private bool _isGenerating;
+
+    [ObservableProperty]
+    private bool _hasCandidate;
+
+    [ObservableProperty]
+    private bool _hasConfirmedSchedule;
+
+    [ObservableProperty]
+    private string _statusMessage = "스케줄을 생성하거나 저장된 스케줄을 불러오세요.";
+
+    [ObservableProperty]
+    private ObservableCollection<StaffMemberEntity> _staffList = [];
+
+    [ObservableProperty]
+    private ObservableCollection<DelegateSelectionItem> _nightDelegateList = [];
+
+    [ObservableProperty]
+    private ObservableCollection<RosterRowViewModel> _rosterRows = [];
+
+    [ObservableProperty]
+    private ObservableCollection<DailySummaryRowViewModel> _summaryRows = [];
+
+    [ObservableProperty]
+    private ObservableCollection<ValidationWarning> _validationWarnings = [];
+
+    [ObservableProperty]
+    private ObservableCollection<string> _diagnosticBottlenecks = [];
+
+    [ObservableProperty]
+    private ObservableCollection<int> _daysHeader = [];
+
+    public int[] AvailableYears { get; } = [2025, 2026, 2027, 2028, 2029, 2030];
+    public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    public string[] ShiftOptions { get; } = [ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night, ShiftCodes.Mid, ShiftCodes.Off, ShiftCodes.WantedOff];
+
+    public void LoadStaffAndSetupMonth()
+    {
+        var staff = _databaseService.GetAllStaff();
+        StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+
+        // Populate night delegates selection (General/Newbie staff)
+        var nonLeaders = staff.Where(s => s.Role != NurseRole.Leader).ToList();
+        var delegateItems = nonLeaders.Select(s => new DelegateSelectionItem(s, isSelected: true)).ToList();
+        NightDelegateList = new ObservableCollection<DelegateSelectionItem>(delegateItems);
+
+        // Days in month
+        int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, days));
+
+        // Check if there is already a confirmed schedule in SQLite
+        CheckAndLoadConfirmedSchedule();
+    }
+
+    [RelayCommand]
+    private void RefreshMonth()
+    {
+        int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, days));
+        CheckAndLoadConfirmedSchedule();
+    }
+
+    [RelayCommand]
+    private void RandomizeSeed()
+    {
+        RandomSeed = new Random().Next(1, 999999);
+    }
+
+    public void CheckAndLoadConfirmedSchedule()
+    {
+        var confirmed = _databaseService.GetConfirmedSchedule(SelectedYear, SelectedMonth);
+        if (confirmed.Count > 0)
+        {
+            var assignments = confirmed
+                .GroupBy(c => c.StaffMemberId)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c.ShiftCode));
+
+            var manualEdits = confirmed
+                .Where(c => c.IsManualEdit)
+                .GroupBy(c => c.StaffMemberId)
+                .ToDictionary(g => g.Key, g => g.Select(c => c.Day).ToHashSet());
+
+            DisplaySchedule(assignments, manualEdits);
+            HasConfirmedSchedule = true;
+            HasCandidate = true;
+            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.";
+        }
+        else
+        {
+            HasConfirmedSchedule = false;
+            HasCandidate = false;
+            RosterRows.Clear();
+            SummaryRows.Clear();
+            ValidationWarnings.Clear();
+            DiagnosticBottlenecks.Clear();
+            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.";
+        }
+    }
+
+    [RelayCommand]
+    private async Task GenerateScheduleAsync()
+    {
+        if (StaffList.Count < 6)
+        {
+            StatusMessage = "최소 6명 이상의 간호사가 필요합니다.";
+            return;
+        }
+
+        IsGenerating = true;
+        StatusMessage = "Google OR-Tools CP-SAT 솔버로 스케줄을 최적화하는 중...";
+        ValidationWarnings.Clear();
+        DiagnosticBottlenecks.Clear();
+
+        var selectedDelegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+        var carryover = _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList);
+
+        var request = new ScheduleRequest
+        {
+            Year = SelectedYear,
+            Month = SelectedMonth,
+            StaffMembers = StaffList.ToList(),
+            WantedRequests = wanted,
+            LeaderNightDelegates = selectedDelegates,
+            Carryover = carryover,
+            RandomSeed = RandomSeed
+        };
+
+        var result = await Task.Run(() => _schedulerEngine.GenerateSchedule(request));
+
+        IsGenerating = false;
+
+        if (result.IsFeasible)
+        {
+            HasCandidate = true;
+            DisplaySchedule(result.Assignments);
+            ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
+            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄 생성이 완료되었습니다! (경고: {result.Warnings.Count}건)";
+        }
+        else
+        {
+            HasCandidate = false;
+            StatusMessage = result.ErrorMessage ?? "스케줄 생성 실패";
+            DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
+        }
+    }
+
+    private void DisplaySchedule(
+        Dictionary<uint, Dictionary<int, string>> assignments,
+        Dictionary<uint, HashSet<int>>? manualEdits = null)
+    {
+        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        var rows = new List<RosterRowViewModel>();
+
+        foreach (var staff in StaffList)
+        {
+            var cells = new List<RosterCellViewModel>();
+            for (int d = 1; d <= daysInMonth; d++)
+            {
+                string shift = ShiftCodes.Off;
+                if (assignments.TryGetValue(staff.Id, out var dayMap) && dayMap.TryGetValue(d, out var code))
+                {
+                    shift = code;
+                }
+
+                bool isManual = manualEdits != null &&
+                                manualEdits.TryGetValue(staff.Id, out var daySet) &&
+                                daySet.Contains(d);
+
+                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual));
+            }
+
+            rows.Add(new RosterRowViewModel(staff, cells));
+        }
+
+        RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
+        UpdateSummaryRows();
+        RunRealTimeValidation();
+    }
+
+    public void OnCellShiftChanged(RosterCellViewModel cell, string newShift)
+    {
+        if (cell.ShiftCode == newShift) return;
+
+        cell.ShiftCode = newShift;
+        cell.IsManualEdit = true;
+
+        var row = RosterRows.FirstOrDefault(r => r.Staff.Id == cell.StaffId);
+        row?.RecalculateCounts();
+
+        UpdateSummaryRows();
+        RunRealTimeValidation();
+    }
+
+    private void UpdateSummaryRows()
+    {
+        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        var dCounts = new List<int>();
+        var eCounts = new List<int>();
+        var nCounts = new List<int>();
+        var mCounts = new List<int>();
+        var offCounts = new List<int>();
+
+        for (int d = 1; d <= daysInMonth; d++)
+        {
+            int dTotal = 0, eTotal = 0, nTotal = 0, mTotal = 0, offTotal = 0;
+            foreach (var row in RosterRows)
+            {
+                var cell = row.Cells.FirstOrDefault(c => c.Day == d);
+                string code = cell?.ShiftCode ?? ShiftCodes.Off;
+                switch (code)
+                {
+                    case ShiftCodes.Day: dTotal++; break;
+                    case ShiftCodes.Evening: eTotal++; break;
+                    case ShiftCodes.Night: nTotal++; break;
+                    case ShiftCodes.Mid: mTotal++; break;
+                    default: offTotal++; break;
+                }
+            }
+
+            dCounts.Add(dTotal);
+            eCounts.Add(eTotal);
+            nCounts.Add(nTotal);
+            mCounts.Add(mTotal);
+            offCounts.Add(offTotal);
+        }
+
+        var list = new List<DailySummaryRowViewModel>
+        {
+            new() { SummaryType = "Day (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
+            new() { SummaryType = "Evening (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
+            new() { SummaryType = "Night (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
+            new() { SummaryType = "Mid (M)", DailyCounts = new ObservableCollection<int>(mCounts) },
+            new() { SummaryType = "Off (OFF)", DailyCounts = new ObservableCollection<int>(offCounts) },
+        };
+
+        SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
+    }
+
+    private void RunRealTimeValidation()
+    {
+        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        var assignments = new Dictionary<uint, Dictionary<int, string>>();
+
+        foreach (var row in RosterRows)
+        {
+            assignments[row.Staff.Id] = [];
+            foreach (var cell in row.Cells)
+            {
+                assignments[row.Staff.Id][cell.Day] = cell.ShiftCode;
+            }
+        }
+
+        var delegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+        var carryover = _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList);
+
+        var warnings = RosterValidator.ValidateRoster(
+            SelectedYear,
+            SelectedMonth,
+            StaffList,
+            assignments,
+            wanted,
+            delegates,
+            carryover
+        );
+
+        ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);
+
+        // Highlight cells that have warnings
+        var warningStaffDays = warnings
+            .Where(w => w.StaffMemberId.HasValue && w.Day.HasValue)
+            .Select(w => (StaffId: w.StaffMemberId!.Value, Day: w.Day!.Value))
+            .ToHashSet();
+
+        foreach (var row in RosterRows)
+        {
+            foreach (var cell in row.Cells)
+            {
+                cell.HasWarning = warningStaffDays.Contains((cell.StaffId, cell.Day));
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void ConfirmSchedule()
+    {
+        if (!HasCandidate || RosterRows.Count == 0)
+        {
+            StatusMessage = "저장할 스케줄이 없습니다.";
+            return;
+        }
+
+        var assignments = new Dictionary<uint, Dictionary<int, string>>();
+        var manualEdits = new Dictionary<uint, HashSet<int>>();
+
+        foreach (var row in RosterRows)
+        {
+            assignments[row.Staff.Id] = [];
+            manualEdits[row.Staff.Id] = [];
+
+            foreach (var cell in row.Cells)
+            {
+                assignments[row.Staff.Id][cell.Day] = cell.ShiftCode;
+                if (cell.IsManualEdit)
+                {
+                    manualEdits[row.Staff.Id].Add(cell.Day);
+                }
+            }
+        }
+
+        _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
+        HasConfirmedSchedule = true;
+        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄이 SQLite 데이터베이스에 확정 저장되었습니다!";
+    }
+
+    [RelayCommand]
+    private void ExportToExcel(string? targetPath = null)
+    {
+        if (RosterRows.Count == 0)
+        {
+            StatusMessage = "내보낼 스케줄이 없습니다.";
+            return;
+        }
+
+        string path = targetPath ?? $"NurseSchedule_{SelectedYear}_{SelectedMonth:D2}.xlsx";
+
+        var assignments = new Dictionary<uint, Dictionary<int, string>>();
+        foreach (var row in RosterRows)
+        {
+            assignments[row.Staff.Id] = [];
+            foreach (var cell in row.Cells)
+            {
+                assignments[row.Staff.Id][cell.Day] = cell.ShiftCode;
+            }
+        }
+
+        _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
+        StatusMessage = $"Excel 파일로 내보냈습니다: {path}";
+    }
+
+    [RelayCommand]
+    private void ImportFromExcel(string filePath)
+    {
+        if (!System.IO.File.Exists(filePath))
+        {
+            StatusMessage = "지정한 파일이 존재하지 않습니다.";
+            return;
+        }
+
+        var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
+        DisplaySchedule(assignments);
+        HasCandidate = true;
+        StatusMessage = $"Excel 파일({System.IO.Path.GetFileName(filePath)})에서 스케줄을 성공적으로 불러왔습니다.";
+    }
+}

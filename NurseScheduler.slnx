@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="NurseScheduler/NurseScheduler.csproj" />
+  <Project Path="NurseScheduler.Tests/NurseScheduler.Tests.csproj" />
 </Solution>
