@@ -30,7 +30,7 @@ Use MiniExcel only for monthly roster schedule import/export. Staff master data,
 1. Manage staff master records with GUI CRUD operations.
 2. Select target year/month and enter member-specific wanted-off requests (`W`).
 3. Load the previous month's final schedule for at least the last four days of work and relevant night-sequence carryover.
-4. Configure Leader night-sharing delegates and a random seed.
+4. Configure Leader night-sharing delegates (selecting General/Newbie staff designated to cover additional Night shifts beyond the 4-Night Leader limit) and a random seed.
 5. Generate randomized CP-SAT schedule candidates and preview them.
 6. Confirm the selected candidate and store it in SQLite.
 7. Permit manual edits to confirmed schedules with real-time constraint validation warnings.
@@ -58,7 +58,7 @@ The scheduling engine must accept:
 - `previous_schedule`: previous month's final schedule context, including the last four days
 - `staff_members`: staff loaded from SQLite.Framework
 - `wanted_requests`: member-specific wanted-off requests
-- `leader_night_delegates`: user-selected General/Newbie staff allowed to cover delegated Leader night shifts
+- `leader_night_delegates`: user-selected General/Newbie staff designated to cover additional Night shifts beyond the Leader's 4-Night limit
 - `random_seed`: seed passed to CP-SAT solver parameters
 
 ## Hard Constraints
@@ -68,8 +68,8 @@ All of the following are strict constraints, not preferences:
 - Each day has exactly one Team 1 and one Team 2 worker for each of `D`, `E`, and `N`, for six assignments total.
 - `M` has exactly one assignment on Mondays and Fridays and zero assignments on all other days.
 - Leaders cannot receive `E`.
-- Each Leader receives exactly two two-consecutive-night blocks, four `N` assignments total, with the required off pattern where applicable.
-- Night shifts not covered by Leaders are assigned only to selected night delegates.
+- Each Leader receives strictly four `N` assignments total per month (exactly two two-consecutive-night blocks), with the required off pattern where applicable.
+- All additional Night shifts not covered by Leaders are assigned strictly to user-selected night delegates designated during schedule generation.
 - Wanted-off requests are absolute and produce `OFF`/`W`.
 - Working-day continuity must satisfy `C_prev + C_curr <= 4`, with mandatory `OFF` after four consecutive working days.
 - No more than three consecutive `N` shifts are allowed.
