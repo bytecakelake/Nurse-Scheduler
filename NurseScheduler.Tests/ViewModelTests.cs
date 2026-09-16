@@ -104,6 +104,48 @@ public class ViewModelTests : IDisposable
         Assert.True(reloadedCell.IsManualEdit);
     }
 
+    [Fact]
+    public void RosterViewModel_CalculatesAdditionalNightStaffCount()
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 5
+        };
+
+        vm.RefreshMonthCommand.Execute(null);
+
+        Assert.Equal(54, vm.AdditionalNightShiftCount);
+        Assert.Equal(4, vm.RequiredAdditionalStaffCount);
+        Assert.Equal(8, vm.SelectedNightDelegateCount);
+
+        vm.NightDelegateList[0].IsSelected = false;
+
+        Assert.Equal(7, vm.SelectedNightDelegateCount);
+        Assert.Contains("필요 인원 4명", vm.AdditionalStaffMessage);
+    }
+
+    [Fact]
+    public void WantedOffViewModel_SavesMonthlySelection()
+    {
+        var vm = new WantedOffViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 7
+        };
+        vm.LoadMonth();
+
+        var firstCell = vm.WantedOffRows[0].Cells.First(cell => cell.Day == 10);
+        firstCell.ToggleCommand.Execute(null);
+
+        var saved = _dbService.GetWantedOffs(2026, 7);
+
+        Assert.Single(saved);
+        Assert.Equal(firstCell.StaffId, saved[0].StaffMemberId);
+        Assert.Equal(10, saved[0].Day);
+        Assert.Equal(ShiftCodes.Off, saved[0].ShiftCode);
+    }
+
     public void Dispose()
     {
         _dbService.Dispose();

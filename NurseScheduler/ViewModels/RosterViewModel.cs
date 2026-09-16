@@ -159,7 +159,7 @@ public partial class RosterViewModel : ViewModelBase
     private bool _hasConfirmedSchedule;
 
     [ObservableProperty]
-    private string _statusMessage = "스케줄을 생성하거나 저장된 스케줄을 불러오세요.";
+    private string _statusMessage = "스케줄을 만들거나 저장된 스케줄을 불러오세요.";
 
     [ObservableProperty]
     private ObservableCollection<StaffMemberEntity> _staffList = [];
@@ -182,6 +182,30 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     private ObservableCollection<int> _daysHeader = [];
 
+    [ObservableProperty]
+    private int _additionalNightShiftCount;
+
+    [ObservableProperty]
+    private int _requiredAdditionalStaffCount;
+
+    [ObservableProperty]
+    private int _selectedNightDelegateCount;
+
+    public string AdditionalStaffMessage =>
+        RequiredAdditionalStaffCount == 0
+            ? "추가 야간근무가 필요하지 않습니다."
+            : $"추가 야간근무 필요 인원 {RequiredAdditionalStaffCount}명 · 지정 인원 {SelectedNightDelegateCount}명";
+
+    private void UpdateAdditionalStaffCount()
+    {
+        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        int leaderCount = StaffList.Count(staff => staff.Role == NurseRole.Leader);
+        AdditionalNightShiftCount = Math.Max(0, (daysInMonth * 2) - (leaderCount * 4));
+        RequiredAdditionalStaffCount = (int)Math.Ceiling(AdditionalNightShiftCount / 15d);
+        SelectedNightDelegateCount = NightDelegateList.Count(item => item.IsSelected);
+        OnPropertyChanged(nameof(AdditionalStaffMessage));
+    }
+
     public int[] AvailableYears { get; } = [2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     public string[] ShiftOptions { get; } = [ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night, ShiftCodes.Mid, ShiftCodes.Off, ShiftCodes.WantedOff];
@@ -194,7 +218,12 @@ public partial class RosterViewModel : ViewModelBase
         // Populate night delegates selection (General/Newbie staff)
         var nonLeaders = staff.Where(s => s.Role != NurseRole.Leader).ToList();
         var delegateItems = nonLeaders.Select(s => new DelegateSelectionItem(s, isSelected: true)).ToList();
+        foreach (var item in delegateItems)
+        {
+            item.PropertyChanged += (_, _) => UpdateAdditionalStaffCount();
+        }
         NightDelegateList = new ObservableCollection<DelegateSelectionItem>(delegateItems);
+        UpdateAdditionalStaffCount();
 
         // Days in month
         int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
@@ -209,6 +238,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
         DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, days));
+        UpdateAdditionalStaffCount();
         CheckAndLoadConfirmedSchedule();
     }
 
@@ -259,7 +289,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         IsGenerating = true;
-        StatusMessage = "Google OR-Tools CP-SAT 솔버로 스케줄을 최적화하는 중...";
+        StatusMessage = "스케줄을 계산하는 중입니다...";
         ValidationWarnings.Clear();
         DiagnosticBottlenecks.Clear();
 
@@ -287,7 +317,9 @@ public partial class RosterViewModel : ViewModelBase
             HasCandidate = true;
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
-            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄 생성이 완료되었습니다! (경고: {result.Warnings.Count}건)";
+            StatusMessage = result.Warnings.Count == 0
+                ? $"{SelectedYear}년 {SelectedMonth}월 스케줄을 만들었습니다."
+                : $"{SelectedYear}년 {SelectedMonth}월 스케줄을 만들었습니다. 확인할 내용 {result.Warnings.Count}건이 있습니다.";
         }
         else
         {
@@ -463,7 +495,7 @@ public partial class RosterViewModel : ViewModelBase
 
         _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
         HasConfirmedSchedule = true;
-        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄이 SQLite 데이터베이스에 확정 저장되었습니다!";
+        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.";
     }
 
     [RelayCommand]
@@ -471,7 +503,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (RosterRows.Count == 0)
         {
-            StatusMessage = "내보낼 스케줄이 없습니다.";
+            StatusMessage = "저장할 스케줄이 없습니다.";
             return;
         }
 
@@ -488,7 +520,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
-        StatusMessage = $"Excel 파일로 내보냈습니다: {path}";
+        StatusMessage = $"스케줄 파일을 저장했습니다: {path}";
     }
 
     [RelayCommand]
@@ -503,6 +535,6 @@ public partial class RosterViewModel : ViewModelBase
         var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
         DisplaySchedule(assignments);
         HasCandidate = true;
-        StatusMessage = $"Excel 파일({System.IO.Path.GetFileName(filePath)})에서 스케줄을 성공적으로 불러왔습니다.";
+        StatusMessage = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}";
     }
 }

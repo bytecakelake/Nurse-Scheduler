@@ -75,6 +75,16 @@ public class StaffMemberEntity
     public NurseTeam Team { get; set; } = NurseTeam.Team1;
 
     public int MaxConsecutiveDays { get; set; } = 4;
+
+    public string RoleDisplayName => Role switch
+    {
+        NurseRole.Leader => "리더",
+        NurseRole.General => "일반",
+        NurseRole.Newbie => "신규",
+        _ => string.Empty
+    };
+
+    public string TeamDisplayName => Team == NurseTeam.Team1 ? "1팀" : "2팀";
 }
 
 public class WantedOffEntity

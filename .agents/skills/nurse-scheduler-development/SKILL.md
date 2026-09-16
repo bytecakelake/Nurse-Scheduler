@@ -27,6 +27,7 @@ Apply the domain requirements in `.agents/skills/nurse-scheduler-requirements/SK
 - MiniExcel is strictly limited to monthly schedule import/export; never use Excel as staff-master storage.
 - Solver orchestration should accept explicit staff, wanted-off requests, previous-month carryover, delegates, and random seed inputs.
 - UI code presents state and commands; it must not duplicate solver or persistence rules.
+- Use icons provided by `Material.Icons.Avalonia` for Avalonia UI icons; do not create duplicate custom icon glyphs when a package icon exists.
 - All Avalonia UI text must use the bundled Pretendard font files under `./NurseScheduler/Assets/fonts/Pretendard`; do not use system, package, or fallback fonts when defining application typography.
 
 ## Implementation Workflow
