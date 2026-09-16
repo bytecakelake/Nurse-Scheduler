@@ -21,6 +21,8 @@ public partial class WantedOffCellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DisplayCode))]
     private bool _isWantedOff;
 
+    public event Action? Saved;
+
     public string DisplayCode => IsWantedOff ? ShiftCodes.WantedOff : "-";
 
     public WantedOffCellViewModel(
@@ -51,6 +53,8 @@ public partial class WantedOffCellViewModel : ObservableObject
         {
             _databaseService.RemoveWantedOff(StaffId, _year, _month, Day);
         }
+
+        Saved?.Invoke();
     }
 }
 
@@ -114,6 +118,16 @@ public partial class WantedOffViewModel : ViewModelBase
         LoadMonth();
     }
 
+    partial void OnSelectedYearChanged(int value)
+    {
+        LoadMonth();
+    }
+
+    partial void OnSelectedMonthChanged(int value)
+    {
+        LoadMonth();
+    }
+
     [RelayCommand]
     private void RefreshMonth()
     {
@@ -130,17 +144,29 @@ public partial class WantedOffViewModel : ViewModelBase
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
 
-        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(
-            StaffList.Select(staff => new WantedOffRowViewModel(
-                staff,
-                _databaseService,
-                SelectedYear,
-                SelectedMonth,
-                selectedDays)));
+        var rows = StaffList.Select(staff => new WantedOffRowViewModel(
+            staff,
+            _databaseService,
+            SelectedYear,
+            SelectedMonth,
+            selectedDays)).ToList();
+
+        foreach (var cell in rows.SelectMany(row => row.Cells))
+        {
+            cell.Saved += UpdateSavedStatus;
+        }
+
+        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(rows);
 
         int count = selectedDays.Count;
         StatusMessage = count == 0
             ? $"{SelectedYear}년 {SelectedMonth}월 희망 휴무를 선택해 주세요."
             : $"{SelectedYear}년 {SelectedMonth}월 희망 휴무 {count}건을 저장했습니다.";
+    }
+
+    private void UpdateSavedStatus()
+    {
+        int count = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth).Count;
+        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 희망 휴무 {count}건을 저장했습니다.";
     }
 }

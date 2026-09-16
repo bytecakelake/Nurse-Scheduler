@@ -239,6 +239,43 @@ public class SchedulerEngineTests
     }
 
     [Fact]
+    public void ShiftCounts_AreBalancedForEligibleStaff()
+    {
+        var engine = new CpSatSchedulerEngine();
+        var staff = CreateStandardStaffRoster();
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
+
+        var result = engine.GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026,
+            Month = 5,
+            StaffMembers = staff,
+            LeaderNightDelegates = delegates,
+            RandomSeed = 42
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+
+        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team1), ShiftCodes.Day, result);
+        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team2), ShiftCodes.Day, result);
+        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team1 && member.Role != NurseRole.Leader), ShiftCodes.Evening, result);
+        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team2 && member.Role != NurseRole.Leader), ShiftCodes.Evening, result);
+        AssertBalanced(staff, ShiftCodes.Mid, result);
+    }
+
+    private static void AssertBalanced(
+        IEnumerable<StaffMemberEntity> staff,
+        string shift,
+        ScheduleResult result)
+    {
+        var counts = staff
+            .Select(member => result.Assignments[member.Id].Values.Count(value => value == shift))
+            .ToList();
+
+        Assert.InRange(counts.Max() - counts.Min(), 0, 1);
+    }
+
+    [Fact]
     public void TransitionsAndNightRest_NoEtoD_And_TwoOffsAfterNight()
     {
         var engine = new CpSatSchedulerEngine();

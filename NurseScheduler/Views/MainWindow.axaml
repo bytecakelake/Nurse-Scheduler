@@ -75,15 +75,6 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- Seed Configuration -->
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,16,0">
-                            <TextBlock Text="배치 번호" FontWeight="Bold" VerticalAlignment="Center" />
-                            <TextBox Text="{Binding RandomSeed}" Width="90" VerticalAlignment="Center" />
-                            <Button Command="{Binding RandomizeSeedCommand}" ToolTip.Tip="배치 번호 바꾸기">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Casino}" Width="18" Height="18" />
-                            </Button>
-                        </StackPanel>
-
                         <!-- Action Buttons -->
                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button Content="스케줄 만들기"
@@ -95,7 +86,7 @@
                                     IsEnabled="{Binding HasCandidate}"
                                     Background="#059669" Foreground="White" FontWeight="Bold" Padding="14,8" />
                             <Button Content="파일로 내보내기"
-                                    Command="{Binding ExportToExcelCommand}"
+                                    Click="ExportToExcelClick"
                                     IsEnabled="{Binding HasCandidate}" />
                         </StackPanel>
                     </WrapPanel>
@@ -178,7 +169,7 @@
                                                                     BorderThickness="1"
                                                                     CornerRadius="3"
                                                                     ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
-                                                                <TextBox Text="{Binding ShiftCode, Mode=TwoWay}"
+                                                                <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay}"
                                                                          FontSize="11"
                                                                          FontWeight="{Binding IsBold}"
                                                                          Foreground="{Binding TextColor}"

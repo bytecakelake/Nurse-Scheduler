@@ -35,7 +35,14 @@ public partial class RosterCellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(BackgroundColor))]
     [NotifyPropertyChangedFor(nameof(TextColor))]
     [NotifyPropertyChangedFor(nameof(IsBold))]
+    [NotifyPropertyChangedFor(nameof(DisplayShiftCode))]
     private string _shiftCode = ShiftCodes.Off;
+
+    public string DisplayShiftCode
+    {
+        get => ShiftCode == ShiftCodes.Off ? "/" : ShiftCode;
+        set => ShiftCode = value == "/" ? ShiftCodes.Off : value;
+    }
 
     [ObservableProperty]
     private bool _isManualEdit;
@@ -147,7 +154,7 @@ public partial class RosterViewModel : ViewModelBase
     private int _selectedMonth;
 
     [ObservableProperty]
-    private int _randomSeed = 42;
+    private int _randomSeed = CreateSeed();
 
     [ObservableProperty]
     private bool _isGenerating;
@@ -248,6 +255,11 @@ public partial class RosterViewModel : ViewModelBase
         RandomSeed = new Random().Next(1, 999999);
     }
 
+    private static int CreateSeed()
+    {
+        return Math.Max(1, unchecked((int)(DateTime.UtcNow.Ticks & 0x7FFFFFFF)));
+    }
+
     public void CheckAndLoadConfirmedSchedule()
     {
         var confirmed = _databaseService.GetConfirmedSchedule(SelectedYear, SelectedMonth);
@@ -289,6 +301,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         IsGenerating = true;
+        RandomSeed = CreateSeed();
         StatusMessage = "스케줄을 계산하는 중입니다...";
         ValidationWarnings.Clear();
         DiagnosticBottlenecks.Clear();
@@ -334,6 +347,10 @@ public partial class RosterViewModel : ViewModelBase
         Dictionary<uint, HashSet<int>>? manualEdits = null)
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        var wantedDays = _databaseService
+            .GetWantedOffs(SelectedYear, SelectedMonth)
+            .Select(item => (item.StaffMemberId, item.Day))
+            .ToHashSet();
         var rows = new List<RosterRowViewModel>();
 
         foreach (var staff in StaffList)
@@ -345,6 +362,11 @@ public partial class RosterViewModel : ViewModelBase
                 if (assignments.TryGetValue(staff.Id, out var dayMap) && dayMap.TryGetValue(d, out var code))
                 {
                     shift = code;
+                }
+
+                if (wantedDays.Contains((staff.Id, d)) && ShiftCodes.IsOff(shift))
+                {
+                    shift = ShiftCodes.WantedOff;
                 }
 
                 bool isManual = manualEdits != null &&
@@ -521,6 +543,11 @@ public partial class RosterViewModel : ViewModelBase
 
         _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
         StatusMessage = $"스케줄 파일을 저장했습니다: {path}";
+    }
+
+    public void ExportScheduleToExcel(string targetPath)
+    {
+        ExportToExcel(targetPath);
     }
 
     [RelayCommand]

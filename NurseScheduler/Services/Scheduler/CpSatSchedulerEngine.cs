@@ -306,7 +306,7 @@ public class CpSatSchedulerEngine
         }
 
         // 11. Objective / Soft Constraints for Fairness
-        // Balance total working shifts across staff members in each team
+        // Balance each shift type before balancing total working days.
         int totalWorkingShiftsNeeded = 6 * daysInMonth + (Enumerable.Range(1, daysInMonth).Count(d =>
         {
             var dt = new DateTime(request.Year, request.Month, d);
@@ -314,7 +314,49 @@ public class CpSatSchedulerEngine
         }));
         int avgWorkingShiftsPerStaff = totalWorkingShiftsNeeded / Math.Max(1, staffList.Count);
 
-        var penalties = new List<IntVar>();
+        var shiftPenalties = new List<IntVar>();
+
+        AddShiftFairness(ShiftCodes.Day, staffList.GroupBy(s => s.Team));
+        AddShiftFairness(ShiftCodes.Evening, staffList.Where(s => s.Role != NurseRole.Leader).GroupBy(s => s.Team));
+        AddShiftFairness(
+            ShiftCodes.Night,
+            staffList.Where(s => s.Role == NurseRole.Leader || request.LeaderNightDelegates.Contains(s.Id)).GroupBy(s => s.Team));
+        AddShiftFairness(ShiftCodes.Mid, [staffList]);
+
+        void AddShiftFairness(
+            string shift,
+            IEnumerable<IEnumerable<StaffMemberEntity>> groups)
+        {
+            foreach (var group in groups)
+            {
+                var eligible = group.ToList();
+                if (eligible.Count == 0)
+                {
+                    continue;
+                }
+
+                int required = shift == ShiftCodes.Mid
+                    ? Enumerable.Range(1, daysInMonth).Count(day =>
+                    {
+                        var date = new DateTime(request.Year, request.Month, day);
+                        return date.DayOfWeek == DayOfWeek.Monday || date.DayOfWeek == DayOfWeek.Friday;
+                    })
+                    : daysInMonth;
+
+                foreach (var staff in eligible)
+                {
+                    var count = LinearExpr.Sum(Enumerable.Range(1, daysInMonth)
+                        .Select(day => x[(staff.Id, day, shift)]));
+                    var deviation = model.NewIntVar(0, daysInMonth * eligible.Count, $"{shift}_fairness_{staff.Id}");
+                    var scaledCount = count * eligible.Count;
+                    model.Add(deviation >= scaledCount - required);
+                    model.Add(deviation >= required - scaledCount);
+                    shiftPenalties.Add(deviation);
+                }
+            }
+        }
+
+        var workPenalties = new List<IntVar>();
         foreach (var staff in staffList)
         {
             var workCount = model.NewIntVar(0, daysInMonth, $"work_count_{staff.Id}");
@@ -331,10 +373,12 @@ public class CpSatSchedulerEngine
             var dev = model.NewIntVar(0, daysInMonth, $"work_dev_{staff.Id}");
             model.Add(dev >= workCount - avgWorkingShiftsPerStaff);
             model.Add(dev >= avgWorkingShiftsPerStaff - workCount);
-            penalties.Add(dev);
+            workPenalties.Add(dev);
         }
 
-        model.Minimize(LinearExpr.Sum(penalties));
+        model.Minimize(
+            LinearExpr.Sum(shiftPenalties) * (daysInMonth + 1) +
+            LinearExpr.Sum(workPenalties));
 
         // Solver Setup & Random Seed
         var solver = new CpSolver();

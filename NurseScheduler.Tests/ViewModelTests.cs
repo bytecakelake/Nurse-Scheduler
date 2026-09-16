@@ -144,6 +144,44 @@ public class ViewModelTests : IDisposable
         Assert.Equal(firstCell.StaffId, saved[0].StaffMemberId);
         Assert.Equal(10, saved[0].Day);
         Assert.Equal(ShiftCodes.Off, saved[0].ShiftCode);
+
+        firstCell.ToggleCommand.Execute(null);
+
+        Assert.Empty(_dbService.GetWantedOffs(2026, 7));
+    }
+
+    [Fact]
+    public async Task RosterViewModel_GenerationDisplaysWantedOffAsW()
+    {
+        var staff = _dbService.GetAllStaff().First();
+        _dbService.SetWantedOff(staff.Id, 2026, 5, 10);
+
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 5,
+            RandomSeed = 42
+        };
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        var row = vm.RosterRows.First(item => item.Staff.Id == staff.Id);
+        var cell = row.Cells.First(item => item.Day == 10);
+
+        Assert.True(vm.HasCandidate);
+        Assert.Equal(ShiftCodes.WantedOff, cell.ShiftCode);
+    }
+
+    [Fact]
+    public void RosterCellViewModel_DisplaysOffAsSlashAndStoresOffCode()
+    {
+        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);
+
+        Assert.Equal("/", cell.DisplayShiftCode);
+
+        cell.DisplayShiftCode = "/";
+
+        Assert.Equal(ShiftCodes.Off, cell.ShiftCode);
     }
 
     public void Dispose()
