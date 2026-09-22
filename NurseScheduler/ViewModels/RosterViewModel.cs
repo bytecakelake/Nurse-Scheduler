@@ -515,6 +515,25 @@ public partial class RosterViewModel : ViewModelBase
             }
         }
 
+        var hardViolations = RosterValidator.ValidateRoster(
+            SelectedYear,
+            SelectedMonth,
+            StaffList,
+            assignments,
+            _databaseService.GetWantedOffs(SelectedYear, SelectedMonth),
+            NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet(),
+            _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList))
+            .Where(warning => warning.IsHardViolation)
+            .ToList();
+
+        if (hardViolations.Count > 0)
+        {
+            ValidationWarnings = new ObservableCollection<ValidationWarning>(hardViolations);
+            HasConfirmedSchedule = false;
+            StatusMessage = $"하드 제약 위반 {hardViolations.Count}건이 있어 확정 저장할 수 없습니다.";
+            return;
+        }
+
         _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
         HasConfirmedSchedule = true;
         StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.";

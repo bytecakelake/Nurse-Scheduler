@@ -58,7 +58,7 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task RosterViewModel_GenerateAndManualEdit_UpdatesValidationAndPersists()
+    public async Task RosterViewModel_GenerateAndManualEdit_RejectsInvalidConfirmation()
     {
         var vm = new RosterViewModel(_dbService)
         {
@@ -85,9 +85,10 @@ public class ViewModelTests : IDisposable
         Assert.NotEmpty(vm.ValidationWarnings);
         Assert.Contains(vm.ValidationWarnings, w => w.RuleName.Contains("Evening"));
 
-        // Confirm and save to DB
+        // Invalid manual edits must not be confirmed or persisted.
         vm.ConfirmScheduleCommand.Execute(null);
-        Assert.True(vm.HasConfirmedSchedule);
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.Empty(_dbService.GetConfirmedSchedule(2026, 5));
 
         // Reload from DB
         var newVm = new RosterViewModel(_dbService)
@@ -97,11 +98,29 @@ public class ViewModelTests : IDisposable
         };
         newVm.CheckAndLoadConfirmedSchedule();
 
-        Assert.True(newVm.HasConfirmedSchedule);
-        var reloadedLeaderRow = newVm.RosterRows.First(r => r.Staff.Role == NurseRole.Leader);
-        var reloadedCell = reloadedLeaderRow.Cells.First(c => c.Day == 1);
-        Assert.Equal(ShiftCodes.Evening, reloadedCell.ShiftCode);
-        Assert.True(reloadedCell.IsManualEdit);
+        Assert.False(newVm.HasConfirmedSchedule);
+        Assert.Empty(newVm.RosterRows);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ValidCandidate_CanBeConfirmed()
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 6,
+            RandomSeed = 42
+        };
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasCandidate);
+        Assert.Empty(vm.ValidationWarnings);
+
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.True(vm.HasConfirmedSchedule);
+        Assert.NotEmpty(_dbService.GetConfirmedSchedule(2026, 6));
     }
 
     [Fact]
