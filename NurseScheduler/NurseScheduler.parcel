@@ -12,11 +12,10 @@
         "ApplicationName": "NurseScheduler",
         "Version": "1.0.0"
     },
-    "LinuxSettings": {
-        "CreateBinSymlink": "True"
-    },
     "Win32Settings": {
-        "IncludeUninstaller": "True"
+        "InstallerRequiresAdmin": "False",
+        "IncludeUninstaller": "True",
+        "MsixPublisher": "bytecakelake"
     },
     "MacOsSettings": {
         "CreateBundle": true,
@@ -24,9 +23,9 @@
         "SigningCredentialsType": "AdHoc"
     },
     "PublishSettings": {
-        "PublishSingleFile": "True",
         "PublishTrimmed": "True",
         "PublishAot": "True",
+        "PublishReadyToRun": "True",
         "ExtraBuildProperties": {}
     }
 }
