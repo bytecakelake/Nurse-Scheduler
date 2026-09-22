@@ -150,11 +150,41 @@ public class CpSatSchedulerEngine
                 if (x.ContainsKey((w.StaffMemberId, w.Day, ShiftCodes.Off)))
                 {
                     model.Add(x[(w.StaffMemberId, w.Day, ShiftCodes.Off)] == 1);
+
+                    // A wanted-off day may not immediately follow a Night shift.
+                    if (w.Day > 1)
+                    {
+                        model.Add(x[(w.StaffMemberId, w.Day - 1, ShiftCodes.Night)] == 0);
+                    }
+                    else if (request.Carryover.TryGetValue(w.StaffMemberId, out var carry) &&
+                             carry.Last4DaysShifts.LastOrDefault() == ShiftCodes.Night)
+                    {
+                        // The previous month's final Night is the day before day 1.
+                        model.Add(x[(w.StaffMemberId, w.Day, ShiftCodes.Off)] == 0);
+                    }
                 }
             }
         }
 
-        // 6. Working-day continuity: Max 4 consecutive working days, with mandatory OFF after 4
+        // 6. Monthly OFF + wanted-off days are distributed as evenly as possible.
+        int totalWorkingShiftsNeeded = 6 * daysInMonth + Enumerable.Range(1, daysInMonth).Count(d =>
+        {
+            var date = new DateTime(request.Year, request.Month, d);
+            return date.DayOfWeek == DayOfWeek.Monday || date.DayOfWeek == DayOfWeek.Friday;
+        });
+        int totalOffDays = staffList.Count * daysInMonth - totalWorkingShiftsNeeded;
+        int minimumOffDays = totalOffDays / Math.Max(1, staffList.Count);
+        int maximumOffDays = (totalOffDays + Math.Max(1, staffList.Count) - 1) / Math.Max(1, staffList.Count);
+
+        foreach (var staff in staffList)
+        {
+            var offCount = LinearExpr.Sum(Enumerable.Range(1, daysInMonth)
+                .Select(day => x[(staff.Id, day, ShiftCodes.Off)]));
+            model.Add(offCount >= minimumOffDays);
+            model.Add(offCount <= maximumOffDays);
+        }
+
+        // 7. Working-day continuity: Max 4 consecutive working days, with mandatory OFF after 4
         // Working shifts: D, E, N, M
         foreach (var staff in staffList)
         {
@@ -191,7 +221,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        // 7. Max 3 consecutive N shifts for any nurse
+        // 8. Max 3 consecutive N shifts for any nurse
         foreach (var staff in staffList)
         {
             for (int d = 1; d <= daysInMonth - 3; d++)
@@ -225,7 +255,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        // 8. Night rest: Exactly 2 consecutive OFF days forced immediately after every night sequence
+        // 9. Night rest: Exactly 2 consecutive OFF days forced immediately after every night sequence
         foreach (var staff in staffList)
         {
             for (int d = 1; d <= daysInMonth - 1; d++)
@@ -269,7 +299,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        // 9. E -> D strictly forbidden
+        // 10. E -> D strictly forbidden
         foreach (var staff in staffList)
         {
             for (int d = 1; d <= daysInMonth - 1; d++)
@@ -288,7 +318,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        // 10. Newbie cross-team pairing prohibition
+        // 11. Newbie cross-team pairing prohibition
         var t1Newbies = staffList.Where(s => s.Team == NurseTeam.Team1 && s.Role == NurseRole.Newbie).ToList();
         var t2Newbies = staffList.Where(s => s.Team == NurseTeam.Team2 && s.Role == NurseRole.Newbie).ToList();
 
@@ -305,13 +335,8 @@ public class CpSatSchedulerEngine
             }
         }
 
-        // 11. Objective / Soft Constraints for Fairness
+        // 12. Objective / Soft Constraints for Fairness
         // Balance each shift type before balancing total working days.
-        int totalWorkingShiftsNeeded = 6 * daysInMonth + (Enumerable.Range(1, daysInMonth).Count(d =>
-        {
-            var dt = new DateTime(request.Year, request.Month, d);
-            return dt.DayOfWeek == DayOfWeek.Monday || dt.DayOfWeek == DayOfWeek.Friday;
-        }));
         int avgWorkingShiftsPerStaff = totalWorkingShiftsNeeded / Math.Max(1, staffList.Count);
 
         var shiftPenalties = new List<IntVar>();
@@ -404,6 +429,12 @@ public class CpSatSchedulerEngine
                             assignedShift = shift;
                             break;
                         }
+                    }
+
+                    if (assignedShift == ShiftCodes.Off && request.WantedRequests.Any(w =>
+                        w.StaffMemberId == staff.Id && w.Year == request.Year && w.Month == request.Month && w.Day == d))
+                    {
+                        assignedShift = ShiftCodes.WantedOff;
                     }
                     result.Assignments[staff.Id][d] = assignedShift;
                 }

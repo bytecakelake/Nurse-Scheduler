@@ -133,6 +133,7 @@ public static class RosterValidator
 
             int totalNights = 0;
             var nightDays = new List<int>();
+            int totalOffDays = 0;
 
             for (int day = 1; day <= daysInMonth; day++)
             {
@@ -191,6 +192,40 @@ public static class RosterValidator
                     totalNights++;
                     nightDays.Add(day);
                 }
+
+                if (ShiftCodes.IsOff(shift))
+                {
+                    totalOffDays++;
+                }
+
+                if (wantedRequests != null && day > 1 &&
+                    wantedRequests.Any(w => w.StaffMemberId == staff.Id && w.Year == year && w.Month == month && w.Day == day) &&
+                    dayMap.GetValueOrDefault(day - 1, ShiftCodes.Off) == ShiftCodes.Night)
+                {
+                    warnings.Add(new ValidationWarning
+                    {
+                        StaffMemberId = staff.Id,
+                        StaffName = staff.Name,
+                        Day = day,
+                        RuleName = "야간 후 희망 휴무 금지",
+                        Message = $"'{staff.Name}'에게 {day - 1}일 Night(N) 후 {day}일 희망 휴무(W)가 배정되었습니다.",
+                        IsHardViolation = true
+                    });
+                }
+            }
+
+            if (wantedRequests != null && wantedRequests.Any(w => w.StaffMemberId == staff.Id && w.Year == year && w.Month == month && w.Day == 1) &&
+                staffCarry?.Last4DaysShifts.LastOrDefault() == ShiftCodes.Night)
+            {
+                warnings.Add(new ValidationWarning
+                {
+                    StaffMemberId = staff.Id,
+                    StaffName = staff.Name,
+                    Day = 1,
+                    RuleName = "전월 야간 후 희망 휴무 금지",
+                    Message = $"'{staff.Name}'에게 전월 말 Night(N) 후 1일 희망 휴무(W)가 배정되었습니다.",
+                    IsHardViolation = true
+                });
             }
 
             // Rule: Leader 4 Nights (two 2-night blocks)
@@ -420,6 +455,26 @@ public static class RosterValidator
                         });
                     }
                 }
+            }
+
+            int totalWorkingShiftsNeeded = 6 * daysInMonth + Enumerable.Range(1, daysInMonth).Count(day =>
+            {
+                var date = new DateTime(year, month, day);
+                return date.DayOfWeek == DayOfWeek.Monday || date.DayOfWeek == DayOfWeek.Friday;
+            });
+            int totalOffDaysRequired = staffMembers.Count * daysInMonth - totalWorkingShiftsNeeded;
+            int minimumOffDays = totalOffDaysRequired / Math.Max(1, staffMembers.Count);
+            int maximumOffDays = (totalOffDaysRequired + Math.Max(1, staffMembers.Count) - 1) / Math.Max(1, staffMembers.Count);
+            if (totalOffDays < minimumOffDays || totalOffDays > maximumOffDays)
+            {
+                warnings.Add(new ValidationWarning
+                {
+                    StaffMemberId = staff.Id,
+                    StaffName = staff.Name,
+                    RuleName = "월간 휴무일 균등 배분",
+                    Message = $"'{staff.Name}'의 월간 휴무일 수가 {totalOffDays}일입니다 (허용 범위 {minimumOffDays}~{maximumOffDays}일).",
+                    IsHardViolation = true
+                });
             }
         }
 

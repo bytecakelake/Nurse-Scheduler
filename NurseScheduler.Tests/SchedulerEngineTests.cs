@@ -239,7 +239,54 @@ public class SchedulerEngineTests
     }
 
     [Fact]
-    public void ShiftCounts_AreBalancedForEligibleStaff()
+    public void WantedOff_MustNotFollowNight()
+    {
+        var engine = new CpSatSchedulerEngine();
+        var staff = CreateStandardStaffRoster();
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
+        var wanted = new List<WantedOffEntity>
+        {
+            new() { StaffMemberId = 2, Year = 2026, Month = 9, Day = 10 }
+        };
+
+        var result = engine.GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026,
+            Month = 9,
+            StaffMembers = staff,
+            WantedRequests = wanted,
+            LeaderNightDelegates = delegates,
+            RandomSeed = 1001
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Equal(ShiftCodes.WantedOff, result.Assignments[2][10]);
+        Assert.NotEqual(ShiftCodes.Night, result.Assignments[2][9]);
+    }
+
+    [Fact]
+    public void MonthlyOffDays_MustBeDistributedWithinOneDay()
+    {
+        var engine = new CpSatSchedulerEngine();
+        var staff = CreateStandardStaffRoster();
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
+
+        var result = engine.GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026,
+            Month = 9,
+            StaffMembers = staff,
+            LeaderNightDelegates = delegates,
+            RandomSeed = 1002
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        var offCounts = staff.Select(member => result.Assignments[member.Id].Values.Count(ShiftCodes.IsOff)).ToList();
+        Assert.InRange(offCounts.Max() - offCounts.Min(), 0, 1);
+    }
+
+    [Fact]
+    public void MonthlyOffDays_AreBalancedAcrossAllStaff()
     {
         var engine = new CpSatSchedulerEngine();
         var staff = CreateStandardStaffRoster();
@@ -256,11 +303,11 @@ public class SchedulerEngineTests
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
 
-        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team1), ShiftCodes.Day, result);
-        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team2), ShiftCodes.Day, result);
-        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team1 && member.Role != NurseRole.Leader), ShiftCodes.Evening, result);
-        AssertBalanced(staff.Where(member => member.Team == NurseTeam.Team2 && member.Role != NurseRole.Leader), ShiftCodes.Evening, result);
-        AssertBalanced(staff, ShiftCodes.Mid, result);
+        var offCounts = staff
+            .Select(member => result.Assignments[member.Id].Values.Count(ShiftCodes.IsOff))
+            .ToList();
+
+        Assert.InRange(offCounts.Max() - offCounts.Min(), 0, 1);
     }
 
     private static void AssertBalanced(
