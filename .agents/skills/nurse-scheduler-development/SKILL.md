@@ -54,7 +54,7 @@ Run the narrowest relevant executable check immediately after editing, then broa
 - `dotnet build NurseScheduler.slnx -c Release`
 - `dotnet test` for the relevant test project when tests exist
 - NativeAOT publish for the affected target when publishing or trimming behavior changes
-- Solver tests for role restrictions, daily staffing, wanted-off priority, carryover, night rest, transitions, newbie pairing, delegates, seed variation, and infeasibility diagnostics
+- Solver tests for role restrictions, daily staffing, wanted-off priority, no Night before wanted-off, equal monthly off distribution, carryover, night rest, transitions, newbie pairing, delegates, seed variation, and infeasibility diagnostics
 - UI/manual-edit tests for real-time validation and confirmation persistence
 - Monthly Excel round-trip tests for values, colors, and summary rows
 
