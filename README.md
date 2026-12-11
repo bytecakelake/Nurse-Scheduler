@@ -1,0 +1,79 @@
+# NurseScheduler
+
+간호사 3교대 근무표를 자동으로 만들어 주는 데스크톱 프로그램입니다. 근무 규칙을 모두 지키면서 휴무가 공평하게 나뉘도록 근무표 후보를 생성하고, 확인한 뒤 확정·저장·엑셀 내보내기까지 한 화면 흐름으로 처리합니다.
+
+## 주요 기능
+
+- **직원 관리**: 이름, 역할, 소속 팀, 최대 연속 근무일(기본 4일)을 등록·수정·삭제합니다.
+- **희망 휴무 입력**: 대상 연월을 고르고 날짜를 눌러 직원별 희망 휴무(`W`)를 표시합니다.
+- **근무표 자동 생성**: Google OR-Tools CP-SAT 솔버가 규칙을 만족하는 근무표 후보를 만듭니다. 난수 시드를 바꾸면 서로 다른 배치가 나옵니다.
+- **추가 밤 근무자 선택**: 리더가 맡는 밤 근무를 넘어서는 몫을 맡을 직원을 직접 지정합니다.
+- **전월 이어받기**: 전월 확정 근무표의 마지막 며칠을 읽어 월 경계의 연속 근무와 밤 근무 규칙을 이어서 검사합니다.
+- **확정과 수정**: 마음에 드는 후보를 확정해 저장하고, 이후 직접 고치면 규칙 위반 경고가 바로 표시됩니다.
+- **불가능한 조건 진단**: 조건을 만족하는 근무표가 없을 때 병목이 되는 날짜와 충돌하는 규칙을 알려 줍니다.
+- **엑셀 가져오기·내보내기**: 월간 근무표를 엑셀 파일로 주고받습니다. 근무별 색상과 하단의 일별 인원 집계가 포함됩니다.
+
+## 근무 규칙
+
+| 근무 | 의미 |
+|---|---|
+| `D` | 낮 |
+| `E` | 저녁 |
+| `N` | 밤 |
+| `M` | 월요일과 금요일에만 배정되는 근무 |
+| `OFF` / `W` | 휴무 / 희망 휴무 |
+
+역할은 `Leader`, `General`, `Newbie` 세 가지이며 `Leader`는 `E` 근무를 하지 않습니다. 생성된 근무표는 다음 규칙을 반드시 지킵니다.
+
+- 매일 `D`, `E`, `N` 근무에 1팀과 2팀 각각 1명을 배정합니다. `M`은 월요일과 금요일에만 1명을 배정합니다.
+- 희망 휴무는 반드시 반영하며, 희망 휴무 전날에는 밤 근무를 배정하지 않습니다.
+- 한 달 휴무 일수(`OFF`와 `W` 합계)를 전 직원에게 고르게 나눕니다.
+- 연속 근무는 최대 4일이고 그 뒤에는 휴무입니다.
+- 밤 근무는 연속 3회를 넘지 못하며, 밤 근무가 끝나면 이틀을 연속으로 쉽니다.
+- `E` 다음 날 `D` 근무는 금지됩니다.
+- 1팀 신규 직원과 2팀 신규 직원은 같은 날 같은 근무를 하지 않습니다.
+- 리더는 한 달에 밤 근무를 정확히 4회(연속 2회씩 2번) 맡습니다.
+
+## 기술 스택
+
+- C# / .NET 10, [Avalonia UI](https://avaloniaui.net/) 12, CommunityToolkit.Mvvm
+- [Google OR-Tools](https://developers.google.com/optimization) CP-SAT 솔버
+- [MiniExcel](https://github.com/mini-software/MiniExcel): 월간 근무표 입출력 전용
+- SQLite.Framework: 직원 정보와 확정된 근무표를 로컬 데이터베이스에 저장
+- NativeAOT 게시를 지원하도록 구성
+- 글꼴: [Pretendard](https://github.com/orioncactus/pretendard)
+
+직원 정보와 확정된 근무표는 사용자 데이터 폴더의 `NurseScheduler/nurse_scheduler.db`에 저장됩니다. 엑셀 파일은 월간 근무표를 주고받는 용도로만 쓰입니다.
+
+## 빌드와 실행
+
+.NET SDK 10.0.400 이상이 필요합니다(`global.json` 참고).
+
+```sh
+dotnet run --project NurseScheduler/NurseScheduler.csproj
+dotnet test NurseScheduler.slnx
+```
+
+NativeAOT로 게시하려면 대상 플랫폼의 런타임 식별자를 지정합니다.
+
+```sh
+dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
+```
+
+## 프로젝트 구조
+
+```text
+NurseScheduler/
+  Models/                  도메인 모델
+  Services/
+    DatabaseService.cs     SQLite 저장소
+    Excel/                 월간 근무표 엑셀 입출력
+    Scheduler/             CP-SAT 엔진, 규칙 검증, 불가능 조건 진단
+  ViewModels/              직원 관리, 희망 휴무, 근무표 화면 로직
+  Views/                   Avalonia 화면
+NurseScheduler.Tests/      xUnit 테스트 (스케줄러, 엑셀, 데이터베이스, 뷰모델)
+```
+
+## 라이선스
+
+Apache License 2.0 — [LICENSE](LICENSE)를 참고하세요. 번들된 서드파티 구성요소의 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 정리되어 있습니다.
