@@ -66,6 +66,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:O
 - Linux는 glibc 호환 범위를 넓히려고 Ubuntu 22.04에서 빌드한다.
 - 빌드 스크립트는 산출물을 검증한다: Sat/Util/Init 진입점 export 여부, OR-Tools 외부 라이브러리 의존이 없는지(Linux `readelf`, macOS `otool`, Windows `dumpbin`), Windows는 PE 아키텍처까지 확인한다.
 - Windows는 MSVC 동적 런타임(`/MD`)을 쓰므로 VC++ 런타임(`VCRUNTIME140.dll`, `MSVCP140.dll`)이 필요하다. 공식 패키지와 같은 조건이다.
+- Windows(`build.ps1`)는 `USE_GUROBI`와 `BUILD_MATH_OPT`를 끄지 않는다. OR-Tools 9.15의 `model_builder_helper.cc`가 옵션과 무관하게 Gurobi 함수를 참조하는데, MSVC에서는 도구 실행 파일이 `/WHOLEARCHIVE`로 라이브러리 전체를 링크해 LNK2019가 난다. `ortools/gurobi`는 `BUILD_MATH_OPT`가 만드는 `math_opt_proto`가 필요하다. 이 코드는 최종 DLL에서 참조되지 않아 제거된다.
 - MSVC에서 `ortools::ortools`가 내보내는 `/WHOLEARCHIVE:ortools`는 제거한다. 그대로 두면 라우팅·선형 솔버까지 DLL에 들어간다.
 
 ## 남은 결정 사항

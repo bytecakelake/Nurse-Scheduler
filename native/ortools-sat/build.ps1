@@ -70,11 +70,16 @@ Invoke-Native cmake @(
   "-DBUILD_CXX=ON",
   "-DBUILD_DOTNET=OFF", "-DBUILD_JAVA=OFF", "-DBUILD_PYTHON=OFF",
   "-DBUILD_SAMPLES=OFF", "-DBUILD_EXAMPLES=OFF", "-DBUILD_TESTING=OFF", "-DBUILD_DOC=OFF",
-  "-DBUILD_FLATZINC=OFF", "-DBUILD_MATH_OPT=OFF",
+  "-DBUILD_FLATZINC=OFF",
   "-DUSE_COINOR=OFF", "-DUSE_SCIP=OFF", "-DUSE_HIGHS=OFF", "-DUSE_PDLP=OFF", "-DUSE_GLPK=OFF",
   "-DUSE_CPLEX=OFF", "-DUSE_XPRESS=OFF",
-  # USE_GUROBI는 끄지 않는다. model_builder_helper가 옵션과 무관하게 Gurobi 함수를 참조해
-  # solve.exe 등 도구 링크가 LNK2019로 깨진다. Gurobi는 런타임 동적 로드라 외부 의존성이 없다.
+  # Windows에서는 USE_GUROBI와 BUILD_MATH_OPT를 켠 채로 둔다(OR-Tools 기본값).
+  # - model_builder_helper.cc가 USE_GUROBI와 무관하게 Gurobi 함수를 참조하고, MSVC에서는 도구
+  #   실행 파일(solve.exe, sat_runner.exe 등)이 /WHOLEARCHIVE로 ortools.lib 전체를 링크하므로
+  #   Gurobi를 끄면 LNK2019로 깨진다.
+  # - ortools/gurobi는 math_opt_proto가 필요하고, 이 타깃은 BUILD_MATH_OPT=ON일 때만 생긴다.
+  # Gurobi는 런타임 동적 로드라 외부 의존성이 없고, 이 코드는 2단계 DLL에서 참조되지 않아 제거된다.
+  "-DUSE_GUROBI=ON", "-DBUILD_MATH_OPT=ON",
   # bzip2는 기본으로 공유 라이브러리만 만든다. 정적 아카이브(bz2_static.lib)도 만들어 2단계에서 링크한다.
   "-DENABLE_STATIC_LIB=ON"
 )
