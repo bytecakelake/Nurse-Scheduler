@@ -19,7 +19,7 @@
     },
     "MacOsSettings": {
         "CreateBundle": true,
-        "BundleIdentifier": "com.CompanyName.NurseScheduler",
+        "BundleIdentifier": "io.github.bytecakelake.NurseScheduler",
         "SigningCredentialsType": "AdHoc"
     },
     "PublishSettings": {
