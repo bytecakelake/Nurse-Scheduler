@@ -60,6 +60,15 @@ NativeAOT로 게시하려면 대상 플랫폼의 런타임 식별자를 지정�
 dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 ```
 
+## 설치 프로그램 배포
+
+`.github/workflows/installer.yml`이 테스트를 통과한 코드를 NativeAOT(win-x64)로 게시하고, [Inno Setup](https://jrsoftware.org/isinfo.php)으로 Windows 설치 프로그램(`installer/NurseScheduler.iss`)을 만듭니다. PR에서는 설치 파일이 Actions 아티팩트로 올라가고, `v1.2.3` 형식의 태그를 푸시하면 같은 파일이 GitHub Release에 첨부됩니다.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
 ## 프로젝트 구조
 
 ```text
