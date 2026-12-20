@@ -81,6 +81,15 @@
                                     Command="{Binding GenerateScheduleCommand}"
                                     IsEnabled="{Binding !IsGenerating}"
                                     Background="#2563EB" Foreground="White" FontWeight="Bold" Padding="16,8" />
+                            <Button Command="{Binding StopGenerationCommand}"
+                                    IsVisible="{Binding IsGenerating}"
+                                    ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄로 멈춥니다"
+                                    Background="#DC2626" Foreground="White" FontWeight="Bold" Padding="14,8">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Stop}" Width="18" Height="18" />
+                                    <TextBlock Text="여기서 멈추기" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <Button Content="스케줄 확정"
                                     Command="{Binding ConfirmScheduleCommand}"
                                     IsEnabled="{Binding HasCandidate}"

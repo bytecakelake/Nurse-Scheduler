@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -159,6 +160,8 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isGenerating;
 
+    private CancellationTokenSource? _generationCts;
+
     [ObservableProperty]
     private bool _hasCandidate;
 
@@ -301,6 +304,8 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         IsGenerating = true;
+        // 생성 중에는 화면의 중간 결과를 확정·내보내기하지 못하게 한다.
+        HasCandidate = false;
         RandomSeed = CreateSeed();
         StatusMessage = "스케줄을 계산하는 중입니다...";
         ValidationWarnings.Clear();
@@ -321,18 +326,45 @@ public partial class RosterViewModel : ViewModelBase
             RandomSeed = RandomSeed
         };
 
-        var result = await Task.Run(() => _schedulerEngine.GenerateSchedule(request));
+        using var cts = new CancellationTokenSource();
+        _generationCts = cts;
+        var progress = new Progress<ScheduleProgress>(p =>
+        {
+            // 완료 뒤 늦게 도착한 중간 결과는 버린다.
+            if (!ReferenceEquals(_generationCts, cts) || cts.IsCancellationRequested)
+            {
+                return;
+            }
 
-        IsGenerating = false;
+            DisplaySchedule(p.Assignments);
+            StatusMessage = $"더 공정한 스케줄을 찾는 중입니다. 후보 {p.SolutionCount}번째, {p.ElapsedSeconds:0.0}초 경과. 지금 멈추면 화면의 스케줄을 사용합니다.";
+        });
+        IProgress<ScheduleProgress> reporter = progress;
+
+        ScheduleResult result;
+        try
+        {
+            result = await Task.Run(() => _schedulerEngine.GenerateSchedule(request, reporter.Report, cts.Token));
+        }
+        finally
+        {
+            _generationCts = null;
+            IsGenerating = false;
+        }
 
         if (result.IsFeasible)
         {
             HasCandidate = true;
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
+            string outcome = result.IsOptimal
+                ? "가장 공정한 스케줄을 만들었습니다."
+                : result.StoppedByUser
+                    ? "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다."
+                    : $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.";
             StatusMessage = result.Warnings.Count == 0
-                ? $"{SelectedYear}년 {SelectedMonth}월 스케줄을 만들었습니다."
-                : $"{SelectedYear}년 {SelectedMonth}월 스케줄을 만들었습니다. 확인할 내용 {result.Warnings.Count}건이 있습니다.";
+                ? $"{SelectedYear}년 {SelectedMonth}월: {outcome}"
+                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.";
         }
         else
         {
@@ -340,6 +372,13 @@ public partial class RosterViewModel : ViewModelBase
             StatusMessage = result.ErrorMessage ?? "스케줄 생성 실패";
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
+    }
+
+    [RelayCommand]
+    private void StopGeneration()
+    {
+        _generationCts?.Cancel();
+        StatusMessage = "생성을 멈추는 중입니다...";
     }
 
     private void DisplaySchedule(

@@ -5,4 +5,9 @@
     <!-- SWIG P/Invoke 마샬링용 핵심 래퍼 클래스 보존 -->
     <type fullname="Google.OrTools.Init.*" preserve="all" />
   </assembly>
+  <assembly fullname="NurseScheduler">
+    <!-- SWIG director는 리플렉션(GetMethod)으로 OnSolutionCallback 재정의 여부를 확인한다.
+         메서드 메타데이터가 트리밍되면 콜백이 연결되지 않아 네이티브에서 순수 가상 호출로 종료된다. -->
+    <type fullname="NurseScheduler.Services.Scheduler.SolutionProgressCallback" preserve="methods" />
+  </assembly>
 </linker>
