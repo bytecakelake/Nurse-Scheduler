@@ -55,6 +55,24 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:O
 
 관리 DLL이 호출하는 Sat/Util/Init 진입점은 두 구성 모두 export된다(41 / 74 / 27개, 공식 native와 비교해 빠진 진입점 0개).
 
+### RID별 CI 산출물 (run 50627548350, 커밋 e45af55)
+
+SAT 전용 native는 CI 산출물에서 압축을 푼 크기이고, 공식 패키지는 `runtimes/<RID>/native` 폴더 전체 크기다. 단위는 MiB이다.
+
+| RID | SAT 전용 `google-ortools-native` | 공식 패키지 native 폴더 |
+|---|---|---|
+| linux-x64 | 10.6 (`.so`) | 68.0 / 파일 100개 |
+| linux-arm64 | 9.6 (`.so`) | 76.1 / 파일 100개 |
+| osx-arm64 | 7.3 (`.dylib`) | 54.5 / 파일 100개 |
+| win-x64 | 7.5 (`.dll`) | 70.7 / 파일 10개 |
+| win-arm64 | 7.4 (`.dll`) | 공식 패키지 없음 |
+
+CI에서 빌드한 linux-x64 파일은 로컬 빌드(10.7)와 크기가 약간 다르다. Ubuntu 22.04 툴체인으로 빌드했기 때문이다.
+
+### 솔버 속도 (linux-x64, 4코어)
+
+같은 모델을 `num_workers:1`, `max_deterministic_time:20`으로 풀어 탐색 경로를 고정하고 벽시계 시간을 비교했다. SAT 전용 native는 26.3–27.4초, 공식 native는 25.3–26.9초가 걸렸다. SAT 전용 빌드가 약 3% 느린데, 컴파일 옵션 차이로 보인다. 같은 OR-Tools 소스이므로 탐색 결과(목적값·하한)는 같다.
+
 ## 검증 상태
 
 - [x] 기본 빌드(`OrToolsSatOnly=false`): 기존 테스트 24개 통과, 공식 runtime 자산 사용
@@ -62,7 +80,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:O
 - [x] linux-x64 SAT 전용 native 빌드(의존성 정적 구성 채택, 비교용으로 동적 구성도 빌드)
 - [x] `OrToolsSatOnly=true`: 두 구성 모두 테스트 24개 통과. 테스트 출력에는 SAT 전용 native와 그 의존성만 있고 공식 runtime 자산은 없음
 - [x] NativeAOT publish(`-r linux-x64`): 같은 ILLink 디스크립터로 만든 AOT 콘솔에서 CP-SAT `Optimal` 응답 확인(두 구성 모두)
-- [ ] Windows(MSVC) / macOS / linux-arm64 빌드: CI `ortools-sat` job에서 검증
+- [x] Windows(MSVC) x64·ARM64 / macOS arm64 / linux-arm64 빌드: CI `ortools-sat` job 통과, 각 러너에서 `dotnet test -p:OrToolsSatOnly=true` 통과 후 NativeAOT 게시 성공(run 50627548350)
 - [ ] NurseScheduler GUI를 AOT로 실행해 근무표 생성 수동 확인
 
 ## CI 구성 (`.github/workflows/release.yml`)
