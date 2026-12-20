@@ -68,7 +68,8 @@ cmake -S "${SRC}" -B "${BUILD_ORTOOLS}" -G Ninja \
   -DBUILD_SAMPLES=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_DOC=OFF \
   -DBUILD_FLATZINC=OFF -DBUILD_MATH_OPT=OFF \
   -DUSE_COINOR=OFF -DUSE_SCIP=OFF -DUSE_HIGHS=OFF -DUSE_PDLP=OFF -DUSE_GLPK=OFF \
-  -DUSE_CPLEX=OFF -DUSE_GUROBI=OFF -DUSE_XPRESS=OFF \
+  -DUSE_CPLEX=OFF -DUSE_XPRESS=OFF \
+  `# USE_GUROBI는 끄지 않는다. model_builder_helper가 옵션과 무관하게 Gurobi 함수를 참조해 Windows 도구 링크가 깨진다(Gurobi는 런타임 동적 로드라 외부 의존성 없음).` \
   `# bzip2는 기본으로 공유 라이브러리만 만든다. 정적 아카이브(libbz2_static.a)도 만들어 2단계에서 링크한다.` \
   -DENABLE_STATIC_LIB=ON
 cmake --build "${BUILD_ORTOOLS}" -j "${JOBS}"
