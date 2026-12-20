@@ -38,20 +38,27 @@ if [[ "${ORTOOLS_REF}" == "v9.15" && "${actual}" != "${ORTOOLS_COMMIT}" ]]; then
   exit 1
 fi
 
+# OR-Tools는 BUILD_DEPS로 받은 abseil/protobuf 등을 항상 공유 라이브러리로 빌드한다
+# (cmake/dependencies/CMakeLists.txt). 단일 native 파일로 만들기 위해 작업 사본에서만 정적으로 바꾼다.
+DEPS_CMAKE="${SRC}/cmake/dependencies/CMakeLists.txt"
+git -C "${SRC}" checkout -- cmake/dependencies/CMakeLists.txt
+sed -i.bak \
+  -e 's/^set(BUILD_SHARED_LIBS ON)$/set(BUILD_SHARED_LIBS OFF)/' \
+  -e 's/^  set(protobuf_BUILD_SHARED_LIBS ON)$/  set(protobuf_BUILD_SHARED_LIBS OFF)/' \
+  "${DEPS_CMAKE}"
+rm -f "${DEPS_CMAKE}.bak"
+if grep -qE '^(set\(BUILD_SHARED_LIBS ON\)|  set\(protobuf_BUILD_SHARED_LIBS ON\))$' "${DEPS_CMAKE}"; then
+  echo "의존성 정적 빌드 패치 실패: ${DEPS_CMAKE}" >&2
+  exit 1
+fi
+
 # 1단계: OR-Tools C++ 정적 라이브러리. CP-SAT에 필요 없는 외부 솔버와 부가 모듈은 끈다.
 # GLOP은 CP-SAT의 LP 완화에 쓰이므로 유지한다.
-# BUILD_DEPS로 받는 abseil/protobuf/re2/zlib/bzip2는 OR-Tools 기본값대로 공유 라이브러리로 빌드된다.
-# 같은 폴더의 서로를 찾도록 RUNPATH를 $ORIGIN(macOS는 @loader_path)으로 설정한다(공식 패키지와 같음).
-case "${RID}" in
-  osx-*) INSTALL_RPATH='@loader_path' ;;
-  *)     INSTALL_RPATH='$ORIGIN' ;;
-esac
 SECTION_FLAGS="-ffunction-sections -fdata-sections"
 cmake -S "${SRC}" -B "${BUILD_ORTOOLS}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
   -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-  -DCMAKE_INSTALL_RPATH="${INSTALL_RPATH}" \
   -DCMAKE_C_FLAGS="${SECTION_FLAGS}" \
   -DCMAKE_CXX_FLAGS="${SECTION_FLAGS}" \
   -DBUILD_SHARED_LIBS=OFF \
@@ -61,36 +68,38 @@ cmake -S "${SRC}" -B "${BUILD_ORTOOLS}" -G Ninja \
   -DBUILD_SAMPLES=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_DOC=OFF \
   -DBUILD_FLATZINC=OFF -DBUILD_MATH_OPT=OFF \
   -DUSE_COINOR=OFF -DUSE_SCIP=OFF -DUSE_HIGHS=OFF -DUSE_PDLP=OFF -DUSE_GLPK=OFF \
-  -DUSE_CPLEX=OFF -DUSE_GUROBI=OFF -DUSE_XPRESS=OFF
+  -DUSE_CPLEX=OFF -DUSE_GUROBI=OFF -DUSE_XPRESS=OFF \
+  `# bzip2는 기본으로 공유 라이브러리만 만든다. 정적 아카이브(libbz2_static.a)도 만들어 2단계에서 링크한다.` \
+  -DENABLE_STATIC_LIB=ON
 cmake --build "${BUILD_ORTOOLS}" -j "${JOBS}"
 cmake --install "${BUILD_ORTOOLS}"
 
-# 2단계: Sat/Util/Init SWIG 래퍼만 담은 google-ortools-native와, 그것이 쓰는 의존성 공유 라이브러리
+# 2단계: Sat/Util/Init SWIG 래퍼만 담은 google-ortools-native
 cmake -S "${SCRIPT_DIR}" -B "${BUILD_NATIVE}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="${PREFIX}" \
   -DCMAKE_INSTALL_PREFIX="${OUT_DIR}" \
-  -DORTOOLS_SOURCE_DIR="${SRC}"
+  -DORTOOLS_SOURCE_DIR="${SRC}" \
+  -DBZIP2_LIBRARY_RELEASE="${PREFIX}/lib/libbz2_static.a"
 cmake --build "${BUILD_NATIVE}" -j "${JOBS}"
 cmake --install "${BUILD_NATIVE}" --strip
 
-# 산출물 검증
-# 1) 관리 어셈블리가 호출하는 세 모듈의 진입점이 export되어 있어야 한다(strip으로 사라지지 않았는지 확인).
-# 2) 출력 폴더의 모든 라이브러리는 시스템 라이브러리나 출력 폴더 안의 파일만 참조해야 한다.
+# 산출물 검증: OR-Tools 의존 라이브러리 없이 시스템 라이브러리만 참조하는지 확인한다.
 case "${RID}" in
   linux-*)
     LIB="${OUT_DIR}/google-ortools-native.so"
     exports="$(nm -D --defined-only "${LIB}" | awk '{print $3}')"
-    needed() { readelf -d "$1" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'; }
-    system_re='^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libstdc\+\+\.so\.6|libgcc_s\.so\.1|ld-linux-[^ ]+\.so\.[0-9]+)$'
+    deps="$(readelf -d "${LIB}" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"
+    allowed='^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|ld-linux-[^ ]+\.so\.[0-9]+)$'
     ;;
   osx-*)
     LIB="${OUT_DIR}/google-ortools-native.dylib"
     exports="$(nm -gU "${LIB}" | awk '{print $3}' | sed 's/^_//')"
-    needed() { otool -L "$1" | tail -n +2 | awk '{print $1}' | sed 's|^@rpath/||; s|^@loader_path/||'; }
-    system_re='^/(usr/lib|System/Library)/'
+    deps="$(otool -L "${LIB}" | tail -n +2 | awk '{print $1}' | grep -v 'google-ortools-native')"
+    allowed='^/(usr/lib|System/Library)/'
     ;;
 esac
+# 관리 어셈블리가 호출하는 세 모듈의 진입점이 export되어 있어야 한다(strip으로 사라지지 않았는지 확인).
 for module in Sat Util Init; do
   count="$(printf '%s\n' "${exports}" | grep -c "^CSharp_GooglefOrToolsf${module}_" || true)"
   echo "export ${module}: ${count}"
@@ -99,18 +108,12 @@ for module in Sat Util Init; do
     exit 1
   fi
 done
-missing=0
-for f in "${OUT_DIR}"/*; do
-  [[ -f "${f}" ]] || continue
-  for dep in $(needed "${f}"); do
-    [[ "$(basename "${dep}")" == "$(basename "${f}")" ]] && continue
-    if [[ "${dep}" =~ ${system_re} || -f "${OUT_DIR}/$(basename "${dep}")" ]]; then continue; fi
-    echo "$(basename "${f}") -> ${dep}: 시스템 라이브러리도 아니고 출력 폴더에도 없습니다." >&2
-    missing=1
-  done
-done
-[[ "${missing}" -eq 0 ]] || exit 1
-echo "포함된 파일:"; ls -l "${OUT_DIR}"
-du -sh "${OUT_DIR}"
+echo "의존 라이브러리:"; printf '  %s\n' ${deps}
+unexpected="$(printf '%s\n' ${deps} | grep -Ev "${allowed}" || true)"
+if [[ -n "${unexpected}" ]]; then
+  echo "예상하지 못한 의존성: ${unexpected}" >&2
+  exit 1
+fi
 
 echo "완료: ${OUT_DIR}"
+ls -l "${OUT_DIR}"

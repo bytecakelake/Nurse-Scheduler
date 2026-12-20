@@ -37,8 +37,8 @@ is excluded from Release output.
 Release packages bundle the Google OR-Tools native solver library. By default
 it is the official `Google.OrTools.runtime.*` package; with
 `-p:OrToolsSatOnly=true` it is the CP-SAT-only `google-ortools-native` library
-built by `native/ortools-sat/` from OR-Tools v9.15, together with the shared
-libraries of the dependencies listed below. Each component keeps its own
+built by `native/ortools-sat/` from OR-Tools v9.15, into which OR-Tools and the
+dependencies listed below are statically linked. Each component keeps its own
 license.
 
 | Component | Version | License |
