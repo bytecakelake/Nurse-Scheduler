@@ -20,6 +20,9 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- 프로젝트 참조로 전이되는 Google.OrTools.runtime.* 자산도 같은 조건으로 제외한다. -->
+  <Import Project="..\NurseScheduler\OrToolsSatOnly.targets" />
+
   <ItemGroup>
     <ProjectReference Include="..\NurseScheduler\NurseScheduler.csproj" />
   </ItemGroup>

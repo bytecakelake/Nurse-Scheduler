@@ -17,6 +17,8 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Google.OrTools 패키지 버전(NurseScheduler.csproj)과 같은 OR-Tools 태그. 함께 올려야 한다.
+  ORTOOLS_TAG: v9.15
 
 jobs:
   test:
@@ -57,20 +59,80 @@ jobs:
       - run: dotnet build NurseScheduler.slnx -c Release
       - run: dotnet test NurseScheduler.slnx -c Release --no-build
 
+  ortools-sat:
+    # CP-SAT만 담은 OR-Tools native(google-ortools-native)를 RID별로 빌드한다.
+    # 처음부터 빌드하면 오래 걸리므로(4코어 기준 약 1시간, Windows는 더 김) 결과를 캐시하고,
+    # OR-Tools 태그나 native/ortools-sat/의 빌드 스크립트가 바뀔 때만 다시 빌드한다.
+    # 자세한 내용은 docs/ortools-sat-only.md 참고.
+    name: OR-Tools CP-SAT native (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 오래된 배포판에서도 로드되도록 glibc가 낮은 Ubuntu 22.04에서 빌드한다.
+          - { rid: linux-x64,   os: ubuntu-22.04,     kind: linux }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm, kind: linux }
+          - { rid: osx-arm64,   os: macos-latest,     kind: macos }
+          - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
+          - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: NurseScheduler/native/${{ matrix.rid }}
+          key: ortools-sat-${{ env.ORTOOLS_TAG }}-${{ matrix.rid }}-${{ hashFiles('native/ortools-sat/**') }}
+
+      - name: Install build tools (Linux)
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build swig
+      - name: Install build tools (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'macos'
+        run: brew install ninja swig
+      - name: Install build tools (Windows)
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'windows'
+        run: choco install swig -y --no-progress
+
+      - name: Build CP-SAT native (Linux/macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind != 'windows'
+        env:
+          ORTOOLS_REF: ${{ env.ORTOOLS_TAG }}
+          WORK_DIR: ${{ runner.temp }}/ortools-sat
+        run: native/ortools-sat/build.sh "NurseScheduler/native/${{ matrix.rid }}"
+      - name: Build CP-SAT native (Windows)
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'windows'
+        shell: pwsh
+        run: >
+          native/ortools-sat/build.ps1 -Arch ${{ matrix.arch }} -Tag $env:ORTOOLS_TAG
+          -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
+          -OutDir "NurseScheduler/native/${{ matrix.rid }}"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ortools-sat-${{ matrix.rid }}
+          path: NurseScheduler/native/${{ matrix.rid }}
+          if-no-files-found: error
+
   package:
     name: Package ${{ matrix.rid }}
-    needs: test
+    needs: [test, ortools-sat]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { rid: win-x64,     os: windows-latest,   kind: windows }
-          - { rid: linux-x64,   os: ubuntu-latest,    kind: linux }
-          - { rid: linux-arm64, os: ubuntu-24.04-arm, kind: linux }
-          - { rid: osx-arm64,   os: macos-latest,     kind: macos }
+          # sat: true면 CP-SAT 전용 native(ortools-sat 산출물)로 게시한다(-p:OrToolsSatOnly=true).
+          - { rid: win-x64,     os: windows-latest,   kind: windows, sat: true }
+          # Google은 win-arm64용 OR-Tools runtime 패키지를 배포하지 않으므로 소스 빌드가 필수다.
+          - { rid: win-arm64,   os: windows-11-arm,   kind: windows, sat: true }
+          - { rid: linux-x64,   os: ubuntu-latest,    kind: linux,   sat: true }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, kind: linux,   sat: true }
+          - { rid: osx-arm64,   os: macos-latest,     kind: macos,   sat: true }
           # NativeAOT can cross-compile between macOS architectures.
-          - { rid: osx-x64,     os: macos-latest,     kind: macos }
+          # build.sh는 교차 빌드를 지원하지 않으므로 osx-x64는 공식 runtime 패키지를 그대로 쓴다.
+          - { rid: osx-x64,     os: macos-latest,     kind: macos,   sat: false }
     env:
       VERSION: ${{ needs.test.outputs.version }}
     steps:
@@ -78,6 +140,18 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+
+      - uses: actions/download-artifact@v5
+        if: matrix.sat
+        with:
+          name: ortools-sat-${{ matrix.rid }}
+          path: NurseScheduler/native/${{ matrix.rid }}
+
+      # 러너 아키텍처와 RID가 같으므로, 이 RID의 CP-SAT 전용 native가 실제로 로드되어 푸는지 테스트로 확인한다.
+      - name: Test with CP-SAT native
+        if: matrix.sat
+        shell: bash
+        run: dotnet test NurseScheduler.slnx -c Release -p:OrToolsSatOnly=true
 
       - name: Install NativeAOT prerequisites
         if: matrix.kind == 'linux'
@@ -89,6 +163,7 @@ jobs:
           dotnet publish NurseScheduler/NurseScheduler.csproj
           -c Release -r ${{ matrix.rid }}
           -p:Version=$VERSION
+          -p:OrToolsSatOnly=${{ matrix.sat }}
           -o publish/${{ matrix.rid }}
 
       - name: Install Inno Setup
@@ -123,93 +198,10 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  ortools-win-arm64:
-    # Google ships no OR-Tools native runtime for win-arm64; build it from
-    # source once and cache it. Keep the tag in step with Google.OrTools.
-    name: Build OR-Tools (win-arm64)
-    runs-on: windows-11-arm
-    timeout-minutes: 360
-    env:
-      ORTOOLS_TAG: v9.15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: ortools-native
-          key: ortools-${{ env.ORTOOLS_TAG }}-win-arm64-${{ hashFiles('installer/build-ortools-win-arm64.ps1') }}
-      - uses: actions/setup-dotnet@v5
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          dotnet-version: 8.0.x
-      - name: Build OR-Tools from source
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: installer/build-ortools-win-arm64.ps1 -Tag $env:ORTOOLS_TAG -OutDir ortools-native
-      - uses: actions/upload-artifact@v5
-        with:
-          name: ortools-native-win-arm64
-          path: ortools-native
-          if-no-files-found: error
-
-  package-win-arm64:
-    name: Package win-arm64
-    needs: [test, ortools-win-arm64]
-    runs-on: windows-11-arm
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-      - uses: actions/download-artifact@v5
-        with:
-          name: ortools-native-win-arm64
-          path: ortools-native
-
-      # Prove the source-built solver loads and solves on ARM64.
-      - name: Test on ARM64 with source-built OR-Tools
-        shell: bash
-        run: |
-          dotnet build NurseScheduler.Tests/NurseScheduler.Tests.csproj -c Release
-          out=$(dirname "$(find NurseScheduler.Tests/bin/Release -name NurseScheduler.Tests.dll | head -1)")
-          cp ortools-native/*.dll "$out/"
-          dotnet test NurseScheduler.Tests/NurseScheduler.Tests.csproj -c Release --no-build
-
-      - name: Publish (NativeAOT)
-        shell: bash
-        run: |
-          dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-arm64 \
-            -p:Version=$VERSION -o publish/win-arm64
-          cp ortools-native/*.dll publish/win-arm64/
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
-              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup -y --no-progress
-          }
-
-      - name: Build Windows installer
-        shell: pwsh
-        run: |
-          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=$env:VERSION" "/DRid=win-arm64" installer\NurseScheduler.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: NurseScheduler-${{ needs.test.outputs.version }}-win-arm64
-          path: artifacts/*
-          if-no-files-found: error
-
   release:
     name: GitHub release
     if: needs.test.outputs.release == 'true'
-    needs: [test, package, package-win-arm64]
+    needs: [test, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write

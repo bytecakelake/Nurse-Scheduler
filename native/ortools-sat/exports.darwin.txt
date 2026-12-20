@@ -1,0 +1,4 @@
+_CSharp_GooglefOrToolsfSat_*
+_CSharp_GooglefOrToolsfUtil_*
+_CSharp_GooglefOrToolsfInit_*
+_SWIGRegister*
