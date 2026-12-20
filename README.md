@@ -70,7 +70,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 | Linux x64 / ARM64 | `linux-x64`, `linux-arm64` | `.tar.gz` (`installer/package-linux.sh`) |
 | macOS Apple Silicon / Intel | `osx-arm64`, `osx-x64` | `.app` 번들 zip (`installer/package-macos.sh`) |
 
-Google은 Windows ARM64용 OR-Tools 네이티브 패키지를 배포하지 않으므로, CI가 같은 버전(v9.15)의 OR-Tools를 소스에서 빌드해(`installer/build-ortools-win-arm64.ps1`) 캐시하고(앱이 쓰지 않는 MIP 백엔드 SCIP와 COIN-OR는 ARM64 컴파일 문제로 제외), ARM64에서 테스트를 통과한 뒤에 설치 프로그램에 넣습니다. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`도 함께 바꿔야 합니다.
+배포 파일에는 CP-SAT만 담은 OR-Tools 네이티브 라이브러리(`google-ortools-native`)가 들어갑니다. CI의 `ortools-sat` job이 같은 버전(v9.15)의 OR-Tools를 RID별로 소스에서 빌드해(`native/ortools-sat/build.sh`, `build.ps1`) 캐시하고, 각 플랫폼에서 테스트를 통과한 뒤 `-p:OrToolsSatOnly=true`로 게시합니다. Google이 OR-Tools 네이티브 패키지를 배포하지 않는 Windows ARM64도 같은 방식으로 빌드합니다. 단, `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 그대로 씁니다. 배경과 측정 결과는 [docs/ortools-sat-only.md](docs/ortools-sat-only.md)를 참고하세요. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`와 `native/ortools-sat/`의 커밋 고정값도 함께 바꿔야 합니다.
 
 PR에서는 배포 파일이 Actions 아티팩트로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 모든 배포 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
 

@@ -84,5 +84,36 @@ cmake -S "${SCRIPT_DIR}" -B "${BUILD_NATIVE}" -G Ninja \
 cmake --build "${BUILD_NATIVE}" -j "${JOBS}"
 cmake --install "${BUILD_NATIVE}" --strip
 
+# 산출물 검증: OR-Tools 의존 라이브러리 없이 시스템 라이브러리만 참조하는지 확인한다.
+case "${RID}" in
+  linux-*)
+    LIB="${OUT_DIR}/google-ortools-native.so"
+    exports="$(nm -D --defined-only "${LIB}" | awk '{print $3}')"
+    deps="$(readelf -d "${LIB}" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"
+    allowed='^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|ld-linux-[^ ]+\.so\.[0-9]+)$'
+    ;;
+  osx-*)
+    LIB="${OUT_DIR}/google-ortools-native.dylib"
+    exports="$(nm -gU "${LIB}" | awk '{print $3}' | sed 's/^_//')"
+    deps="$(otool -L "${LIB}" | tail -n +2 | awk '{print $1}' | grep -v 'google-ortools-native')"
+    allowed='^/(usr/lib|System/Library)/'
+    ;;
+esac
+# 관리 어셈블리가 호출하는 세 모듈의 진입점이 export되어 있어야 한다(strip으로 사라지지 않았는지 확인).
+for module in Sat Util Init; do
+  count="$(printf '%s\n' "${exports}" | grep -c "^CSharp_GooglefOrToolsf${module}_" || true)"
+  echo "export ${module}: ${count}"
+  if [[ "${count}" -eq 0 ]]; then
+    echo "${module} 모듈 진입점이 export되지 않았습니다: ${LIB}" >&2
+    exit 1
+  fi
+done
+echo "의존 라이브러리:"; printf '  %s\n' ${deps}
+unexpected="$(printf '%s\n' ${deps} | grep -Ev "${allowed}" || true)"
+if [[ -n "${unexpected}" ]]; then
+  echo "예상하지 못한 의존성: ${unexpected}" >&2
+  exit 1
+fi
+
 echo "완료: ${OUT_DIR}"
 ls -l "${OUT_DIR}"

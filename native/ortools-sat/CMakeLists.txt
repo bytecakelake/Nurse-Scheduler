@@ -20,6 +20,15 @@ if(NOT EXISTS "${ORTOOLS_SOURCE_DIR}/ortools/sat/csharp/sat.i")
 endif()
 
 find_package(ortools CONFIG REQUIRED)
+
+# MSVC에서 ortools::ortools는 /WHOLEARCHIVE:ortools를 INTERFACE 링크 옵션으로 내보낸다.
+# 그러면 라우팅·선형 솔버까지 DLL에 모두 들어가므로, 참조되는 오브젝트만 링크되도록 제거한다.
+# (Linux/macOS 정적 링크와 같은 동작)
+get_target_property(_ortools_link_opts ortools::ortools INTERFACE_LINK_OPTIONS)
+if(_ortools_link_opts)
+  list(FILTER _ortools_link_opts EXCLUDE REGEX "WHOLEARCHIVE")
+  set_target_properties(ortools::ortools PROPERTIES INTERFACE_LINK_OPTIONS "${_ortools_link_opts}")
+endif()
 find_package(SWIG 4 REQUIRED)
 include(UseSWIG)
 
@@ -96,4 +105,6 @@ endif()
 
 install(TARGETS google-ortools-native
   LIBRARY DESTINATION .
-  RUNTIME DESTINATION .)
+  RUNTIME DESTINATION .
+  # Windows 가져오기 라이브러리(.lib)는 배포하지 않는다.
+  ARCHIVE DESTINATION _import EXCLUDE_FROM_ALL)

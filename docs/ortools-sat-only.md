@@ -52,11 +52,23 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:O
 - [x] linux-x64 SAT 전용 native 빌드(의존성 abseil·protobuf·zlib·bzip2를 정적으로 링크)
 - [x] `OrToolsSatOnly=true`: 테스트 24개 통과. 테스트 출력에는 SAT 전용 native만 있고 공식 runtime 자산은 없음
 - [x] NativeAOT publish(`-r linux-x64`): 같은 ILLink 디스크립터로 만든 AOT 콘솔에서 CP-SAT `Optimal` 응답 확인
-- [ ] Windows(MSVC) / macOS / linux-arm64 빌드
+- [ ] Windows(MSVC) / macOS / linux-arm64 빌드: CI `ortools-sat` job에서 검증
 - [ ] NurseScheduler GUI를 AOT로 실행해 근무표 생성 수동 확인
+
+## CI 구성 (`.github/workflows/release.yml`)
+
+| job | 내용 |
+|---|---|
+| `ortools-sat` | RID별(linux-x64, linux-arm64, osx-arm64, win-x64, win-arm64) SAT 전용 native 빌드. 결과를 `actions/cache`에 저장한다. 캐시 키는 `ORTOOLS_TAG` + RID + `native/ortools-sat/**` 해시이므로, OR-Tools 버전이나 빌드 스크립트가 바뀔 때만 다시 빌드한다. |
+| `package` | `ortools-sat` 산출물을 내려받아 해당 러너에서 `dotnet test -p:OrToolsSatOnly=true`를 실행한 뒤 `-p:OrToolsSatOnly=true`로 NativeAOT 게시한다. `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 쓴다. |
+
+- 캐시가 없을 때 처음 빌드하면 오래 걸린다(Linux 4코어 기준 약 1시간, Windows는 더 김). 캐시가 있으면 native 빌드 단계를 건너뛴다.
+- Linux는 glibc 호환 범위를 넓히려고 Ubuntu 22.04에서 빌드한다.
+- 빌드 스크립트는 산출물을 검증한다: Sat/Util/Init 진입점 export 여부, OR-Tools 외부 라이브러리 의존이 없는지(Linux `readelf`, macOS `otool`, Windows `dumpbin`), Windows는 PE 아키텍처까지 확인한다.
+- Windows는 MSVC 동적 런타임(`/MD`)을 쓰므로 VC++ 런타임(`VCRUNTIME140.dll`, `MSVCP140.dll`)이 필요하다. 공식 패키지와 같은 조건이다.
+- MSVC에서 `ortools::ortools`가 내보내는 `/WHOLEARCHIVE:ortools`는 제거한다. 그대로 두면 라우팅·선형 솔버까지 DLL에 들어간다.
 
 ## 남은 결정 사항
 
 - native 바이너리를 저장소에 커밋할지, CI 산출물이나 별도 릴리스로 배포할지
-- Windows 빌드 스크립트(PowerShell) 추가 여부
 - NativeAOT 정적 링크(`DirectPInvoke`)로 넘어갈지 여부
