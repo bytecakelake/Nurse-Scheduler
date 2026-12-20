@@ -9,6 +9,9 @@ licenses.
 - Source: .NET skills, copyright .NET Foundation and Contributors
   (https://github.com/dotnet/skills).
 - License: MIT. The full text is in `.agents/plugins/LICENSE`.
+- Only a subset of the upstream plugins is bundled; plugins not relevant to
+  this desktop application (ASP.NET Core, test migration, template engine)
+  were removed.
 - These files are development-time agent instructions and are not part of the
   distributed application.
 
