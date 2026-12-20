@@ -27,7 +27,7 @@ NurseScheduler가 쓰는 것은 CP-SAT뿐이다. 관리 어셈블리 `Google.OrT
 - `native/ortools-sat/build.sh`
   1. OR-Tools v9.15를 정적 라이브러리로 빌드한다. `USE_SCIP/HIGHS/COINOR/PDLP/GLPK/CPLEX/GUROBI/XPRESS`, `BUILD_MATH_OPT`, `BUILD_FLATZINC`는 끈다. GLOP은 CP-SAT의 LP 완화에 필요하므로 유지한다.
   2. `-ffunction-sections -fdata-sections`로 컴파일하고, 링크할 때 `--gc-sections`를 쓰며 `exports.map`으로 SWIG 진입점만 내보낸다. 쓰지 않는 코드는 링커가 제거한다.
-- `NurseScheduler/OrToolsSatOnly.targets`: `-p:OrToolsSatOnly=true`일 때 runtime 패키지 자산을 `ExcludeAssets="all"`로 막고 `NurseScheduler/native/<RID>/google-ortools-native.*`를 출력·게시 폴더에 복사한다. 기본값은 `false`이므로 기존 빌드는 바뀌지 않는다.
+- `NurseScheduler/OrToolsSatOnly.targets`(테스트 프로젝트도 import한다): `-p:OrToolsSatOnly=true`일 때 runtime 패키지 자산을 `ExcludeAssets="all"`로 막고 `NurseScheduler/native/<RID>/google-ortools-native.*`를 출력·게시 폴더에 복사한다. 기본값은 `false`이므로 기존 빌드는 바뀌지 않는다.
 
 ```sh
 native/ortools-sat/build.sh            # NurseScheduler/native/<RID>/ 에 산출
@@ -35,15 +35,25 @@ dotnet test NurseScheduler.slnx -p:OrToolsSatOnly=true
 dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:OrToolsSatOnly=true
 ```
 
+## 측정 결과 (linux-x64, 2026-12-20)
+
+| 항목 | 공식 패키지 | SAT 전용 |
+|---|---|---|
+| OR-Tools native 파일 | 102개(라이브러리) / 약 69MB | `google-ortools-native.so` 1개 / 10.7MB |
+| 외부 의존성(`DT_NEEDED`) | absl·protobuf·SCIP·HiGHS·COIN-OR 등 | `libc`, `libm`만 |
+| NativeAOT publish 폴더(`.dbg` 제외) | 133MB, 파일 103개 | 75MB, 파일 4개 |
+
+관리 DLL이 호출하는 Sat/Util/Init 진입점은 모두 export되어 있다(공식 native와 비교해 빠진 진입점 0개).
+
 ## 검증 상태
 
-- [x] 기본 빌드(`OrToolsSatOnly=false`): 기존 테스트 24개 통과
+- [x] 기본 빌드(`OrToolsSatOnly=false`): 기존 테스트 24개 통과, 공식 runtime 자산 사용
 - [x] native 파일 없이 `OrToolsSatOnly=true`로 빌드하면 안내 오류 발생
-- [ ] linux-x64 SAT 전용 native 빌드 완료와 크기 측정
-- [ ] 필요한 진입점 142개 export 확인
-- [ ] `OrToolsSatOnly=true`로 테스트 24개 통과
-- [ ] NativeAOT publish 확인
-- [ ] Windows(MSVC) / macOS 빌드
+- [x] linux-x64 SAT 전용 native 빌드(의존성 abseil·protobuf·zlib·bzip2를 정적으로 링크)
+- [x] `OrToolsSatOnly=true`: 테스트 24개 통과. 테스트 출력에는 SAT 전용 native만 있고 공식 runtime 자산은 없음
+- [x] NativeAOT publish(`-r linux-x64`): 같은 ILLink 디스크립터로 만든 AOT 콘솔에서 CP-SAT `Optimal` 응답 확인
+- [ ] Windows(MSVC) / macOS / linux-arm64 빌드
+- [ ] NurseScheduler GUI를 AOT로 실행해 근무표 생성 수동 확인
 
 ## 남은 결정 사항
 

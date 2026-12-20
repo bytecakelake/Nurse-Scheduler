@@ -68,7 +68,9 @@ cmake -S "${SRC}" -B "${BUILD_ORTOOLS}" -G Ninja \
   -DBUILD_SAMPLES=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_DOC=OFF \
   -DBUILD_FLATZINC=OFF -DBUILD_MATH_OPT=OFF \
   -DUSE_COINOR=OFF -DUSE_SCIP=OFF -DUSE_HIGHS=OFF -DUSE_PDLP=OFF -DUSE_GLPK=OFF \
-  -DUSE_CPLEX=OFF -DUSE_GUROBI=OFF -DUSE_XPRESS=OFF
+  -DUSE_CPLEX=OFF -DUSE_GUROBI=OFF -DUSE_XPRESS=OFF \
+  `# bzip2는 기본으로 공유 라이브러리만 만든다. 정적 아카이브(libbz2_static.a)도 만들어 2단계에서 링크한다.` \
+  -DENABLE_STATIC_LIB=ON
 cmake --build "${BUILD_ORTOOLS}" -j "${JOBS}"
 cmake --install "${BUILD_ORTOOLS}"
 
@@ -77,7 +79,8 @@ cmake -S "${SCRIPT_DIR}" -B "${BUILD_NATIVE}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="${PREFIX}" \
   -DCMAKE_INSTALL_PREFIX="${OUT_DIR}" \
-  -DORTOOLS_SOURCE_DIR="${SRC}"
+  -DORTOOLS_SOURCE_DIR="${SRC}" \
+  -DBZIP2_LIBRARY_RELEASE="${PREFIX}/lib/libbz2_static.a"
 cmake --build "${BUILD_NATIVE}" -j "${JOBS}"
 cmake --install "${BUILD_NATIVE}" --strip
 
