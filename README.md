@@ -62,12 +62,9 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 ## 설치 프로그램 배포
 
-`.github/workflows/installer.yml`이 테스트를 통과한 코드를 NativeAOT(win-x64)로 게시하고, [Inno Setup](https://jrsoftware.org/isinfo.php)으로 Windows 설치 프로그램(`installer/NurseScheduler.iss`)을 만듭니다. PR에서는 설치 파일이 Actions 아티팩트로 올라가고, `v1.2.3` 형식의 태그를 푸시하면 같은 파일이 GitHub Release에 첨부됩니다.
+`.github/workflows/installer.yml`이 테스트를 통과한 코드를 NativeAOT(win-x64)로 게시하고, [Inno Setup](https://jrsoftware.org/isinfo.php)으로 Windows 설치 프로그램(`installer/NurseScheduler.iss`)을 만듭니다. PR에서는 설치 파일이 Actions 아티팩트로 올라갑니다.
 
-```sh
-git tag v1.0.0
-git push origin v1.0.0
-```
+릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 설치 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
 
 ## 프로젝트 구조
 
