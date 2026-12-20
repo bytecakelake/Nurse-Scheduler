@@ -18,16 +18,16 @@ NurseScheduler가 쓰는 것은 CP-SAT뿐이다. 관리 어셈블리 `Google.OrT
 |---|---|
 | 게시 결과에서 SCIP/HiGHS/COIN-OR `.so`만 삭제 | 불가. `libortools.so.9`가 이들을 `DT_NEEDED`로 직접 참조해 로드에 실패한다. |
 | CMake 옵션으로 OR-Tools를 다시 빌드하고 공식 .NET 패키지 생성(`BUILD_DOTNET=ON`) | 외부 솔버는 빠지지만 `cmake/dotnet.cmake`가 래퍼 모듈 목록(algorithms, graph, linear_solver, constraint_solver, …)을 고정해 두어 라우팅·선형 솔버 래퍼가 남는다. |
-| **SAT 전용 `google-ortools-native` 교체 (채택)** | 같은 커밋(v9.15, `551ad10d`)으로 Sat/Util/Init 래퍼만 빌드하고 OR-Tools를 정적으로 링크한다. 관리 DLL과 앱 코드는 바꾸지 않는다. |
+| **SAT 전용 `google-ortools-native` 교체 (채택)** | 같은 커밋(v9.15, `551ad10d`)으로 Sat/Util/Init 래퍼만 빌드한다. OR-Tools C++ 코드는 이 동적 라이브러리 안에 정적으로 링크해 CP-SAT에 필요한 부분만 남기고, 의존성(abseil, protobuf 등)은 같은 폴더의 동적 라이브러리로 배포한다. 관리 DLL과 앱 코드는 바꾸지 않는다. |
 | CP-SAT C API(`ortools/sat/c_api`) + Google.Protobuf + `LibraryImport` 직접 바인딩 | NativeAOT에 가장 깔끔하지만 모델 빌더를 다시 작성해야 한다. 장기 후보. |
 | NativeAOT 정적 링크(`NativeLibrary` + `DirectPInvoke`) | 채택안 위에 얹는 후속 단계. 단일 실행 파일을 만들 수 있다. |
 
 ## 채택안 구성
 
 - `native/ortools-sat/build.sh`
-  1. OR-Tools v9.15를 정적 라이브러리로 빌드한다. `USE_SCIP/HIGHS/COINOR/PDLP/GLPK/CPLEX/GUROBI/XPRESS`, `BUILD_MATH_OPT`, `BUILD_FLATZINC`는 끈다. GLOP은 CP-SAT의 LP 완화에 필요하므로 유지한다.
+  1. OR-Tools v9.15를 정적 라이브러리로 빌드한다. 의존성은 OR-Tools 기본값대로 공유 라이브러리로 빌드하고, RUNPATH를 `$ORIGIN`(macOS `@loader_path`)으로 설정한다. `USE_SCIP/HIGHS/COINOR/PDLP/GLPK/CPLEX/GUROBI/XPRESS`, `BUILD_MATH_OPT`, `BUILD_FLATZINC`는 끈다. GLOP은 CP-SAT의 LP 완화에 필요하므로 유지한다.
   2. `-ffunction-sections -fdata-sections`로 컴파일하고, 링크할 때 `--gc-sections`를 쓰며 `exports.map`으로 SWIG 진입점만 내보낸다. 쓰지 않는 코드는 링커가 제거한다.
-- `NurseScheduler/OrToolsSatOnly.targets`(테스트 프로젝트도 import한다): `-p:OrToolsSatOnly=true`일 때 runtime 패키지 자산을 `ExcludeAssets="all"`로 막고 `NurseScheduler/native/<RID>/google-ortools-native.*`를 출력·게시 폴더에 복사한다. 기본값은 `false`이므로 기존 빌드는 바뀌지 않는다.
+- `NurseScheduler/OrToolsSatOnly.targets`(테스트 프로젝트도 import한다): `-p:OrToolsSatOnly=true`일 때 runtime 패키지 자산을 `ExcludeAssets="all"`로 막고 `NurseScheduler/native/<RID>/`의 파일(google-ortools-native와 의존성 라이브러리)을 출력·게시 폴더에 복사한다. 기본값은 `false`이므로 기존 빌드는 바뀌지 않는다.
 
 ```sh
 native/ortools-sat/build.sh            # NurseScheduler/native/<RID>/ 에 산출
@@ -37,21 +37,30 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r linux-x64 -p:O
 
 ## 측정 결과 (linux-x64, 2026-12-20)
 
-| 항목 | 공식 패키지 | SAT 전용 |
-|---|---|---|
-| OR-Tools native 파일 | 102개(라이브러리) / 약 69MB | `google-ortools-native.so` 1개 / 10.7MB |
-| 외부 의존성(`DT_NEEDED`) | absl·protobuf·SCIP·HiGHS·COIN-OR 등 | `libc`, `libm`만 |
-| NativeAOT publish 폴더(`.dbg` 제외) | 133MB, 파일 103개 | 75MB, 파일 4개 |
+크기 단위는 MiB이다. NativeAOT 게시 폴더 크기는 `.dbg`(디버그 심볼)를 뺀 값이다.
 
-관리 DLL이 호출하는 Sat/Util/Init 진입점은 모두 export되어 있다(공식 native와 비교해 빠진 진입점 0개).
+| 항목 | 공식 패키지 | SAT 전용, 의존성 정적 (이전 구성) | SAT 전용, 의존성 동적 (현재 구성) |
+|---|---|---|---|
+| `google-ortools-native` | 2.1 (+ `libortools` 31.6) | 10.7 | 8.0 |
+| 의존성 라이브러리 | SCIP·HiGHS·COIN-OR·absl·protobuf 등 101개 | 없음(정적 포함) | absl 72개 2.4 + protobuf 4.1 + zlib·bzip2 0.2 = 6.7 |
+| OR-Tools 관련 파일 합계 | 102개 / 68.0 | 1개 / 10.7 | 77개 / 14.8 |
+| 외부 참조 | 같은 폴더의 의존성 | `libc`, `libm`만 | 같은 폴더의 의존성 + `libc`·`libm`·`libstdc++`·`libgcc_s` |
+| NativeAOT 게시 폴더 | 131.8 / 파일 103개 | 74.5 / 파일 4개 | 78.5 / 파일 80개 |
+
+- 의존성을 동적으로 바꾸면 OR-Tools 관련 크기가 4.1MiB 늘어난다(10.7 → 14.8). 의존성 라이브러리는 링커가 쓰지 않는 코드를 걷어낼 수 없기 때문이다. 공식 패키지 대비로는 여전히 78% 작다.
+- `google-ortools-native` 자체는 10.7 → 8.0MiB로 줄었다. abseil·protobuf 코드와 정적 `libstdc++`가 빠졌기 때문이다.
+- RE2는 CP-SAT 경로에서 쓰이지 않아 의존성 목록에 들어가지 않는다.
+- 의존성 라이브러리는 strip하지 않은 상태다. `strip --strip-unneeded`를 적용하면 합계가 14.8 → 13.5MiB가 된다(측정만 했고 적용하지 않음).
+
+관리 DLL이 호출하는 Sat/Util/Init 진입점은 두 구성 모두 export된다(41 / 74 / 27개, 공식 native와 비교해 빠진 진입점 0개).
 
 ## 검증 상태
 
 - [x] 기본 빌드(`OrToolsSatOnly=false`): 기존 테스트 24개 통과, 공식 runtime 자산 사용
 - [x] native 파일 없이 `OrToolsSatOnly=true`로 빌드하면 안내 오류 발생
-- [x] linux-x64 SAT 전용 native 빌드(의존성 abseil·protobuf·zlib·bzip2를 정적으로 링크)
-- [x] `OrToolsSatOnly=true`: 테스트 24개 통과. 테스트 출력에는 SAT 전용 native만 있고 공식 runtime 자산은 없음
-- [x] NativeAOT publish(`-r linux-x64`): 같은 ILLink 디스크립터로 만든 AOT 콘솔에서 CP-SAT `Optimal` 응답 확인
+- [x] linux-x64 SAT 전용 native 빌드(의존성 정적 구성, 의존성 동적 구성 각각)
+- [x] `OrToolsSatOnly=true`: 두 구성 모두 테스트 24개 통과. 테스트 출력에는 SAT 전용 native와 그 의존성만 있고 공식 runtime 자산은 없음
+- [x] NativeAOT publish(`-r linux-x64`): 같은 ILLink 디스크립터로 만든 AOT 콘솔에서 CP-SAT `Optimal` 응답 확인(두 구성 모두)
 - [ ] Windows(MSVC) / macOS / linux-arm64 빌드: CI `ortools-sat` job에서 검증
 - [ ] NurseScheduler GUI를 AOT로 실행해 근무표 생성 수동 확인
 
