@@ -62,9 +62,17 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 ## 설치 프로그램 배포
 
-`.github/workflows/installer.yml`이 테스트를 통과한 코드를 NativeAOT(win-x64)로 게시하고, [Inno Setup](https://jrsoftware.org/isinfo.php)으로 Windows 설치 프로그램(`installer/NurseScheduler.iss`)을 만듭니다. PR에서는 설치 파일이 Actions 아티팩트로 올라갑니다.
+`.github/workflows/release.yml`이 테스트를 통과한 코드를 플랫폼별로 NativeAOT 게시하고 배포 파일을 만듭니다.
 
-릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 설치 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
+| 플랫폼 | 런타임 식별자 | 배포 파일 |
+|---|---|---|
+| Windows x64 | `win-x64` | Inno Setup 설치 프로그램(`.exe`, `installer/NurseScheduler.iss`) |
+| Linux x64 / ARM64 | `linux-x64`, `linux-arm64` | `.tar.gz` (`installer/package-linux.sh`) |
+| macOS Apple Silicon / Intel | `osx-arm64`, `osx-x64` | `.app` 번들 zip (`installer/package-macos.sh`) |
+
+PR에서는 배포 파일이 Actions 아티팩트로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 모든 배포 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
+
+macOS 앱은 공증(notarization)을 받지 않아서 처음 열 때 Finder에서 우클릭 후 "열기"를 선택해야 합니다. Windows 설치 프로그램도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ## 프로젝트 구조
 

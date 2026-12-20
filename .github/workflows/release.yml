@@ -1,4 +1,4 @@
-name: Windows installer
+name: Build and release
 
 on:
   push:
@@ -57,24 +57,42 @@ jobs:
       - run: dotnet build NurseScheduler.slnx -c Release
       - run: dotnet test NurseScheduler.slnx -c Release --no-build
 
-  installer:
-    name: NativeAOT publish and installer
+  package:
+    name: Package ${{ matrix.rid }}
     needs: test
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64,     os: windows-latest,   kind: windows }
+          - { rid: linux-x64,   os: ubuntu-latest,    kind: linux }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, kind: linux }
+          - { rid: osx-arm64,   os: macos-latest,     kind: macos }
+          # NativeAOT can cross-compile between macOS architectures.
+          - { rid: osx-x64,     os: macos-latest,     kind: macos }
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
 
-      - name: Publish (NativeAOT, win-x64)
+      - name: Install NativeAOT prerequisites
+        if: matrix.kind == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish (NativeAOT)
+        shell: bash
         run: >
           dotnet publish NurseScheduler/NurseScheduler.csproj
-          -c Release -r win-x64
-          -p:Version=${{ needs.test.outputs.version }}
-          -o publish/win-x64
+          -c Release -r ${{ matrix.rid }}
+          -p:Version=$VERSION
+          -o publish/${{ matrix.rid }}
 
       - name: Install Inno Setup
+        if: matrix.kind == 'windows'
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
@@ -82,24 +100,33 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
-      - name: Build installer
+      - name: Build Windows installer
+        if: matrix.kind == 'windows'
         shell: pwsh
         run: |
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=${{ needs.test.outputs.version }}" installer\NurseScheduler.iss
+          & $iscc "/DAppVersion=$env:VERSION" installer\NurseScheduler.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package for Linux
+        if: matrix.kind == 'linux'
+        run: installer/package-linux.sh ${{ matrix.rid }} "$VERSION" publish/${{ matrix.rid }} artifacts
+
+      - name: Package for macOS
+        if: matrix.kind == 'macos'
+        run: installer/package-macos.sh ${{ matrix.rid }} "$VERSION" publish/${{ matrix.rid }} artifacts
 
       - uses: actions/upload-artifact@v5
         with:
-          name: NurseScheduler-${{ needs.test.outputs.version }}-win-x64-setup
-          path: artifacts/*.exe
+          name: NurseScheduler-${{ needs.test.outputs.version }}-${{ matrix.rid }}
+          path: artifacts/*
           if-no-files-found: error
 
   release:
     name: GitHub release
     if: needs.test.outputs.release == 'true'
-    needs: [test, installer]
+    needs: [test, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,7 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "v${{ needs.test.outputs.version }}" artifacts/*.exe
+          gh release create "v${{ needs.test.outputs.version }}" artifacts/*
           --repo "${{ github.repository }}"
           --target "${{ github.sha }}"
           --title "NurseScheduler v${{ needs.test.outputs.version }}"
