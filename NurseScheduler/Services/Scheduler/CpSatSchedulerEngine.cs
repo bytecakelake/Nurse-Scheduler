@@ -407,7 +407,12 @@ public class CpSatSchedulerEngine
 
         // Solver Setup & Random Seed
         var solver = new CpSolver();
-        solver.StringParameters = $"random_seed:{request.RandomSeed} max_time_in_seconds:15.0 num_workers:8";
+        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
+            daysInMonth, staffList.Count, totalWorkingShiftsNeeded, minimumOffDays, maximumOffDays);
+        solver.StringParameters = CpSatSolverSettings.Build(
+            request.RandomSeed,
+            CpSatSolverSettings.ResolveWorkerCount(Environment.ProcessorCount),
+            fairnessSafeGap);
 
         var status = solver.Solve(model);
 
