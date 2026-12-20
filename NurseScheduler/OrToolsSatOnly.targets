@@ -25,7 +25,8 @@
     <PackageReference Include="Google.OrTools.runtime.win-x64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
 
     <None Remove="native/**" />
-    <None Include="$(OrToolsSatNativeDir)google-ortools-native.*"
+    <!-- google-ortools-native와 그 의존성 공유 라이브러리(abseil, protobuf, re2, zlib, bzip2) 전체 -->
+    <None Include="$(OrToolsSatNativeDir)*"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"

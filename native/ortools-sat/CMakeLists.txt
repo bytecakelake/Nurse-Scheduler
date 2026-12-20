@@ -4,9 +4,11 @@
 # 그 어셈블리가 P/Invoke로 호출하는 native 라이브러리만 CP-SAT 범위로 줄여 다시 빌드한다.
 # 앱이 사용하는 SWIG 모듈은 Sat, Util(Domain), Init 세 가지뿐이므로 이 세 모듈의 래퍼만 만든다.
 #
-# 1단계(build.sh): OR-Tools를 정적 라이브러리로, 외부 LP/MIP 솔버 없이 설치한다.
-# 2단계(이 파일): SWIG 래퍼 3종을 그 정적 라이브러리와 링크해 하나의 공유 라이브러리로 만든다.
-#                 내보내는 심볼을 SWIG 진입점으로 제한하고 섹션 단위 GC로 쓰지 않는 코드를 버린다.
+# 1단계(build.sh/build.ps1): OR-Tools를 정적 라이브러리로, 외부 LP/MIP 솔버 없이 설치한다.
+#   의존성(abseil, protobuf, re2, zlib, bzip2)은 OR-Tools 기본값대로 공유 라이브러리로 설치된다.
+# 2단계(이 파일): SWIG 래퍼 3종을 OR-Tools 정적 라이브러리와 링크해 공유 라이브러리 하나로 만든다.
+#   OR-Tools 코드는 내보내는 심볼을 SWIG 진입점으로 제한하고 섹션 단위 GC로 CP-SAT에 필요한 부분만 남긴다.
+#   이 라이브러리가 참조하는 의존성 공유 라이브러리는 설치 시 같은 폴더에 함께 복사한다.
 cmake_minimum_required(VERSION 3.24)
 project(ortools_sat_native LANGUAGES C CXX)
 
@@ -93,9 +95,7 @@ elseif(UNIX)
   target_link_options(google-ortools-native PRIVATE
     "LINKER:--gc-sections"
     "LINKER:--version-script=${PROJECT_SOURCE_DIR}/exports.map"
-    "LINKER:--as-needed"
-    "-static-libstdc++"
-    "-static-libgcc")
+    "LINKER:--as-needed")
   set_target_properties(google-ortools-native PROPERTIES
     INSTALL_RPATH "$ORIGIN"
     LINK_DEPENDS "${PROJECT_SOURCE_DIR}/exports.map")
@@ -103,8 +103,44 @@ endif()
 # Windows(MSVC): SWIGEXPORT가 __declspec(dllexport)이므로 정적 라이브러리 심볼은 내보내지 않으며,
 # /OPT:REF(Release 기본값)가 참조되지 않는 코드를 제거한다.
 
+# 의존성 공유 라이브러리가 있는 위치(1단계 설치 경로의 lib/bin).
+set(_runtime_dirs)
+foreach(_p IN LISTS CMAKE_PREFIX_PATH)
+  file(TO_CMAKE_PATH "${_p}" _p)  # Windows 경로의 역슬래시를 / 로 바꿔 install(CODE)에 안전하게 넣는다.
+  list(APPEND _runtime_dirs "${_p}/lib" "${_p}/bin")
+endforeach()
+set(ORTOOLS_SAT_RUNTIME_DIRS "${_runtime_dirs}" CACHE STRING "의존성 공유 라이브러리를 찾을 폴더")
+# 빌드 트리의 라이브러리도 의존성을 찾을 수 있어야 설치 시 의존성 목록을 계산할 수 있다.
+# 설치되는 파일은 INSTALL_RPATH($ORIGIN / @loader_path)로 바뀐다.
+if(UNIX)
+  set_property(TARGET google-ortools-native PROPERTY BUILD_RPATH "${ORTOOLS_SAT_RUNTIME_DIRS}")
+endif()
+
 install(TARGETS google-ortools-native
   LIBRARY DESTINATION .
   RUNTIME DESTINATION .
   # Windows 가져오기 라이브러리(.lib)는 배포하지 않는다.
   ARCHIVE DESTINATION _import EXCLUDE_FROM_ALL)
+
+# google-ortools-native가 (재귀적으로) 참조하는 의존성 중 시스템 라이브러리가 아닌 것을 같은 폴더에 복사한다.
+# 심볼릭 링크는 따라가서, 로더가 찾는 이름(SONAME/install name/DLL 이름)의 일반 파일로 복사한다.
+install(CODE "
+  file(GET_RUNTIME_DEPENDENCIES
+    LIBRARIES \"$<TARGET_FILE:google-ortools-native>\"
+    DIRECTORIES ${ORTOOLS_SAT_RUNTIME_DIRS}
+    RESOLVED_DEPENDENCIES_VAR _deps
+    UNRESOLVED_DEPENDENCIES_VAR _unresolved
+    PRE_EXCLUDE_REGEXES \"^api-ms-\" \"^ext-ms-\"
+    POST_EXCLUDE_REGEXES
+      \"^/lib\" \"^/usr/lib\" \"^/lib64\" \"^/usr/lib64\" \"^/System/\"
+      \"[Ss][Yy][Ss][Tt][Ee][Mm]32\")
+  if(_unresolved)
+    message(FATAL_ERROR \"찾지 못한 의존성: \${_unresolved}\")
+  endif()
+  foreach(_dep IN LISTS _deps)
+    get_filename_component(_name \"\${_dep}\" NAME)
+    get_filename_component(_real \"\${_dep}\" REALPATH)
+    message(STATUS \"Installing dependency: \${CMAKE_INSTALL_PREFIX}/\${_name}\")
+    file(COPY_FILE \"\${_real}\" \"\${CMAKE_INSTALL_PREFIX}/\${_name}\" ONLY_IF_DIFFERENT)
+  endforeach()
+")

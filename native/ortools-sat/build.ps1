@@ -1,4 +1,4 @@
-# CP-SAT만 포함한 google-ortools-native.dll을 빌드한다 (Windows, MSVC).
+# CP-SAT만 포함한 google-ortools-native.dll과 의존성 DLL을 빌드한다 (Windows, MSVC).
 # build.sh와 같은 2단계 구성이다. 자세한 배경은 docs/ortools-sat-only.md 참고.
 #
 # 사용법: native/ortools-sat/build.ps1 [-Arch x64|ARM64] [-OutDir <출력 폴더>]
@@ -44,23 +44,10 @@ if ($Tag -eq "v9.15" -and $actual -ne $ExpectedCommit) {
   throw "OR-Tools 커밋 불일치: $actual (기대값 $ExpectedCommit)"
 }
 
-# OR-Tools는 BUILD_DEPS 의존성(abseil, protobuf 등)을 항상 공유 라이브러리로 빌드한다.
-# 단일 DLL로 만들기 위해 작업 사본에서만 정적으로 바꾼다 (build.sh와 같은 패치).
-Invoke-Native git @("-C", $Src, "checkout", "--", "cmake/dependencies/CMakeLists.txt")
-$depsCmake = Join-Path $Src "cmake\dependencies\CMakeLists.txt"
-$lines = Get-Content $depsCmake
-$lines = $lines | ForEach-Object {
-  if ($_ -ceq "set(BUILD_SHARED_LIBS ON)") { "set(BUILD_SHARED_LIBS OFF)" }
-  elseif ($_ -ceq "  set(protobuf_BUILD_SHARED_LIBS ON)") { "  set(protobuf_BUILD_SHARED_LIBS OFF)" }
-  else { $_ }
-}
-if ($lines -ccontains "set(BUILD_SHARED_LIBS ON)" -or $lines -ccontains "  set(protobuf_BUILD_SHARED_LIBS ON)") {
-  throw "의존성 정적 빌드 패치 실패: $depsCmake"
-}
-Set-Content -Path $depsCmake -Value $lines -Encoding utf8NoBOM
-
 # 1단계: OR-Tools C++ 정적 라이브러리 (외부 LP/MIP 솔버 제외, GLOP은 CP-SAT LP 완화에 필요해 유지)
 # MSVC Release(/O2)는 /Gy를 포함하고 링커 /OPT:REF가 참조되지 않는 함수를 제거한다.
+# BUILD_DEPS로 받는 abseil/protobuf/re2/zlib/bzip2는 OR-Tools 기본값대로 DLL로 빌드되며,
+# 2단계 설치 시 google-ortools-native.dll과 같은 폴더에 복사된다.
 Invoke-Native cmake @(
   "-S", $Src, "-B", $BuildOrTools, "-A", $Arch,
   "-DCMAKE_INSTALL_PREFIX=$Prefix",
@@ -79,49 +66,56 @@ Invoke-Native cmake @(
   #   Gurobi를 끄면 LNK2019로 깨진다.
   # - ortools/gurobi는 math_opt_proto가 필요하고, 이 타깃은 BUILD_MATH_OPT=ON일 때만 생긴다.
   # Gurobi는 런타임 동적 로드라 외부 의존성이 없고, 이 코드는 2단계 DLL에서 참조되지 않아 제거된다.
-  "-DUSE_GUROBI=ON", "-DBUILD_MATH_OPT=ON",
-  # bzip2는 기본으로 공유 라이브러리만 만든다. 정적 아카이브(bz2_static.lib)도 만들어 2단계에서 링크한다.
-  "-DENABLE_STATIC_LIB=ON"
+  "-DUSE_GUROBI=ON", "-DBUILD_MATH_OPT=ON"
 )
 Invoke-Native cmake @("--build", $BuildOrTools, "--config", "Release", "--parallel", "$Parallel")
 Invoke-Native cmake @("--install", $BuildOrTools, "--config", "Release")
 
-# 2단계: Sat/Util/Init SWIG 래퍼만 담은 google-ortools-native.dll
+# 2단계: Sat/Util/Init SWIG 래퍼만 담은 google-ortools-native.dll과 의존성 DLL
 Invoke-Native cmake @(
   "-S", $ScriptDir, "-B", $BuildNative, "-A", $Arch,
   "-DCMAKE_PREFIX_PATH=$Prefix",
   "-DCMAKE_INSTALL_PREFIX=$OutDir",
-  "-DORTOOLS_SOURCE_DIR=$Src",
-  "-DBZIP2_LIBRARY_RELEASE=$(Join-Path $Prefix 'lib\bz2_static.lib')"
+  "-DORTOOLS_SOURCE_DIR=$Src"
 )
 Invoke-Native cmake @("--build", $BuildNative, "--config", "Release", "--parallel", "$Parallel")
 Invoke-Native cmake @("--install", $BuildNative, "--config", "Release")
 
-# 산출물 검증: 기대한 아키텍처인지, OR-Tools 의존성 DLL 없이 시스템/VC 런타임만 참조하는지 확인한다.
+# 산출물 검증
+# 1) 모든 DLL이 기대한 아키텍처인지(에뮬레이션용 x64가 섞이지 않았는지)
+# 2) 각 DLL이 시스템/VC 런타임 DLL이나 출력 폴더 안의 DLL만 참조하는지
 $dll = Join-Path $OutDir "google-ortools-native.dll"
 if (-not (Test-Path $dll)) { throw "$dll 이 만들어지지 않았습니다." }
-$bytes = [IO.File]::ReadAllBytes($dll)
-$pe = [BitConverter]::ToInt32($bytes, 0x3C)
-$machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
 $expectedMachine = if ($Arch -eq "ARM64") { 0xAA64 } else { 0x8664 }
-if ($machine -ne $expectedMachine) {
-  throw ("아키텍처 불일치: 0x{0:X4} (기대값 0x{1:X4})" -f $machine, $expectedMachine)
+$outDlls = Get-ChildItem $OutDir -Filter *.dll
+foreach ($f in $outDlls) {
+  $bytes = [IO.File]::ReadAllBytes($f.FullName)
+  $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+  $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+  "{0,-40} 0x{1:X4}" -f $f.Name, $machine
+  if ($machine -ne $expectedMachine) {
+    throw ("아키텍처 불일치: {0} 0x{1:X4} (기대값 0x{2:X4})" -f $f.Name, $machine, $expectedMachine)
+  }
 }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-$vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath | Select-Object -First 1
-if (-not $vsPath) { $vsPath = & $vswhere -latest -products * -property installationPath | Select-Object -First 1 }
+$vsPath = & $vswhere -latest -products * -property installationPath | Select-Object -First 1
 $dumpbin = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Recurse -Filter dumpbin.exe | Select-Object -First 1
-if ($dumpbin) {
-  $deps = & $dumpbin.FullName /NOLOGO /DEPENDENTS $dll |
+if (-not $dumpbin) { throw "dumpbin.exe를 찾지 못해 의존성을 검사할 수 없습니다." }
+$system = '^(KERNEL32|ADVAPI32|USER32|SHELL32|OLE32|WS2_32|BCRYPT|DBGHELP|SHLWAPI|RPCRT4|VCRUNTIME140(_1)?|MSVCP140(_\w+)?|api-ms-win-.*|ext-ms-.*)\.dll$'
+$local = @($outDlls | ForEach-Object { $_.Name.ToLowerInvariant() })
+$bad = @()
+foreach ($f in $outDlls) {
+  $deps = & $dumpbin.FullName /NOLOGO /DEPENDENTS $f.FullName |
     Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
-  "의존 DLL:"; $deps | ForEach-Object { "  $_" }
-  $allowed = '^(KERNEL32|ADVAPI32|USER32|SHELL32|OLE32|WS2_32|BCRYPT|DBGHELP|SHLWAPI|VCRUNTIME140(_1)?|MSVCP140(_\w+)?|api-ms-win-.*)\.dll$'
-  $unexpected = $deps | Where-Object { $_ -notmatch $allowed }
-  if ($unexpected) { throw "예상하지 못한 DLL 의존성: $($unexpected -join ', ')" }
-} else {
-  Write-Warning "dumpbin.exe를 찾지 못해 의존성 검사를 건너뜁니다."
+  foreach ($d in $deps) {
+    if ($d -match $system -or $local -contains $d.ToLowerInvariant()) { continue }
+    $bad += "$($f.Name) -> $d"
+  }
 }
+if ($bad) { throw "시스템 DLL도 아니고 출력 폴더에도 없는 의존성: $($bad -join ', ')" }
 
+$sum = ($outDlls | Measure-Object Length -Sum).Sum
+"DLL {0}개, 합계 {1:N1} MB" -f $outDlls.Count, ($sum / 1MB)
 "완료: $OutDir"
 Get-ChildItem $OutDir
