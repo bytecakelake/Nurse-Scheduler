@@ -14,10 +14,13 @@ $work = Join-Path $env:RUNNER_TEMP "ortools"
 $src = Join-Path $work "src"
 $build = Join-Path $work "build"
 
-git clone --depth 1 --branch $Tag https://github.com/google/or-tools.git $src
+# Full history (blobs on demand) so OR-Tools derives the same patch number
+# as the official package (e.g. 9.15.6755) instead of 9999.
+git clone --filter=blob:none --branch $Tag https://github.com/google/or-tools.git $src
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-cmake -S $src -B $build -G "Visual Studio 17 2022" -A ARM64 `
+# Let CMake pick the installed Visual Studio; -A ARM64 targets native ARM64.
+cmake -S $src -B $build -A ARM64 `
   -DBUILD_DEPS=ON -DBUILD_DOTNET=ON `
   -DBUILD_SAMPLES=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
