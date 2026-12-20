@@ -20,13 +20,18 @@ git clone --filter=blob:none --branch $Tag https://github.com/google/or-tools.gi
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Let CMake pick the installed Visual Studio; -A ARM64 targets native ARM64.
+# SCIP uses x86-only inline assembly under MSVC and does not compile for
+# ARM64, so the MIP backends SCIP and COIN-OR (CBC/CLP) are left out. The app
+# only uses CP-SAT (Google.OrTools.Sat); GLOP, PDLP and HiGHS stay available.
 cmake -S $src -B $build -A ARM64 `
-  -DBUILD_DEPS=ON -DBUILD_DOTNET=ON `
+  -DBUILD_DEPS=ON -DBUILD_DOTNET=ON -DUSE_SCIP=OFF -DUSE_COINOR=OFF `
   -DBUILD_SAMPLES=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Only the native library loaded by Google.OrTools.dll (and what it links).
-cmake --build $build --config Release --target google-ortools-native --parallel
+# Two parallel projects: full parallelism exhausted the runner (likely memory)
+# (cl D8040 "error creating or communicating with child process").
+cmake --build $build --config Release --target google-ortools-native --parallel 2
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null

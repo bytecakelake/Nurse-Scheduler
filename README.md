@@ -70,7 +70,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 | Linux x64 / ARM64 | `linux-x64`, `linux-arm64` | `.tar.gz` (`installer/package-linux.sh`) |
 | macOS Apple Silicon / Intel | `osx-arm64`, `osx-x64` | `.app` 번들 zip (`installer/package-macos.sh`) |
 
-Google은 Windows ARM64용 OR-Tools 네이티브 패키지를 배포하지 않으므로, CI가 같은 버전(v9.15)의 OR-Tools를 소스에서 빌드해(`installer/build-ortools-win-arm64.ps1`) 캐시하고, ARM64에서 테스트를 통과한 뒤에 설치 프로그램에 넣습니다. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`도 함께 바꿔야 합니다.
+Google은 Windows ARM64용 OR-Tools 네이티브 패키지를 배포하지 않으므로, CI가 같은 버전(v9.15)의 OR-Tools를 소스에서 빌드해(`installer/build-ortools-win-arm64.ps1`) 캐시하고(앱이 쓰지 않는 MIP 백엔드 SCIP와 COIN-OR는 ARM64 컴파일 문제로 제외), ARM64에서 테스트를 통과한 뒤에 설치 프로그램에 넣습니다. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`도 함께 바꿔야 합니다.
 
 PR에서는 배포 파일이 Actions 아티팩트로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 모든 배포 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
 
