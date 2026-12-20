@@ -38,6 +38,20 @@ if [[ "${ORTOOLS_REF}" == "v9.15" && "${actual}" != "${ORTOOLS_COMMIT}" ]]; then
   exit 1
 fi
 
+# OR-Tools는 BUILD_DEPS로 받은 abseil/protobuf 등을 항상 공유 라이브러리로 빌드한다
+# (cmake/dependencies/CMakeLists.txt). 단일 native 파일로 만들기 위해 작업 사본에서만 정적으로 바꾼다.
+DEPS_CMAKE="${SRC}/cmake/dependencies/CMakeLists.txt"
+git -C "${SRC}" checkout -- cmake/dependencies/CMakeLists.txt
+sed -i.bak \
+  -e 's/^set(BUILD_SHARED_LIBS ON)$/set(BUILD_SHARED_LIBS OFF)/' \
+  -e 's/^  set(protobuf_BUILD_SHARED_LIBS ON)$/  set(protobuf_BUILD_SHARED_LIBS OFF)/' \
+  "${DEPS_CMAKE}"
+rm -f "${DEPS_CMAKE}.bak"
+if grep -qE '^(set\(BUILD_SHARED_LIBS ON\)|  set\(protobuf_BUILD_SHARED_LIBS ON\))$' "${DEPS_CMAKE}"; then
+  echo "의존성 정적 빌드 패치 실패: ${DEPS_CMAKE}" >&2
+  exit 1
+fi
+
 # 1단계: OR-Tools C++ 정적 라이브러리. CP-SAT에 필요 없는 외부 솔버와 부가 모듈은 끈다.
 # GLOP은 CP-SAT의 LP 완화에 쓰이므로 유지한다.
 SECTION_FLAGS="-ffunction-sections -fdata-sections"
