@@ -1,0 +1,10 @@
+/* google-ortools-native(SAT 전용)가 내보내는 심볼: SWIG P/Invoke 진입점만 */
+{
+  global:
+    CSharp_GooglefOrToolsfSat_*;
+    CSharp_GooglefOrToolsfUtil_*;
+    CSharp_GooglefOrToolsfInit_*;
+    SWIGRegister*;
+  local:
+    *;
+};

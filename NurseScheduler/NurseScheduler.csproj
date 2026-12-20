@@ -33,6 +33,8 @@
     <PackageReference Include="SQLite.Framework" Version="7.0.2" />
   </ItemGroup>
 
+  <Import Project="OrToolsSatOnly.targets" />
+
   <ItemGroup>
     <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
   </ItemGroup>

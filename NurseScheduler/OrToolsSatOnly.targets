@@ -1,0 +1,40 @@
+<Project>
+  <!--
+    CP-SAT 전용 OR-Tools native 라이브러리 사용 (옵트인)
+
+    Google.OrTools NuGet 패키지는 모든 RID의 Google.OrTools.runtime.* 패키지를 끌어오며,
+    각 패키지에는 SCIP·HiGHS·COIN-OR·라우팅 등이 들어 있는 전체 native 라이브러리가 있다.
+    OrToolsSatOnly=true이면 그 runtime 패키지 자산을 제외하고,
+    native/ortools-sat/build.sh로 빌드한 SAT 전용 google-ortools-native를 대신 배포한다.
+    관리 어셈블리(Google.OrTools.dll)와 앱 코드는 바뀌지 않는다.
+  -->
+  <PropertyGroup>
+    <OrToolsSatOnly Condition="'$(OrToolsSatOnly)' == ''">false</OrToolsSatOnly>
+    <OrToolsVersion Condition="'$(OrToolsVersion)' == ''">9.15.6755</OrToolsVersion>
+    <OrToolsSatNativeRid Condition="'$(OrToolsSatNativeRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</OrToolsSatNativeRid>
+    <OrToolsSatNativeRid Condition="'$(OrToolsSatNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</OrToolsSatNativeRid>
+    <OrToolsSatNativeDir Condition="'$(OrToolsSatNativeDir)' == ''">$(MSBuildThisFileDirectory)native/$(OrToolsSatNativeRid)/</OrToolsSatNativeDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(OrToolsSatOnly)' == 'true'">
+    <!-- 직접 참조가 전이 참조보다 우선하므로, 여기서 모든 자산을 제외하면 전체 native 라이브러리가 복사되지 않는다. -->
+    <PackageReference Include="Google.OrTools.runtime.linux-x64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
+    <PackageReference Include="Google.OrTools.runtime.linux-arm64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
+    <PackageReference Include="Google.OrTools.runtime.osx-x64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
+    <PackageReference Include="Google.OrTools.runtime.osx-arm64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
+    <PackageReference Include="Google.OrTools.runtime.win-x64" Version="$(OrToolsVersion)" ExcludeAssets="all" />
+
+    <None Remove="native/**" />
+    <None Include="$(OrToolsSatNativeDir)google-ortools-native.*"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="CheckOrToolsSatNative"
+          BeforeTargets="Build"
+          Condition="'$(OrToolsSatOnly)' == 'true' and !Exists('$(OrToolsSatNativeDir)')">
+    <Error Text="OrToolsSatOnly=true이지만 SAT 전용 native 라이브러리가 없습니다: $(OrToolsSatNativeDir). native/ortools-sat/build.sh로 먼저 빌드하십시오." />
+  </Target>
+</Project>
