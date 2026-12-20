@@ -38,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base=$(grep -oPm1 '(?<=<Version>)[^<]+' NurseScheduler/NurseScheduler.csproj)
+          base=$(grep -oPm1 '(?<=<Version>)[0-9][^<]*' NurseScheduler/NurseScheduler.csproj)
           test -n "$base" || { echo "No <Version> in NurseScheduler.csproj" >&2; exit 1; }
           release=false
           version="$base-ci.${{ github.run_number }}"
@@ -106,7 +106,7 @@ jobs:
         run: |
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=$env:VERSION" installer\NurseScheduler.iss
+          & $iscc "/DAppVersion=$env:VERSION" "/DRid=${{ matrix.rid }}" installer\NurseScheduler.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package for Linux
@@ -123,10 +123,93 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
+  ortools-win-arm64:
+    # Google ships no OR-Tools native runtime for win-arm64; build it from
+    # source once and cache it. Keep the tag in step with Google.OrTools.
+    name: Build OR-Tools (win-arm64)
+    runs-on: windows-11-arm
+    timeout-minutes: 360
+    env:
+      ORTOOLS_TAG: v9.15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ortools-native
+          key: ortools-${{ env.ORTOOLS_TAG }}-win-arm64-${{ hashFiles('installer/build-ortools-win-arm64.ps1') }}
+      - uses: actions/setup-dotnet@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          dotnet-version: 8.0.x
+      - name: Build OR-Tools from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: installer/build-ortools-win-arm64.ps1 -Tag $env:ORTOOLS_TAG -OutDir ortools-native
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ortools-native-win-arm64
+          path: ortools-native
+          if-no-files-found: error
+
+  package-win-arm64:
+    name: Package win-arm64
+    needs: [test, ortools-win-arm64]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v5
+        with:
+          name: ortools-native-win-arm64
+          path: ortools-native
+
+      # Prove the source-built solver loads and solves on ARM64.
+      - name: Test on ARM64 with source-built OR-Tools
+        shell: bash
+        run: |
+          dotnet build NurseScheduler.Tests/NurseScheduler.Tests.csproj -c Release
+          out=$(dirname "$(find NurseScheduler.Tests/bin/Release -name NurseScheduler.Tests.dll | head -1)")
+          cp ortools-native/*.dll "$out/"
+          dotnet test NurseScheduler.Tests/NurseScheduler.Tests.csproj -c Release --no-build
+
+      - name: Publish (NativeAOT)
+        shell: bash
+        run: |
+          dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-arm64 \
+            -p:Version=$VERSION -o publish/win-arm64
+          cp ortools-native/*.dll publish/win-arm64/
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=$env:VERSION" "/DRid=win-arm64" installer\NurseScheduler.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: NurseScheduler-${{ needs.test.outputs.version }}-win-arm64
+          path: artifacts/*
+          if-no-files-found: error
+
   release:
     name: GitHub release
     if: needs.test.outputs.release == 'true'
-    needs: [test, package]
+    needs: [test, package, package-win-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -134,6 +217,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: artifacts
+          pattern: NurseScheduler-*
           merge-multiple: true
       - name: Create release
         env:

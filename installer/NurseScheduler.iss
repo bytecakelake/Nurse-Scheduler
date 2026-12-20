@@ -1,12 +1,15 @@
 ; Inno Setup script for the NurseScheduler Windows installer.
 ; Built by .github/workflows/installer.yml. Values below can be overridden
-; on the command line, e.g. iscc /DAppVersion=1.2.3 /DSourceDir=..\publish
+; on the command line, e.g. iscc /DAppVersion=1.2.3 /DRid=win-arm64
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+#ifndef Rid
+  #define Rid "win-x64"
+#endif
 #ifndef SourceDir
-  #define SourceDir "..\publish\win-x64"
+  #define SourceDir "..\publish\" + Rid
 #endif
 #ifndef OutputDir
   #define OutputDir "..\artifacts"
@@ -30,11 +33,16 @@ DisableProgramGroupPage=yes
 ; Per-user install without admin rights (matches NurseScheduler.parcel).
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+#if Rid == "win-arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename={#AppName}-{#AppVersion}-win-x64-setup
+OutputBaseFilename={#AppName}-{#AppVersion}-{#Rid}-setup
 SetupIconFile=..\NurseScheduler\Assets\avalonia-logo.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 LicenseFile=..\LICENSE
