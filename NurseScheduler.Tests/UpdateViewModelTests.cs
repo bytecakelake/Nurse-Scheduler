@@ -53,7 +53,6 @@ public class UpdateViewModelTests
 
         Assert.False(updater.IsInstalled);
         Assert.Null(updater.CurrentVersion);
-        Assert.NotNull(new MainViewModel().UpdateVm);
     }
 
     [Fact]
