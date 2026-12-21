@@ -78,7 +78,7 @@ public class InfeasibilityDiagnostics
             // Needs at least 3 workers for D, E, N (and potentially +1 for M on Mon/Fri)
             if (available < 3)
             {
-                issues.Add($"[희망 휴무 겹침] {key.Day}일 {TeamName(key.Team)} 희망 휴무가 {count}명이라 근무할 수 있는 사람이 {available}명뿐입니다. 낮·저녁·밤에 1명씩, 최소 3명이 필요합니다.");
+                issues.Add($"[희망 휴무 겹침] {key.Day}일 {TeamName(key.Team)} 희망 휴무가 {count}명이라 근무할 수 있는 사람이 {available}명입니다. 낮·저녁·밤에 1명씩, 최소 3명이 필요합니다.");
             }
         }
 
@@ -103,7 +103,6 @@ public class InfeasibilityDiagnostics
         var diagnostics = new List<string>();
         int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
 
-        diagnostics.Add("모든 근무 규칙을 동시에 지키는 스케줄을 찾지 못했습니다.");
         diagnostics.Add("원인일 수 있는 항목:");
 
         // Check leader night block feasibility
