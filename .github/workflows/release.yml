@@ -251,17 +251,23 @@ jobs:
 
       - name: Velopack pack
         if: needs.changes.outputs.build != 'false'
+        # 시험 단계라 실패해도 필수 검사(Package <rid>)와 릴리즈를 막지 않는다.
+        continue-on-error: true
         shell: bash
         env:
           RID: ${{ matrix.rid }}
           KIND: ${{ matrix.kind }}
         run: |
+          extra=""
           case "$KIND" in
             windows) exe=NurseScheduler.exe; icon=NurseScheduler/Assets/avalonia-logo.ico ;;
-            macos)   exe=NurseScheduler;     icon=velopack-icon/app.icns ;;
+            macos)   exe=NurseScheduler;     icon=velopack-icon/app.icns; extra="--bundleId io.github.bytecakelake.NurseScheduler" ;;
             linux)   exe=NurseScheduler;     icon=installer/app-icon.png; sudo apt-get install -y squashfs-tools >/dev/null ;;
           esac
-          dotnet dnx -y vpk@1.2.161 -- pack \
+          # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 데이터베이스 폴더
+          # %LOCALAPPDATA%\NurseScheduler와 같게 만들면 제거할 때 사용자 데이터가 지워지므로 바꾸지 않는다.
+          # shellcheck disable=SC2086 # extra는 비었거나 옵션 한 쌍이다.
+          dotnet dnx -y vpk@1.2.161 -- pack $extra \
             --packId bytecakelake.NurseScheduler --packTitle NurseScheduler \
             --packVersion "$VERSION" --packDir "publish/$RID" --mainExe "$exe" \
             --icon "$icon" --runtime "$RID" --channel "$RID" \

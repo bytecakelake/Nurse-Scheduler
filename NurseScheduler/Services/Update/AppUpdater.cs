@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Velopack;
+using Velopack.Locators;
 using Velopack.Sources;
 
 namespace NurseScheduler.Services.Update;
@@ -35,18 +36,26 @@ public sealed class VelopackAppUpdater : IAppUpdater
 {
     public const string RepositoryUrl = "https://github.com/bytecakelake/Nurse-Scheduler";
 
-    private readonly UpdateManager _manager = new(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false));
+    /// <summary>
+    /// Velopack 관리자. <c>Program.Main</c>의 <c>VelopackApp.Run()</c>을 거치지 않은 실행(Avalonia 디자이너 미리보기,
+    /// 테스트에서 만든 <c>MainViewModel</c>)에서는 Velopack이 예외를 던지므로 만들지 않는다.
+    /// </summary>
+    private readonly UpdateManager? _manager = VelopackLocator.IsCurrentSet
+        ? new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false))
+        : null;
 
-    public bool IsInstalled => _manager.IsInstalled;
+    public bool IsInstalled => _manager?.IsInstalled == true;
 
-    public string? CurrentVersion => _manager.CurrentVersion?.ToString();
+    public string? CurrentVersion => _manager?.CurrentVersion?.ToString();
+
+    private UpdateManager Manager => _manager ?? throw new InvalidOperationException("Velopack으로 설치한 앱이 아닙니다.");
 
     public Task<UpdateInfo?> CheckAsync(CancellationToken cancellationToken) =>
-        _manager.CheckForUpdatesAsync().WaitAsync(cancellationToken);
+        Manager.CheckForUpdatesAsync().WaitAsync(cancellationToken);
 
     public Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken) =>
-        _manager.DownloadUpdatesAsync(update, progress, cancellationToken);
+        Manager.DownloadUpdatesAsync(update, progress, cancellationToken);
 
     public void ApplyAfterExit(UpdateInfo update) =>
-        _manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: false, restart: true);
+        Manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: false, restart: true);
 }

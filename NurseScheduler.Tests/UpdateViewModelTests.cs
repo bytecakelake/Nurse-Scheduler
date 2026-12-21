@@ -46,6 +46,17 @@ public class UpdateViewModelTests
     }
 
     [Fact]
+    public void VelopackUpdater_WithoutVelopackStartup_IsNotInstalled()
+    {
+        // 디자이너 미리보기와 테스트는 Program.Main(VelopackApp.Run)을 거치지 않는다. 이때 예외 없이 "설치 안 됨"이어야 한다.
+        var updater = new VelopackAppUpdater();
+
+        Assert.False(updater.IsInstalled);
+        Assert.Null(updater.CurrentVersion);
+        Assert.NotNull(new MainViewModel().UpdateVm);
+    }
+
+    [Fact]
     public async Task NotInstalled_DoesNotCheck()
     {
         var updater = new FakeUpdater(installed: false, latest: "1.2.0");
