@@ -203,8 +203,8 @@ public partial class RosterViewModel : ViewModelBase
 
     public string AdditionalStaffMessage =>
         RequiredAdditionalStaffCount == 0
-            ? "추가 야간근무가 필요하지 않습니다."
-            : $"추가 야간근무 필요 인원 {RequiredAdditionalStaffCount}명 · 지정 인원 {SelectedNightDelegateCount}명";
+            ? "추가 밤 근무자가 필요하지 않습니다."
+            : $"추가 밤 근무자 필요 인원 {RequiredAdditionalStaffCount}명 · 선택 인원 {SelectedNightDelegateCount}명";
 
     private void UpdateAdditionalStaffCount()
     {
@@ -472,11 +472,11 @@ public partial class RosterViewModel : ViewModelBase
 
         var list = new List<DailySummaryRowViewModel>
         {
-            new() { SummaryType = "Day (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
-            new() { SummaryType = "Evening (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
-            new() { SummaryType = "Night (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
-            new() { SummaryType = "Mid (M)", DailyCounts = new ObservableCollection<int>(mCounts) },
-            new() { SummaryType = "Off (OFF)", DailyCounts = new ObservableCollection<int>(offCounts) },
+            new() { SummaryType = "낮 (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
+            new() { SummaryType = "저녁 (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
+            new() { SummaryType = "밤 (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
+            new() { SummaryType = "M", DailyCounts = new ObservableCollection<int>(mCounts) },
+            new() { SummaryType = "휴무 (OFF·W)", DailyCounts = new ObservableCollection<int>(offCounts) },
         };
 
         SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
@@ -569,7 +569,7 @@ public partial class RosterViewModel : ViewModelBase
         {
             ValidationWarnings = new ObservableCollection<ValidationWarning>(hardViolations);
             HasConfirmedSchedule = false;
-            StatusMessage = $"하드 제약 위반 {hardViolations.Count}건이 있어 확정 저장할 수 없습니다.";
+            StatusMessage = $"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.";
             return;
         }
 
