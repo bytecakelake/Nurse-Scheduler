@@ -213,7 +213,7 @@ public class ScheduleResult
 
 /// <summary>
 /// 생성 중 솔버가 더 나은 해를 찾을 때마다 전달되는 중간 결과.
-/// 하드 제약은 모두 만족하며, 공정성 점수만 아직 개선 중일 수 있다.
+/// 근무 규칙(제약)은 모두 지키며, 공정성 점수만 아직 개선 중일 수 있다.
 /// </summary>
 public sealed class ScheduleProgress
 {
