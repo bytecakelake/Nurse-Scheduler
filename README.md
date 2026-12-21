@@ -74,8 +74,6 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 PR에서는 배포 파일이 Actions 아티팩트로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 태그와 GitHub Release가 만들어지고 모든 배포 파일이 첨부됩니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다.
 
-`master` 보호 규칙, 자동 병합, Dependabot 처리 방식은 [docs/repository-settings.md](docs/repository-settings.md)에 정리되어 있습니다.
-
 macOS 앱은 공증(notarization)을 받지 않아서 처음 열 때 Finder에서 우클릭 후 "열기"를 선택해야 합니다. Windows 설치 프로그램도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ## 프로젝트 구조
