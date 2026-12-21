@@ -76,6 +76,7 @@ public static class XlsxTestFile
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
 
         var shared = new List<string>();
+        int sharedReferences = 0;
         var sheetData = new XElement(Main + "sheetData");
         for (int r = 0; r < rows.Count; r++)
         {
@@ -98,6 +99,7 @@ public static class XlsxTestFile
                         shared.Add(text);
                     }
 
+                    sharedReferences++;
                     cell.Add(new XAttribute("t", "s"), new XElement(Main + "v", index));
                 }
                 else
@@ -136,7 +138,7 @@ public static class XlsxTestFile
                 new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"),
                 new XAttribute("Target", "sharedStrings.xml")));
             Write(archive, "xl/sharedStrings.xml", new XElement(Main + "sst",
-                new XAttribute("count", shared.Count), new XAttribute("uniqueCount", shared.Count),
+                new XAttribute("count", sharedReferences), new XAttribute("uniqueCount", shared.Count),
                 shared.Select(s => new XElement(Main + "si", new XElement(Main + "t", s)))));
         }
 

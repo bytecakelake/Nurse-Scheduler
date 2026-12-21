@@ -182,8 +182,8 @@ public class ExcelServiceTests : IDisposable
         XlsxTestFile.WriteSimpleSheet(path,
         [
             header,
-            // ID가 3이면 이름이 달라도 3번 직원으로 본다(이름 변경 대비).
-            ["3", "개명한 신입", "N"],
+            // ID는 3번(박신입), 이름은 2번(이간호)을 가리키면 ID를 따른다.
+            ["3", "이간호", "N"],
             // 등록되지 않은 직원과 집계 행은 건너뛴다.
             ["99", "모르는 사람", "D"],
             [null, "일일 D 근무자 수", "1"],
