@@ -28,7 +28,8 @@ public class ExcelServiceTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_directory, recursive: true); } catch (IOException) { }
+        try { Directory.Delete(_directory, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private string NewPath() => Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
@@ -41,7 +42,7 @@ public class ExcelServiceTests : IDisposable
         [3] = new() { [1] = ShiftCodes.Night, [5] = ShiftCodes.Evening },
     };
 
-    private List<List<XlsxTestFile.Cell>> ExportSample()
+    private List<List<string>> ExportSample()
     {
         string path = NewPath();
         _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
@@ -69,9 +70,26 @@ public class ExcelServiceTests : IDisposable
     }
 
     [Fact]
+    public void Import_MatchesExportedNumericIdsWhenNamesChanged()
+    {
+        // 내보낸 ID는 숫자 셀이다. 이름을 모두 바꾼 직원 목록으로 가져와도 ID로 찾아야 한다.
+        string path = NewPath();
+        var assignments = SampleAssignments();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
+        var renamed = Staff.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, Team = s.Team }).ToList();
+
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed);
+
+        Assert.Equal(new uint[] { 1, 2, 3 }, imported.Keys.Order());
+        Assert.Equal(ShiftCodes.Mid, imported[1][4]);
+        Assert.Equal(ShiftCodes.WantedOff, imported[2][4]);
+        Assert.Equal(ShiftCodes.Evening, imported[3][5]);
+    }
+
+    [Fact]
     public void Export_WritesHeaderInFixedOrder()
     {
-        var header = ExportSample()[0].Select(c => c.Text).ToList();
+        var header = ExportSample()[0].ToList();
 
         var expected = new List<string> { "ID", "이름", "팀", "역할" };
         expected.AddRange(Enumerable.Range(1, Days).Select(d => $"{d}일"));
@@ -83,8 +101,8 @@ public class ExcelServiceTests : IDisposable
     public void Export_WritesStaffRowsWithPerPersonTotals()
     {
         var rows = ExportSample();
-        var header = rows[0].Select(c => c.Text).ToList();
-        string Value(int row, string column) => rows[row][header.IndexOf(column)].Text;
+        var header = rows[0].ToList();
+        string Value(int row, string column) => rows[row][header.IndexOf(column)];
 
         // 머리글 다음에 직원이 입력 순서대로 나온다.
         Assert.Equal(["1", "2", "3"], new[] { Value(1, "ID"), Value(2, "ID"), Value(3, "ID") });
@@ -111,16 +129,16 @@ public class ExcelServiceTests : IDisposable
     public void Export_AppendsDailySummaryRowsAtBottom()
     {
         var rows = ExportSample();
-        var header = rows[0].Select(c => c.Text).ToList();
+        var header = rows[0].ToList();
 
         // 머리글 1행 + 직원 3행 + 일별 집계 5행
         Assert.Equal(1 + Staff.Count + 5, rows.Count);
         var summary = rows.Skip(1 + Staff.Count).ToList();
         Assert.Equal(
             ["일일 D 근무자 수", "일일 E 근무자 수", "일일 N 근무자 수", "일일 M 근무자 수", "일일 OFF 수"],
-            summary.Select(r => r[header.IndexOf("이름")].Text));
+            summary.Select(r => r[header.IndexOf("이름")]));
 
-        string Count(int summaryRow, int day) => summary[summaryRow][header.IndexOf($"{day}일")].Text;
+        string Count(int summaryRow, int day) => summary[summaryRow][header.IndexOf($"{day}일")];
 
         // 1일: D(1번), E(2번), N(3번)
         Assert.Equal(["1", "1", "1", "0", "0"], Enumerable.Range(0, 5).Select(i => Count(i, 1)));
@@ -130,14 +148,16 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(["0", "0", "0", "0", "3"], Enumerable.Range(0, 5).Select(i => Count(i, 30)));
     }
 
-    [Fact]
-    public void Import_MatchesByNameWhenIdIsMissingAndNormalizesCodes()
+    [Theory]
+    [InlineData(XlsxTestFile.StringStorage.Inline)]
+    [InlineData(XlsxTestFile.StringStorage.Shared)] // 엑셀에서 저장한 파일의 일반적인 형식
+    public void Import_MatchesByNameWhenIdIsMissingAndNormalizesCodes(XlsxTestFile.StringStorage storage)
     {
         string path = NewPath();
         var header = new List<string?> { "이름", "ID" };
         header.AddRange(Enumerable.Range(1, Days).Select(d => $"{d}일"));
         var row = new List<string?> { " 이간호 ", null, "d", " e ", "n", "m", "w", "off", "X", null };
-        XlsxTestFile.WriteSimpleSheet(path, [header, row]);
+        XlsxTestFile.WriteSimpleSheet(path, [header, row], storage);
 
         var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
 
@@ -152,8 +172,10 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(Days, map.Count);
     }
 
-    [Fact]
-    public void Import_PrefersIdOverNameAndSkipsUnknownAndSummaryRows()
+    [Theory]
+    [InlineData(XlsxTestFile.StringStorage.Inline)]
+    [InlineData(XlsxTestFile.StringStorage.Shared)]
+    public void Import_PrefersIdOverNameAndSkipsUnknownAndSummaryRows(XlsxTestFile.StringStorage storage)
     {
         string path = NewPath();
         var header = new List<string?> { "ID", "이름", "1일" };
@@ -165,7 +187,7 @@ public class ExcelServiceTests : IDisposable
             // 등록되지 않은 직원과 집계 행은 건너뛴다.
             ["99", "모르는 사람", "D"],
             [null, "일일 D 근무자 수", "1"],
-        ]);
+        ], storage);
 
         var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
 
