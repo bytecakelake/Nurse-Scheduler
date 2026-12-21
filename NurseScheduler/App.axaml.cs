@@ -24,7 +24,11 @@ public partial class App : Application
             };
 
             // 새 버전 확인은 화면을 띄운 뒤 백그라운드로 한다. 실패해도 앱 사용에는 영향이 없다.
-            _ = viewModel.UpdateVm.CheckAsync();
+            // 배포용 NativeAOT 빌드에서만 확인한다(dotnet run으로 빌드 폴더를 덮어쓰지 않도록).
+            if (Services.Update.UpdateService.IsSupportedBuild)
+            {
+                _ = viewModel.UpdateVm.CheckAsync();
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

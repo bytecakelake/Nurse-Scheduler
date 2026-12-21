@@ -32,8 +32,9 @@ public sealed class UpdateService
 {
     public const string Repository = "bytecakelake/Nurse-Scheduler";
 
-    /// <summary>테스트용으로 릴리즈 정보 주소를 바꾸는 환경 변수(예: 로컬 HTTP 서버).</summary>
-    public const string FeedOverrideVariable = "NURSESCHEDULER_UPDATE_FEED";
+    /// <summary>릴리즈 페이지와 배포 파일은 이 저장소의 GitHub 주소에서만 받아들인다.</summary>
+    private const string RepositoryUrl = $"https://github.com/{Repository}/";
+    private const string DownloadUrlPrefix = $"https://github.com/{Repository}/releases/download/";
 
     private readonly HttpClient _http;
     private readonly Uri _latestReleaseUrl;
@@ -41,11 +42,14 @@ public sealed class UpdateService
     public UpdateService(HttpClient? http = null, Uri? latestReleaseUrl = null)
     {
         _http = http ?? CreateDefaultClient();
-        _latestReleaseUrl = latestReleaseUrl
-            ?? (Environment.GetEnvironmentVariable(FeedOverrideVariable) is { Length: > 0 } feed
-                ? new Uri(feed)
-                : new Uri($"https://api.github.com/repos/{Repository}/releases/latest"));
+        _latestReleaseUrl = latestReleaseUrl ?? new Uri($"https://api.github.com/repos/{Repository}/releases/latest");
     }
+
+    /// <summary>
+    /// 자동 업데이트를 할 수 있는 실행 형태인지. 배포용 NativeAOT 빌드에서만 확인한다.
+    /// <c>dotnet run</c>이나 테스트처럼 JIT로 실행할 때는 빌드 출력 폴더를 덮어쓰지 않도록 건너뛴다.
+    /// </summary>
+    public static bool IsSupportedBuild => !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
 
     /// <summary>실행 중인 앱의 버전. 어셈블리 정보 버전(&lt;Version&gt;)에서 읽는다.</summary>
     public static AppVersion CurrentVersion
@@ -101,9 +105,17 @@ public sealed class UpdateService
             return null;
         }
 
+        if (!asset.BrowserDownloadUrl.StartsWith(DownloadUrlPrefix, StringComparison.Ordinal))
+        {
+            // 이 저장소의 릴리즈 다운로드 주소가 아니면 받지 않는다.
+            return null;
+        }
+
         return new UpdateInfo(
             latest,
-            release.HtmlUrl ?? $"https://github.com/{Repository}/releases",
+            release.HtmlUrl is { } html && html.StartsWith(RepositoryUrl, StringComparison.Ordinal)
+                ? html
+                : $"{RepositoryUrl}releases",
             release.Body ?? string.Empty,
             asset.Name,
             new Uri(asset.BrowserDownloadUrl),

@@ -74,8 +74,16 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-; In-app auto-update runs this installer with /SILENT, so relaunch the app when that install finishes.
-Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: WizardSilent
+; In-app auto-update runs this installer with /SILENT /RELAUNCH=1, so relaunch the app when that install finishes.
+; Other silent installs (e.g. admin deployment) do not pass /RELAUNCH=1 and do not start the app.
+; runasoriginaluser keeps the app from starting elevated after an all-users install.
+Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: WizardSilent and ShouldRelaunch
 
 ; The staff database lives in %LOCALAPPDATA%\NurseScheduler and is
 ; intentionally kept on uninstall so roster data is not lost.
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

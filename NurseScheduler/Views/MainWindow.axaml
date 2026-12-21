@@ -66,9 +66,14 @@
                     <ProgressBar IsVisible="{Binding IsBusy}" Value="{Binding Progress}" Minimum="0" Maximum="100" Height="4" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <HyperlinkButton Content="변경 내용 보기" NavigateUri="{Binding ReleaseUrl}" />
-                    <Button Content="지금 업데이트" Command="{Binding InstallCommand}" Background="#2563EB" Foreground="White" FontWeight="SemiBold" />
-                    <Button Content="나중에" Command="{Binding DismissCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <HyperlinkButton Content="변경 내용 보기" NavigateUri="{Binding ReleaseUrl}"
+                                     IsVisible="{Binding ReleaseUrl, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Button Content="지금 업데이트" Command="{Binding RequestInstallCommand}" IsVisible="{Binding CanOfferInstall}"
+                            Background="#2563EB" Foreground="White" FontWeight="SemiBold" />
+                    <Button Content="종료하고 업데이트" Command="{Binding ConfirmInstallCommand}" IsVisible="{Binding IsConfirming}"
+                            Background="#2563EB" Foreground="White" FontWeight="SemiBold" />
+                    <Button Content="취소" Command="{Binding CancelInstallCommand}" IsVisible="{Binding IsConfirming}" />
+                    <Button Content="나중에" Command="{Binding DismissCommand}" IsVisible="{Binding !IsConfirming}" IsEnabled="{Binding !IsBusy}" />
                 </StackPanel>
             </Grid>
         </Border>
