@@ -50,8 +50,8 @@ public static class UpdateInstaller
             throw new InvalidOperationException($"자동 업데이트를 지원하지 않는 플랫폼입니다({rid}).");
         }
 
+        // /bin/sh로 실행하므로 스크립트에 실행 권한은 필요 없다.
         File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
-        File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Process.Start(new ProcessStartInfo("/bin/sh", [scriptPath])
         {
             UseShellExecute = false,
