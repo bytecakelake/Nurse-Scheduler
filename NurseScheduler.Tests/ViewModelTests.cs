@@ -83,7 +83,7 @@ public class ViewModelTests : IDisposable
 
         Assert.True(cell.IsManualEdit);
         Assert.NotEmpty(vm.ValidationWarnings);
-        Assert.Contains(vm.ValidationWarnings, w => w.RuleName.Contains("Evening"));
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName.Contains("저녁"));
 
         // Invalid manual edits must not be confirmed or persisted.
         vm.ConfirmScheduleCommand.Execute(null);

@@ -54,8 +54,8 @@ public static class RosterValidator
                 warnings.Add(new ValidationWarning
                 {
                     Day = day,
-                    RuleName = "Team 1 일일 필수 근무 충족",
-                    Message = $"{day}일 팀 1 근무 배정 이상 (D:{t1D}, E:{t1E}, N:{t1N} - 각 1명 필수)",
+                    RuleName = "1팀 일일 근무 인원",
+                    Message = $"{day}일 1팀 근무 인원이 맞지 않습니다(낮 {t1D}명, 저녁 {t1E}명, 밤 {t1N}명). 각 1명이어야 합니다.",
                     IsHardViolation = true
                 });
             }
@@ -70,8 +70,8 @@ public static class RosterValidator
                 warnings.Add(new ValidationWarning
                 {
                     Day = day,
-                    RuleName = "Team 2 일일 필수 근무 충족",
-                    Message = $"{day}일 팀 2 근무 배정 이상 (D:{t2D}, E:{t2E}, N:{t2N} - 각 1명 필수)",
+                    RuleName = "2팀 일일 근무 인원",
+                    Message = $"{day}일 2팀 근무 인원이 맞지 않습니다(낮 {t2D}명, 저녁 {t2E}명, 밤 {t2N}명). 각 1명이어야 합니다.",
                     IsHardViolation = true
                 });
             }
@@ -82,8 +82,8 @@ public static class RosterValidator
                 warnings.Add(new ValidationWarning
                 {
                     Day = day,
-                    RuleName = "M 근무 (월/금) 배정",
-                    Message = $"{day}일 ({date:ddd}) M 근무 배정 이상 (현재 {mCount}명 배정됨 - 정확히 1명 필수)",
+                    RuleName = "M 근무(월·금) 인원",
+                    Message = $"{day}일({date:ddd}) M 근무가 {mCount}명입니다. 정확히 1명이어야 합니다.",
                     IsHardViolation = true
                 });
             }
@@ -92,8 +92,8 @@ public static class RosterValidator
                 warnings.Add(new ValidationWarning
                 {
                     Day = day,
-                    RuleName = "M 근무 금지일 배정",
-                    Message = $"{day}일 ({date:ddd}) M 근무 금지일에 {mCount}명이 배정되었습니다 (0명 필수)",
+                    RuleName = "M 근무가 없는 날",
+                    Message = $"{day}일({date:ddd})은 M 근무가 없는 날인데 {mCount}명이 배정되었습니다.",
                     IsHardViolation = true
                 });
             }
@@ -113,8 +113,8 @@ public static class RosterValidator
                             Day = day,
                             StaffMemberId = t1Nwb.Staff.Id,
                             StaffName = $"{t1Nwb.Staff.Name}, {t2Nwb.Staff.Name}",
-                            RuleName = "신규 간호사 동일 근무 동시 배정 금지",
-                            Message = $"{day}일 신규 간호사 '{t1Nwb.Staff.Name}'(팀1)와 '{t2Nwb.Staff.Name}'(팀2)가 동일한 근무({t1Nwb.Shift})에 동시 배정되었습니다.",
+                            RuleName = "1팀·2팀 신규 간호사 같은 근무 금지",
+                            Message = $"{day}일 신규 간호사 '{t1Nwb.Staff.Name}'(1팀)와 '{t2Nwb.Staff.Name}'(2팀)가 같은 근무({t1Nwb.Shift})에 배정되었습니다.",
                             IsHardViolation = true
                         });
                     }
@@ -147,8 +147,8 @@ public static class RosterValidator
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
                         Day = day,
-                        RuleName = "Leader Evening(E) 근무 금지",
-                        Message = $"Leader '{staff.Name}'에게 {day}일 Evening(E) 근무가 배정되었습니다.",
+                        RuleName = "리더 저녁(E) 근무 금지",
+                        Message = $"리더 '{staff.Name}'에게 {day}일 저녁(E) 근무가 배정되었습니다.",
                         IsHardViolation = true
                     });
                 }
@@ -164,8 +164,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = day,
-                            RuleName = "E -> D 전이 금지",
-                            Message = $"'{staff.Name}'에게 {day - 1}일 Evening(E) 후 {day}일 Day(D)가 연속 배정되었습니다.",
+                            RuleName = "저녁 다음 날 낮 근무 금지",
+                            Message = $"'{staff.Name}'에게 {day - 1}일 저녁(E) 다음 날인 {day}일에 낮(D) 근무가 배정되었습니다.",
                             IsHardViolation = true
                         });
                     }
@@ -180,8 +180,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = 1,
-                            RuleName = "이월 E -> D 전이 금지",
-                            Message = $"'{staff.Name}'에게 전월 말일 Evening(E) 후 당월 1일 Day(D)가 연속 배정되었습니다.",
+                            RuleName = "전월 말 저녁 다음 날 낮 근무 금지",
+                            Message = $"'{staff.Name}'에게 전월 마지막 날 저녁(E) 다음 날인 1일에 낮(D) 근무가 배정되었습니다.",
                             IsHardViolation = true
                         });
                     }
@@ -207,8 +207,8 @@ public static class RosterValidator
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
                         Day = day,
-                        RuleName = "야간 후 희망 휴무 금지",
-                        Message = $"'{staff.Name}'에게 {day - 1}일 Night(N) 후 {day}일 희망 휴무(W)가 배정되었습니다.",
+                        RuleName = "희망 휴무 전날 밤 근무 금지",
+                        Message = $"'{staff.Name}'의 {day}일 희망 휴무(W) 전날인 {day - 1}일에 밤(N) 근무가 배정되었습니다.",
                         IsHardViolation = true
                     });
                 }
@@ -222,8 +222,8 @@ public static class RosterValidator
                     StaffMemberId = staff.Id,
                     StaffName = staff.Name,
                     Day = 1,
-                    RuleName = "전월 야간 후 희망 휴무 금지",
-                    Message = $"'{staff.Name}'에게 전월 말 Night(N) 후 1일 희망 휴무(W)가 배정되었습니다.",
+                    RuleName = "희망 휴무 전날(전월 말) 밤 근무 금지",
+                    Message = $"'{staff.Name}'의 1일 희망 휴무(W) 전날인 전월 마지막 날에 밤(N) 근무가 있습니다.",
                     IsHardViolation = true
                 });
             }
@@ -237,8 +237,8 @@ public static class RosterValidator
                     {
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
-                        RuleName = "Leader 야간 근무(N) 4회 제한",
-                        Message = $"Leader '{staff.Name}'의 야간 근무 횟수가 {totalNights}회입니다 (정확히 4회 필수).",
+                        RuleName = "리더 밤 근무 4회",
+                        Message = $"리더 '{staff.Name}'의 밤 근무가 {totalNights}회입니다. 정확히 4회여야 합니다.",
                         IsHardViolation = true
                     });
                 }
@@ -260,8 +260,8 @@ public static class RosterValidator
                     {
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
-                        RuleName = "Leader 2연속 N 2블록 구조",
-                        Message = $"Leader '{staff.Name}'의 N 근무가 2연속 2블록(N-N, N-N)으로 구성되지 않았습니다 (현재 2연속 블록 {blocksOfTwo}개).",
+                        RuleName = "리더 밤 근무 2일 연속 2번",
+                        Message = $"리더 '{staff.Name}'의 밤 근무가 2일 연속 2번(N-N, N-N)으로 나뉘어 있지 않습니다(2일 연속 {blocksOfTwo}번).",
                         IsHardViolation = true
                     });
                 }
@@ -276,8 +276,8 @@ public static class RosterValidator
                     {
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
-                        RuleName = "비대리자 야간 근무(N) 배정 금지",
-                        Message = $"야간 대리자로 지정되지 않은 '{staff.Name}'에게 야간 근무(N) {totalNights}회가 배정되었습니다.",
+                        RuleName = "추가 밤 근무자 외 밤 근무 금지",
+                        Message = $"추가 밤 근무자로 선택하지 않은 '{staff.Name}'에게 밤(N) 근무 {totalNights}회가 배정되었습니다.",
                         IsHardViolation = true
                     });
                 }
@@ -298,8 +298,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = day,
-                            RuleName = "최대 3연속 N 제한",
-                            Message = $"'{staff.Name}'에게 {day}일에 {consecutiveNights}일 연속 야간 근무(N)가 배정되었습니다 (최대 3일).",
+                            RuleName = "밤 근무 3일 연속까지",
+                            Message = $"'{staff.Name}'에게 {day}일까지 밤(N) 근무가 {consecutiveNights}일 연속 배정되었습니다(최대 3일).",
                             IsHardViolation = true
                         });
                     }
@@ -329,8 +329,8 @@ public static class RosterValidator
                                 StaffMemberId = staff.Id,
                                 StaffName = staff.Name,
                                 Day = nDay + 1,
-                                RuleName = "야간 근무 후 2일 연속 휴무",
-                                Message = $"'{staff.Name}'에게 {nDay}일 N 근무 종료 직후 {nDay + 1}일에 근무({s1})가 배정되었습니다 (2일 필수 휴무).",
+                                RuleName = "밤 근무 뒤 이틀 휴무",
+                                Message = $"'{staff.Name}'의 {nDay}일 밤 근무가 끝난 다음 날({nDay + 1}일)에 {s1} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                                 IsHardViolation = true
                             });
                         }
@@ -346,8 +346,8 @@ public static class RosterValidator
                                 StaffMemberId = staff.Id,
                                 StaffName = staff.Name,
                                 Day = nDay + 2,
-                                RuleName = "야간 근무 후 2일 연속 휴무",
-                                Message = $"'{staff.Name}'에게 {nDay}일 N 근무 종료 후 2일차인 {nDay + 2}일에 근무({s2})가 배정되었습니다 (2일 필수 휴무).",
+                                RuleName = "밤 근무 뒤 이틀 휴무",
+                                Message = $"'{staff.Name}'의 {nDay}일 밤 근무가 끝나고 이틀째({nDay + 2}일)에 {s2} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                                 IsHardViolation = true
                             });
                         }
@@ -369,8 +369,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = 1,
-                            RuleName = "전월 야간 종료 후 필수 휴무",
-                            Message = $"'{staff.Name}'은 전월 말 야간 종료 후 당월 1일에 근무({day1Shift})가 배정되었습니다 (2일 휴무 필수).",
+                            RuleName = "전월 말 밤 근무 뒤 이틀 휴무",
+                            Message = $"'{staff.Name}'은 전월 말에 밤 근무가 끝났는데 1일에 {day1Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                             IsHardViolation = true
                         });
                     }
@@ -383,8 +383,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = 2,
-                            RuleName = "전월 야간 종료 후 필수 휴무",
-                            Message = $"'{staff.Name}'은 전월 말 야간 종료 후 당월 2일에 근무({day2Shift})가 배정되었습니다 (2일 휴무 필수).",
+                            RuleName = "전월 말 밤 근무 뒤 이틀 휴무",
+                            Message = $"'{staff.Name}'은 전월 말에 밤 근무가 끝났는데 2일에 {day2Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                             IsHardViolation = true
                         });
                     }
@@ -401,8 +401,8 @@ public static class RosterValidator
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
                         Day = 1,
-                        RuleName = "전월 야간 종료 후 2일차 필수 휴무",
-                        Message = $"'{staff.Name}'은 전월 말 야간 후 1일 휴무 상태이므로 당월 1일에 반드시 휴무여야 합니다 (현재 {day1Shift} 배정됨).",
+                        RuleName = "전월 말 밤 근무 뒤 이틀째 휴무",
+                        Message = $"'{staff.Name}'은 전월 말 밤 근무 뒤 하루만 쉬었으므로 1일에도 쉬어야 합니다(현재 {day1Shift}).",
                         IsHardViolation = true
                     });
                 }
@@ -423,8 +423,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = day,
-                            RuleName = "최대 연속 근무일 초과",
-                            Message = $"'{staff.Name}'에게 {day}일에 {currentConsecutiveWork}일 연속 근무가 배정되었습니다 (최대 {staff.MaxConsecutiveDays}일).",
+                            RuleName = "최대 연속 근무일",
+                            Message = $"'{staff.Name}'에게 {day}일까지 {currentConsecutiveWork}일 연속 근무가 배정되었습니다(최대 {staff.MaxConsecutiveDays}일).",
                             IsHardViolation = true
                         });
                     }
@@ -449,8 +449,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = w.Day,
-                            RuleName = "희망 휴무(Wanted-Off) 미준수",
-                            Message = $"'{staff.Name}'의 {w.Day}일 희망 휴무 신청일(W)에 근무({actualShift})가 배정되었습니다.",
+                            RuleName = "희망 휴무 반영",
+                            Message = $"'{staff.Name}'이 희망 휴무를 신청한 {w.Day}일에 {actualShift} 근무가 배정되었습니다.",
                             IsHardViolation = true
                         });
                     }
@@ -471,8 +471,8 @@ public static class RosterValidator
                 {
                     StaffMemberId = staff.Id,
                     StaffName = staff.Name,
-                    RuleName = "월간 휴무일 균등 배분",
-                    Message = $"'{staff.Name}'의 월간 휴무일 수가 {totalOffDays}일입니다 (허용 범위 {minimumOffDays}~{maximumOffDays}일).",
+                    RuleName = "월 휴무일 고르게 나누기",
+                    Message = $"'{staff.Name}'의 이번 달 휴무가 {totalOffDays}일입니다. {minimumOffDays}~{maximumOffDays}일이어야 합니다.",
                     IsHardViolation = true
                 });
             }
