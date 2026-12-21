@@ -49,5 +49,11 @@ updates:
           - Microsoft.NET.Test.Sdk
           - xunit*
           - coverlet.*
+      # 위 그룹에 속한 패키지는 제외한다. 겹치면 같은 패키지가 두 PR에 들어가 서로 충돌한다.
       nuget-minor-patch:
         update-types: [minor, patch]
+        exclude-patterns:
+          - "Avalonia*"
+          - Microsoft.NET.Test.Sdk
+          - "xunit*"
+          - "coverlet.*"
