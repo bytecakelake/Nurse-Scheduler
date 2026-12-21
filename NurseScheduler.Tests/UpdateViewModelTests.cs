@@ -1,0 +1,118 @@
+using NurseScheduler.Services.Update;
+using NurseScheduler.ViewModels;
+using Velopack;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>
+/// 업데이트 알림 화면 로직. Velopack 자체(확인·내려받기·교체)는 라이브러리가 맡으므로 가짜 업데이터로 흐름만 확인한다.
+/// </summary>
+public class UpdateViewModelTests
+{
+    private sealed class FakeUpdater(bool installed, string? latest) : IAppUpdater
+    {
+        public int Checks { get; private set; }
+        public int Downloads { get; private set; }
+        public int Applies { get; private set; }
+        public Exception? DownloadError { get; init; }
+
+        public bool IsInstalled => installed;
+
+        public string? CurrentVersion => installed ? "1.0.0" : null;
+
+        public Task<UpdateInfo?> CheckAsync(CancellationToken cancellationToken)
+        {
+            Checks++;
+            UpdateInfo? info = latest is null
+                ? null
+                : new UpdateInfo(new VelopackAsset { Version = SemanticVersion.Parse(latest) }, false, null, []);
+            return Task.FromResult(info);
+        }
+
+        public Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken)
+        {
+            Downloads++;
+            if (DownloadError is not null)
+            {
+                throw DownloadError;
+            }
+
+            progress(100);
+            return Task.CompletedTask;
+        }
+
+        public void ApplyAfterExit(UpdateInfo update) => Applies++;
+    }
+
+    [Fact]
+    public async Task NotInstalled_DoesNotCheck()
+    {
+        var updater = new FakeUpdater(installed: false, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { });
+
+        await vm.CheckAsync();
+
+        Assert.Equal(0, updater.Checks);
+        Assert.False(vm.IsVisible);
+    }
+
+    [Fact]
+    public async Task NoUpdate_StaysHidden()
+    {
+        var vm = new UpdateViewModel(new FakeUpdater(installed: true, latest: null), () => { });
+
+        await vm.CheckAsync();
+
+        Assert.False(vm.IsVisible);
+        Assert.False(vm.CanOfferInstall);
+    }
+
+    [Fact]
+    public async Task Update_AsksBeforeExitingThenAppliesAndExits()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        int exits = 0;
+        var vm = new UpdateViewModel(updater, () => exits++);
+
+        await vm.CheckAsync();
+        Assert.True(vm.IsVisible);
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v1.2.0", vm.Message);
+        Assert.EndsWith("/releases/tag/v1.2.0", vm.ReleaseUrl);
+
+        // "지금 업데이트"는 종료 확인만 묻고, 내려받거나 종료하지 않는다.
+        vm.RequestInstallCommand.Execute(null);
+        Assert.True(vm.IsConfirming);
+        Assert.False(vm.CanOfferInstall);
+        Assert.Equal(0, updater.Downloads);
+
+        vm.CancelInstallCommand.Execute(null);
+        Assert.False(vm.IsConfirming);
+        Assert.Contains("v1.2.0", vm.Message);
+
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, updater.Downloads);
+        Assert.Equal(1, updater.Applies);
+        Assert.Equal(1, exits);
+        Assert.Equal(100, vm.Progress);
+    }
+
+    [Fact]
+    public async Task DownloadFailure_KeepsAppRunningAndExplains()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0") { DownloadError = new IOException("연결 끊김") };
+        int exits = 0;
+        var vm = new UpdateViewModel(updater, () => exits++);
+        await vm.CheckAsync();
+
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, updater.Applies);
+        Assert.Equal(0, exits);
+        Assert.False(vm.IsBusy);
+        Assert.Contains("연결 끊김", vm.Message);
+    }
+}

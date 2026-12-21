@@ -240,6 +240,47 @@ jobs:
           -p:OrToolsSatOnly=${{ matrix.sat }}
           -o publish/${{ matrix.rid }}
 
+      # Velopack 검증(spike): 같은 게시 결과로 Velopack 설치 파일과 업데이트 패키지를 만들어 크기와 동작을 비교한다.
+      # 아직 릴리즈에는 올리지 않고 Actions 아티팩트로만 남긴다. RID마다 채널을 나눠 서로의 업데이트를 받지 않게 한다.
+      - name: Velopack icon (macOS)
+        if: needs.changes.outputs.build != 'false' && matrix.kind == 'macos'
+        run: |
+          mkdir -p velopack-icon/app.iconset
+          for s in 16 32 64 128 256; do sips -z $s $s installer/app-icon.png --out velopack-icon/app.iconset/icon_${s}x${s}.png >/dev/null; done
+          iconutil -c icns velopack-icon/app.iconset -o velopack-icon/app.icns
+
+      - name: Velopack pack
+        if: needs.changes.outputs.build != 'false'
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          case "$KIND" in
+            windows) exe=NurseScheduler.exe; icon=NurseScheduler/Assets/avalonia-logo.ico ;;
+            macos)   exe=NurseScheduler;     icon=velopack-icon/app.icns ;;
+            linux)   exe=NurseScheduler;     icon=installer/app-icon.png; sudo apt-get install -y squashfs-tools >/dev/null ;;
+          esac
+          dotnet dnx -y vpk@1.2.161 -- pack \
+            --packId bytecakelake.NurseScheduler --packTitle NurseScheduler \
+            --packVersion "$VERSION" --packDir "publish/$RID" --mainExe "$exe" \
+            --icon "$icon" --runtime "$RID" --channel "$RID" \
+            --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \
+            --outputDir "velopack/$RID"
+          {
+            echo "### Velopack $RID"
+            echo '```'
+            ls -l "velopack/$RID"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.build != 'false'
+        with:
+          name: velopack-${{ matrix.rid }}
+          path: velopack/${{ matrix.rid }}
+          if-no-files-found: error
+
       - name: Install Inno Setup
         if: needs.changes.outputs.build != 'false' && matrix.kind == 'windows'
         shell: pwsh
