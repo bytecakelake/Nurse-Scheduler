@@ -37,6 +37,7 @@
 ## 기술 스택
 
 - C# / .NET 10, [Avalonia UI](https://avaloniaui.net/) 12, CommunityToolkit.Mvvm
+- [Material.Avalonia](https://github.com/AvaloniaCommunity/Material.Avalonia): 머터리얼 디자인 테마. 색·모양 토큰은 `NurseScheduler/Styles/Tokens.axaml`, 공통 스타일은 `Styles/AppStyles.axaml`에 있습니다.
 - [Google OR-Tools](https://developers.google.com/optimization) CP-SAT 솔버
 - [MiniExcel](https://github.com/mini-software/MiniExcel): 월간 근무표 입출력 전용
 - SQLite.Framework: 직원 정보와 확정된 근무표를 로컬 데이터베이스에 저장

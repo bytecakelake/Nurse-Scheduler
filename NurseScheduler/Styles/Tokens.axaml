@@ -1,0 +1,43 @@
+<!--
+  앱 디자인 토큰. Material Design의 역할 기반 색(컨테이너 / 컨테이너 위 글자)을 따른다.
+  근무 코드 색은 요구사항 값(E #FF9900, N #FFFF00, M #2F5597 굵은 흰 글씨)과 엑셀 내보내기 색에 맞춘다.
+  화면에서 색을 쓸 때는 여기 토큰만 참조하고 XAML에 색 값을 직접 쓰지 않는다.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 표면과 구분선 -->
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#F7F8FC" />
+    <SolidColorBrush x:Key="SurfaceContainerBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceContainerHighBrush" Color="#EEF0F7" />
+    <SolidColorBrush x:Key="OutlineBrush" Color="#C7CAD6" />
+    <SolidColorBrush x:Key="OutlineVariantBrush" Color="#E3E5EE" />
+    <SolidColorBrush x:Key="OnSurfaceBrush" Color="#1B1C22" />
+    <SolidColorBrush x:Key="OnSurfaceVariantBrush" Color="#5B5E6B" />
+
+    <!-- 상태 컨테이너 -->
+    <SolidColorBrush x:Key="InfoContainerBrush" Color="#E3E8FD" />
+    <SolidColorBrush x:Key="OnInfoContainerBrush" Color="#1A237E" />
+    <SolidColorBrush x:Key="SuccessContainerBrush" Color="#D7F2EE" />
+    <SolidColorBrush x:Key="OnSuccessContainerBrush" Color="#00534A" />
+    <SolidColorBrush x:Key="WarningContainerBrush" Color="#FFF0D6" />
+    <SolidColorBrush x:Key="OnWarningContainerBrush" Color="#6B3D00" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="#B3261E" />
+    <SolidColorBrush x:Key="OnErrorBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ErrorContainerBrush" Color="#FBE3E1" />
+    <SolidColorBrush x:Key="OnErrorContainerBrush" Color="#7A1712" />
+
+    <!-- 근무 코드 -->
+    <SolidColorBrush x:Key="ShiftDayBrush" Color="#E6F4EA" />
+    <SolidColorBrush x:Key="ShiftEveningBrush" Color="#FF9900" />
+    <SolidColorBrush x:Key="ShiftNightBrush" Color="#FFFF00" />
+    <SolidColorBrush x:Key="ShiftMidBrush" Color="#2F5597" />
+    <SolidColorBrush x:Key="OnShiftMidBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ShiftOffBrush" Color="#ECEDF2" />
+    <SolidColorBrush x:Key="ShiftWantedOffBrush" Color="#C6E0B4" />
+    <SolidColorBrush x:Key="OnShiftBrush" Color="#1B1C22" />
+
+    <!-- 모양 -->
+    <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>
+    <CornerRadius x:Key="ContainerCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="CellCornerRadius">4</CornerRadius>
+</ResourceDictionary>
