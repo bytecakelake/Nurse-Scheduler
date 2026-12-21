@@ -27,9 +27,11 @@ scheduler:
       - any-glob-to-any-file: ['NurseScheduler/Services/Scheduler/**']
 
 # README.md처럼 부수적으로 바뀌는 문서는 제외하고, 변경이 전부 문서일 때만 붙인다.
+# any-glob-to-all-files는 '하나의 glob이 모든 파일과 맞을 때'라서 중괄호로 하나로 묶는다.
+# sync-labels를 쓰지 않으므로, 문서만 바꾸다 코드가 추가돼도 이 라벨은 자동으로 떼어지지 않는다.
 documentation:
   - changed-files:
-      - any-glob-to-all-files: ['docs/**', '**/*.md']
+      - any-glob-to-all-files: ['{docs/**,**/*.md}']
 
 chore:
   - head-branch: ['^chore/']
