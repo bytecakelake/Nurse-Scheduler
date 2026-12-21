@@ -16,15 +16,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public UpdateViewModel UpdateVm { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRosterTab))]
-    [NotifyPropertyChangedFor(nameof(IsWantedOffTab))]
-    [NotifyPropertyChangedFor(nameof(IsStaffTab))]
     private int _selectedTabIndex;
-
-    // 상단 탐색 버튼의 선택 표시용
-    public bool IsRosterTab => SelectedTabIndex == 0;
-    public bool IsWantedOffTab => SelectedTabIndex == 1;
-    public bool IsStaffTab => SelectedTabIndex == 2;
 
     public MainViewModel()
         : this(exitApp: static () => { })

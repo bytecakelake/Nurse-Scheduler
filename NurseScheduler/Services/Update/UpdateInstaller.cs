@@ -96,7 +96,6 @@ public static class UpdateInstaller
     /// 앱 종료를 기다린 뒤 tar.gz를 풀어 설치 폴더 내용을 바꾸고 다시 실행한다.
     /// 배포 파일은 최상위에 NurseScheduler-&lt;버전&gt;-&lt;rid&gt;/ 폴더 하나를 담는다(installer/package-linux.sh).
     /// 실패하면 백업에서 되돌린다.
-    /// 소스 파일이 CRLF로 체크아웃돼도 셸이 읽도록 줄바꿈을 LF로 맞춘다.
     /// </summary>
     internal static string BuildLinuxScript(int pid, string package, string installDir, string exe) => $$"""
         #!/bin/sh
@@ -120,12 +119,11 @@ public static class UpdateInstaller
         rm -rf "$WORK" "$PKG"
         nohup "$EXE" >/dev/null 2>&1 &
         rm -f "$0"
-        """.ReplaceLineEndings("\n");
+        """;
 
     /// <summary>
     /// 앱 종료를 기다린 뒤 zip(ditto로 만든 .app 번들)을 풀어 기존 번들과 바꾸고 다시 연다.
     /// 실패하면 기존 번들을 되돌린다.
-    /// 소스 파일이 CRLF로 체크아웃돼도 셸이 읽도록 줄바꿈을 LF로 맞춘다.
     /// </summary>
     internal static string BuildMacScript(int pid, string package, string bundle) => $$"""
         #!/bin/sh
@@ -148,5 +146,5 @@ public static class UpdateInstaller
         rm -rf "$WORK" "$PKG"
         /usr/bin/open "$APP"
         rm -f "$0"
-        """.ReplaceLineEndings("\n");
+        """;
 }

@@ -31,10 +31,6 @@ Apache-2.0 for the packages referenced by the application). The
 `AvaloniaUI.DiagnosticsSupport` package is referenced for Debug builds only and
 is excluded from Release output.
 
-`Material.Avalonia` (MIT) embeds the Roboto font (Apache-2.0) in
-`Material.Styles.dll`. The application overrides the theme font with
-Pretendard, so Roboto is shipped but not used for any UI text.
-
 
 ## Google OR-Tools and native dependencies
 
