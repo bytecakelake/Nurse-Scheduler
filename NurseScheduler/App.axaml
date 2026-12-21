@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="NurseScheduler.App"
              xmlns:local="using:NurseScheduler"
+             xmlns:themes="clr-namespace:Material.Styles.Themes;assembly=Material.Styles"
              xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              RequestedThemeVariant="Light">
 
@@ -10,31 +11,20 @@
     </Application.DataTemplates>
 
     <Application.Resources>
-        <FontFamily x:Key="PretendardFont">avares://NurseScheduler/Assets/fonts/Pretendard#Pretendard</FontFamily>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://NurseScheduler/Styles/Tokens.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <FontFamily x:Key="PretendardFont">avares://NurseScheduler/Assets/fonts/Pretendard#Pretendard</FontFamily>
+            <!-- Material 테마의 기본 글꼴(Roboto)을 번들된 Pretendard로 바꾼다. -->
+            <FontFamily x:Key="MaterialDesignFonts">avares://NurseScheduler/Assets/fonts/Pretendard#Pretendard</FontFamily>
+        </ResourceDictionary>
     </Application.Resources>
 
     <Application.Styles>
-        <FluentTheme />
+        <themes:MaterialTheme BaseTheme="Light" PrimaryColor="Indigo" SecondaryColor="Teal" />
         <materialIcons:MaterialIconStyles />
-        
-        <!-- Global Typography using bundled Pretendard font -->
-        <Style Selector="Window">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
-        <Style Selector="TextBlock">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
-        <Style Selector="Button">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
-        <Style Selector="TextBox">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
-        <Style Selector="ComboBox">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
-        <Style Selector="ContentControl">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
-        </Style>
+        <StyleInclude Source="avares://NurseScheduler/Styles/AppStyles.axaml" />
     </Application.Styles>
 </Application>
