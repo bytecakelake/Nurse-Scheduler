@@ -1,0 +1,27 @@
+# PR이 열리거나 갱신될 때 변경 경로·브랜치 이름 기준으로 라벨을 붙인다. 설정은 .github/labeler.yml.
+name: Labeler
+
+on:
+  # 포크 PR에도 쓰기 권한이 필요해 pull_request_target을 쓴다.
+  # PR 코드를 체크아웃하거나 실행하지 않으므로(API로 변경 파일 목록만 읽음) 안전하다.
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: labeler-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    # Dependabot은 기본 라벨(dependencies 등)을 스스로 붙인다. 여기서도 라벨링하면
+    # 의존성 PR에 build 같은 라벨이 겹쳐 붙으므로 건너뛴다.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v7
+        # sync-labels는 쓰지 않는다. 켜면 사람이 붙인 chore·ci 같은 라벨이
+        # 규칙과 맞지 않을 때 제거된다. 대신 한 번 붙은 라벨은 자동으로 떼지 않는다.
