@@ -414,7 +414,7 @@ public class CpSatSchedulerEngine
         }
 
         model.Minimize(
-            LinearExpr.Sum(shiftPenalties) * (daysInMonth + 1) +
+            LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(daysInMonth) +
             LinearExpr.Sum(workPenalties));
 
         // Solver Setup & Random Seed

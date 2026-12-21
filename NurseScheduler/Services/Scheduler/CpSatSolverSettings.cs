@@ -26,6 +26,12 @@ public static class CpSatSolverSettings
         Math.Clamp(processorCount, MinWorkers, MaxWorkers);
 
     /// <summary>
+    /// 목적함수에서 근무 형태별 공정성 편차 합에 곱하는 가중치.
+    /// 엔진의 목적함수와 <see cref="ComputeFairnessSafeGap"/>이 같은 값을 써야 허용치가 안전하다.
+    /// </summary>
+    public static int FairnessWeight(int daysInMonth) => daysInMonth + 1;
+
+    /// <summary>
     /// 공정성 손실 없이 조기 종료할 수 있는 절대 허용치(absolute_gap_limit).
     /// 목적함수 = 근무 형태별 공정성 편차 합 × fairnessWeight + 총 근무일 편차 합.
     /// 총 근무일 편차 합은 월 휴무 균등 제약 때문에 0..maxWorkPenalty 범위에 갇힌다.
@@ -46,7 +52,7 @@ public static class CpSatSolverSettings
             return 0;
         }
 
-        int fairnessWeight = daysInMonth + 1;
+        int fairnessWeight = FairnessWeight(daysInMonth);
         int averageWork = totalWorkingShifts / staffCount;
         int maxDeviationPerStaff = Math.Max(
             Math.Abs(daysInMonth - maximumOffDays - averageWork),
