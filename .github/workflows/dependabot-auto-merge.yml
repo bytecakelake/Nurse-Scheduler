@@ -38,7 +38,11 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPS: ${{ steps.metadata.outputs.dependency-names }}
+        # bash는 pipefail로 실행되어, 댓글 조회가 실패하면 안내를 다시 달지 않고 실패로 끝난다.
+        shell: bash
         run: |
+          # 사람이 브랜치에 푸시해 메이저 업데이트로 바뀐 경우를 대비해, 앞서 켠 자동 병합을 끈다.
+          gh pr merge --disable-auto "$PR_URL" || true
           if ! gh pr view "$PR_URL" --json comments --jq '.comments[].body' | grep -q 'major-update-notice'; then
             printf '%s\n' "<!-- major-update-notice -->" \
               "메이저 업데이트(\`$DEPS\`)라 자동 병합하지 않습니다. 변경 내역과 영향받는 코드를 확인한 뒤 직접 병합해 주세요." \
