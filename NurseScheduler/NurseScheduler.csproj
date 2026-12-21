@@ -41,8 +41,4 @@
     <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="NurseScheduler.Tests" />
-  </ItemGroup>
-
 </Project>

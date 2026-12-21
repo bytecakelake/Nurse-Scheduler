@@ -76,18 +76,6 @@ PR에서는 배포 파일이 Actions 아티팩트로 올라갑니다. 릴리즈�
 
 `master` 보호 규칙, 자동 병합, Dependabot 처리 방식은 [docs/repository-settings.md](docs/repository-settings.md)에 정리되어 있습니다.
 
-### 앱 자동 업데이트
-
-앱은 시작할 때 GitHub Releases의 최신 릴리즈를 확인합니다. 지금보다 높은 버전이 있으면 화면 위쪽에 알림이 뜨고, "지금 업데이트"를 누르면 이 플랫폼용 배포 파일을 내려받아 릴리즈에 기록된 SHA-256과 비교한 뒤 설치하고 다시 실행합니다.
-
-| 플랫폼 | 설치 방식 |
-|---|---|
-| Windows | 설치 프로그램을 `/SILENT`로 실행해 기존 설치를 덮어쓰고, 끝나면 앱을 다시 실행합니다. |
-| macOS | 앱을 종료한 뒤 `.app` 번들을 새 번들로 바꾸고 다시 엽니다. |
-| Linux | 앱을 종료한 뒤 `.tar.gz`를 풀어 설치 폴더 내용을 바꾸고 다시 실행합니다. |
-
-해시가 없거나 다른 파일, 사전 배포(prerelease) 릴리즈는 설치하지 않습니다. 설치 폴더에 쓸 권한이 없으면 자동 교체 대신 릴리즈 페이지에서 직접 내려받도록 안내합니다. 확인 주소는 환경 변수 `NURSESCHEDULER_UPDATE_FEED`로 바꿀 수 있습니다(테스트용). 배포 파일 이름 규칙을 바꾸면 `UpdateService.AssetNameFor`도 함께 고쳐야 합니다.
-
 macOS 앱은 공증(notarization)을 받지 않아서 처음 열 때 Finder에서 우클릭 후 "열기"를 선택해야 합니다. Windows 설치 프로그램도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ## 프로젝트 구조
