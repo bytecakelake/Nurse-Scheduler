@@ -38,3 +38,12 @@ GitHub 저장소 설정은 코드로 관리되지 않으므로, 현재 적용된
 | 메이저 | 자동 병합하지 않고, 직접 확인하라는 댓글을 남깁니다. |
 
 `GITHUB_TOKEN`으로 병합한 커밋은 `master`의 `push` 워크플로를 다시 실행하지 않습니다. 병합 전 PR에서 같은 검사를 모두 통과했으므로 결과는 같습니다. 릴리즈는 `<Version>`을 올린 사람의 PR에서만 만들어지므로 영향이 없습니다.
+
+## 코드 리뷰 (CodeRabbit)
+
+이 저장소의 리뷰는 [CodeRabbit](https://www.coderabbit.ai)이 맡습니다. 설정 파일은 `.coderabbit.yaml`이며, `master`를 대상으로 하는 PR이 열리거나 갱신되면 자동으로 리뷰합니다. 저장소에는 CodeRabbit GitHub 앱이 설치되어 있어야 합니다.
+
+- 한국어로 리뷰하고, 초안(Draft) PR도 리뷰합니다. Dependabot PR과 제목에 `WIP`가 들어간 PR은 건너뜁니다.
+- 변경 요청(`request_changes_workflow`)은 끄고 댓글로만 알립니다. CodeRabbit은 필수 상태 검사도, 승인 1명으로 치는 리뷰도 아니므로 병합 조건은 위의 `master` 규칙 그대로입니다.
+- 경로별 지침(`path_instructions`)에 `.agents/skills`의 도메인 규칙(하드 제약, Leader의 E 금지, 이월, NativeAOT, Pretendard, 계층 경계)을 옮겨 두었습니다. 요구사항 스킬을 바꾸면 이 지침도 함께 고칩니다.
+- 지적은 병합 전에 해결하거나, 적용하지 않는 이유를 댓글로 남깁니다. 질문은 PR 댓글에서 `@coderabbitai`를 불러 합니다.
