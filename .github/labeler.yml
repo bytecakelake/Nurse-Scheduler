@@ -12,7 +12,7 @@ build:
       - any-glob-to-any-file:
           - 'installer/**'
           - 'native/**'
-          - 'global.json'
+          - 'global.json' # 루트의 global.json만 해당
           - '**/*.csproj'
           - '**/*.targets'
           - '**/*.parcel'
@@ -29,7 +29,7 @@ scheduler:
 # README.md처럼 부수적으로 바뀌는 문서는 제외하고, 변경이 전부 문서일 때만 붙인다.
 documentation:
   - changed-files:
-      - all-globs-to-all-files: ['docs/**', '**/*.md']
+      - any-glob-to-all-files: ['docs/**', '**/*.md']
 
 chore:
   - head-branch: ['^chore/']

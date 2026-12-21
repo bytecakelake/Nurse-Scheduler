@@ -17,10 +17,10 @@ concurrency:
 
 jobs:
   label:
-    # Dependabot은 dependencies/.NET 라벨을 스스로 붙이고, 토큰도 제한된다.
-    if: github.actor != 'dependabot[bot]'
+    # Dependabot은 기본 라벨(dependencies 등)을 스스로 붙이고, 토큰도 제한된다.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v7
-        with:
-          sync-labels: true
+        # sync-labels는 쓰지 않는다. 켜면 사람이 붙인 chore·ci 같은 라벨이
+        # 규칙과 맞지 않을 때 제거된다. 대신 한 번 붙은 라벨은 자동으로 떼지 않는다.
