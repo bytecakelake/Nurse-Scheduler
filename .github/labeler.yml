@@ -1,0 +1,35 @@
+# 변경된 파일 경로와 브랜치 이름으로 라벨을 자동으로 붙인다.
+# 제목·본문·코드 내용은 볼 수 없으므로 enhancement, bug, performance처럼
+# 의도를 가리키는 라벨은 여기에 넣지 않고 리뷰어가 직접 붙인다.
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**']
+  - head-branch: ['^ci/']
+
+build:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'installer/**'
+          - 'native/**'
+          - 'global.json'
+          - '**/*.csproj'
+          - '**/*.targets'
+          - '**/*.parcel'
+  - head-branch: ['^build/']
+
+agents:
+  - changed-files:
+      - any-glob-to-any-file: ['.agents/**', 'AGENTS.md']
+
+scheduler:
+  - changed-files:
+      - any-glob-to-any-file: ['NurseScheduler/Services/Scheduler/**']
+
+# README.md처럼 부수적으로 바뀌는 문서는 제외하고, 변경이 전부 문서일 때만 붙인다.
+documentation:
+  - changed-files:
+      - all-globs-to-all-files: ['docs/**', '**/*.md']
+
+chore:
+  - head-branch: ['^chore/']
