@@ -73,6 +73,25 @@ CI에서 빌드한 linux-x64 파일은 로컬 빌드(10.7)와 크기가 약간 �
 
 같은 모델을 `num_workers:1`, `max_deterministic_time:20`으로 풀어 탐색 경로를 고정하고 벽시계 시간을 비교했다. SAT 전용 native는 26.3–27.4초, 공식 native는 25.3–26.9초가 걸렸다. SAT 전용 빌드가 약 3% 느린데, 컴파일 옵션 차이로 보인다. 같은 OR-Tools 소스이므로 탐색 결과(목적값·하한)는 같다.
 
+## 지원 CPU 기준 (구형 PC)
+
+구형 PC 지원 여부는 CPU가 지원하는 명령어셋으로 판단한다. 지원할 만한지의 근거는 Steam 하드웨어·소프트웨어 설문(2026년 11월, Windows)의 명령어셋 보급률이다.
+
+| 수준 | 필요한 명령어 | Steam Windows 보급률 | 판단 |
+|---|---|---|---|
+| x86-64-v1 | SSE2, CMPXCHG8B, CMOV | 100.00% (SSE2) | 현재 native 빌드 대상(컴파일러 기본값) |
+| x86-64-v2 | + CMPXCHG16B, SSSE3, SSE4.1, SSE4.2, POPCNT | 99.89% (가장 낮은 SSE4.2 기준) | **지원 기준으로 채택** |
+| x86-64-v3 | + AVX, AVX2, BMI1, BMI2, FMA, F16C 등 | 97.35% (가장 낮은 BMI2 기준, AVX2 97.39%) | 기준으로 삼지 않음 |
+| x86-64-v4 | + AVX-512 | 약 25% | 기준으로 삼지 않음 |
+
+- 기준은 **x86-64-v2**이다. 이를 지원하지 않는 PC는 Steam Windows 기준 0.11%로, 지원 대상에서 제외해도 영향이 거의 없다. .NET 11의 x64 기준선과 Windows 11 24H2의 요구 수준(SSE4.2·POPCNT)과도 일치한다.
+- x86-64-v3는 Steam Windows 기준 약 2.6%가 지원하지 않는다. Steam 이용자는 게임용 PC라 평균보다 신형인데도 이 정도다. 병원 사무용 PC에 흔한 저가 CPU(2020~2022년 Pentium Gold·Celeron 등)는 AVX2가 없는 경우가 많아, 실제 사용자 중 미지원 비율은 더 높을 것으로 본다. v3로 빌드하면 이런 PC에서는 앱이 실행 직후 종료된다.
+- POPCNT와 MOVBE·LZCNT는 설문 항목에 없다. POPCNT는 SSE4.2와 함께 도입되어 같은 비율로 본다.
+- 이 기준은 "이보다 오래된 CPU는 지원하지 않아도 된다"는 하한이다. native 빌드 옵션을 `-march=x86-64-v2`로 올릴지는 속도 이득을 측정한 뒤 정한다. v3 명령어를 쓰고 싶다면 v2·v3 native 두 벌을 배포하고 실행 시 `System.Runtime.Intrinsics.X86.Avx2.IsSupported`로 고르는 방식이 있다. 다만 크기와 CI 빌드 시간이 두 배가 된다.
+- ARM64(win-arm64, osx-arm64)는 Windows on ARM 기기와 Apple M 시리즈가 모두 ARMv8 이상이므로 별도 기준을 두지 않는다. Steam 설문은 ARM 명령어셋을 집계하지 않는다.
+
+출처: [Steam Hardware & Software Survey (Windows, 2026년 11월)](https://store.steampowered.com/hwsurvey/?platform=pc)
+
 ## 검증 상태
 
 - [x] 기본 빌드(`OrToolsSatOnly=false`): 기존 테스트 24개 통과, 공식 runtime 자산 사용
