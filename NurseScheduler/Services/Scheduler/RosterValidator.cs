@@ -114,7 +114,7 @@ public static class RosterValidator
                             StaffMemberId = t1Nwb.Staff.Id,
                             StaffName = $"{t1Nwb.Staff.Name}, {t2Nwb.Staff.Name}",
                             RuleName = "1팀·2팀 신규 간호사 같은 근무 금지",
-                            Message = $"{day}일 신규 간호사 '{t1Nwb.Staff.Name}'(1팀)와 '{t2Nwb.Staff.Name}'(2팀)가 같은 근무({t1Nwb.Shift})에 배정되었습니다.",
+                            Message = $"{day}일 {t1Nwb.Shift} 근무에 두 팀 신규 간호사가 함께 배정되었습니다(1팀 '{t1Nwb.Staff.Name}', 2팀 '{t2Nwb.Staff.Name}').",
                             IsHardViolation = true
                         });
                     }
@@ -261,7 +261,7 @@ public static class RosterValidator
                         StaffMemberId = staff.Id,
                         StaffName = staff.Name,
                         RuleName = "리더 밤 근무 2일 연속 2번",
-                        Message = $"리더 '{staff.Name}'의 밤 근무가 2일 연속 2번(N-N, N-N)으로 나뉘어 있지 않습니다(2일 연속 {blocksOfTwo}번).",
+                        Message = $"리더 '{staff.Name}'의 밤 근무가 2일 연속 2번(N-N, N-N)으로 나뉘어 있지 않습니다(현재 2일 연속 {blocksOfTwo}번).",
                         IsHardViolation = true
                     });
                 }
@@ -370,7 +370,7 @@ public static class RosterValidator
                             StaffName = staff.Name,
                             Day = 1,
                             RuleName = "전월 말 밤 근무 뒤 이틀 휴무",
-                            Message = $"'{staff.Name}'은 전월 말에 밤 근무가 끝났는데 1일에 {day1Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
+                            Message = $"'{staff.Name}'의 전월 말 밤 근무가 끝난 뒤 1일에 {day1Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                             IsHardViolation = true
                         });
                     }
@@ -384,7 +384,7 @@ public static class RosterValidator
                             StaffName = staff.Name,
                             Day = 2,
                             RuleName = "전월 말 밤 근무 뒤 이틀 휴무",
-                            Message = $"'{staff.Name}'은 전월 말에 밤 근무가 끝났는데 2일에 {day2Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
+                            Message = $"'{staff.Name}'의 전월 말 밤 근무가 끝난 뒤 2일에 {day2Shift} 근무가 있습니다. 밤 근무 뒤에는 이틀을 쉬어야 합니다.",
                             IsHardViolation = true
                         });
                     }
@@ -402,7 +402,7 @@ public static class RosterValidator
                         StaffName = staff.Name,
                         Day = 1,
                         RuleName = "전월 말 밤 근무 뒤 이틀째 휴무",
-                        Message = $"'{staff.Name}'은 전월 말 밤 근무 뒤 하루만 쉬었으므로 1일에도 쉬어야 합니다(현재 {day1Shift}).",
+                        Message = $"'{staff.Name}'의 전월 말 밤 근무 뒤 휴무가 하루뿐이라 1일에도 쉬어야 합니다(현재 {day1Shift}).",
                         IsHardViolation = true
                     });
                 }
@@ -449,8 +449,8 @@ public static class RosterValidator
                             StaffMemberId = staff.Id,
                             StaffName = staff.Name,
                             Day = w.Day,
-                            RuleName = "희망 휴무 반영",
-                            Message = $"'{staff.Name}'이 희망 휴무를 신청한 {w.Day}일에 {actualShift} 근무가 배정되었습니다.",
+                            RuleName = "희망 휴무일 근무 금지",
+                            Message = $"'{staff.Name}'의 희망 휴무일인 {w.Day}일에 {actualShift} 근무가 배정되었습니다.",
                             IsHardViolation = true
                         });
                     }

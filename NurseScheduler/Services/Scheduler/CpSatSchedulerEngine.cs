@@ -33,7 +33,7 @@ public class CpSatSchedulerEngine
         if (!isValid)
         {
             result.IsFeasible = false;
-            result.ErrorMessage = "근무표를 만들 수 있는 조건이 갖춰지지 않았습니다. 아래 내용을 확인해 주세요.";
+            result.ErrorMessage = "스케줄을 만들 수 있는 조건이 갖춰지지 않았습니다. 아래 내용을 확인해 주세요.";
             result.DiagnosticBottlenecks = issues;
             return result;
         }
@@ -503,12 +503,12 @@ public class CpSatSchedulerEngine
         {
             result.IsFeasible = false;
             result.StoppedByUser = true;
-            result.ErrorMessage = "근무표를 하나도 찾기 전에 생성을 멈췄습니다.";
+            result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
         }
         else
         {
             result.IsFeasible = false;
-            result.ErrorMessage = "모든 규칙을 지키는 근무표를 만들 수 없습니다. 아래 원인을 확인해 주세요.";
+            result.ErrorMessage = "모든 규칙을 지키는 스케줄을 찾지 못했습니다. 아래 원인을 확인해 주세요.";
             result.DiagnosticBottlenecks = InfeasibilityDiagnostics.DiagnoseSolverFailure(request);
         }
 

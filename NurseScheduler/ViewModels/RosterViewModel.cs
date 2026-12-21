@@ -475,7 +475,7 @@ public partial class RosterViewModel : ViewModelBase
             new() { SummaryType = "낮 (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
             new() { SummaryType = "저녁 (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
             new() { SummaryType = "밤 (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
-            new() { SummaryType = "M 근무 (M)", DailyCounts = new ObservableCollection<int>(mCounts) },
+            new() { SummaryType = "M", DailyCounts = new ObservableCollection<int>(mCounts) },
             new() { SummaryType = "휴무 (OFF·W)", DailyCounts = new ObservableCollection<int>(offCounts) },
         };
 

@@ -103,7 +103,7 @@ public class InfeasibilityDiagnostics
         var diagnostics = new List<string>();
         int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
 
-        diagnostics.Add("모든 근무 규칙을 동시에 지키는 근무표를 찾지 못했습니다.");
+        diagnostics.Add("모든 근무 규칙을 동시에 지키는 스케줄을 찾지 못했습니다.");
         diagnostics.Add("원인일 수 있는 항목:");
 
         // Check leader night block feasibility
