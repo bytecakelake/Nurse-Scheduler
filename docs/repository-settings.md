@@ -13,11 +13,11 @@ GitHub 저장소 설정은 코드로 관리되지 않으므로, 현재 적용된
 
 ## `master` 규칙 (Ruleset: `master protection`)
 
-- PR을 거쳐서만 변경합니다. 승인 인원은 0명입니다(1인 저장소).
+- PR을 거쳐서만 변경합니다. 승인 1명이 필요합니다.
 - 필수 상태 검사: `Build and test`, `Package win-x64`, `Package win-arm64`, `Package linux-x64`, `Package linux-arm64`, `Package osx-arm64`, `Package osx-x64`.
   - RID별 패키징 job이 각 플랫폼에서 CP-SAT 전용 native로 테스트를 다시 돌리고 NativeAOT 게시까지 하므로, 이 검사를 모두 통과해야 병합됩니다.
 - 강제 푸시와 브랜치 삭제를 막습니다.
-- 저장소 관리자는 긴급 상황에서 규칙을 우회할 수 있습니다.
+- 저장소 관리자의 우회는 `pull_request` 모드로 제한합니다. master에 직접 푸시할 수 없고, PR 병합 화면에서 우회를 명시적으로 선택해야 승인 없이 병합됩니다. 1인 저장소라 본인 PR은 본인이 승인할 수 없으므로, 이 우회가 사실상 본인 PR의 병합 경로입니다.
 
 `release.yml`의 job 이름이나 RID 목록을 바꾸면 필수 상태 검사 이름도 함께 고쳐야 합니다. 그대로 두면 존재하지 않는 검사를 기다리느라 모든 PR이 병합되지 않습니다.
 
