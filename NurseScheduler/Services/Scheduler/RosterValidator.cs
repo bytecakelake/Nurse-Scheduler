@@ -283,8 +283,8 @@ public static class RosterValidator
                 }
             }
 
-            // Rule: Max 3 consecutive nights for any staff
-            int consecutiveNights = 0;
+            // Rule: Max 3 consecutive nights for any staff (전월 말부터 이어진 밤 근무 포함)
+            int consecutiveNights = staffCarry?.ConsecutiveNightsAtMonthEnd ?? 0;
             for (int day = 1; day <= daysInMonth; day++)
             {
                 string shift = dayMap.GetValueOrDefault(day, ShiftCodes.Off);

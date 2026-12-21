@@ -1,0 +1,266 @@
+using NurseScheduler.Models;
+using NurseScheduler.Services.Scheduler;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>
+/// 이슈 #13(희망 휴무가 많거나 인원이 줄면 규칙을 어긴 근무표가 나옴) 점검에서 찾은 결함의 회귀 테스트.
+/// </summary>
+public class EngineAuditTests
+{
+    private static List<StaffMemberEntity> StandardStaff(int maxRun = 4) =>
+    [
+        new() { Id = 1, Name = "김리더", Role = NurseRole.Leader, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
+        new() { Id = 2, Name = "이일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
+        new() { Id = 3, Name = "박일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
+        new() { Id = 4, Name = "최일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
+        new() { Id = 5, Name = "정신규", Role = NurseRole.Newbie, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
+        new() { Id = 6, Name = "한리더", Role = NurseRole.Leader, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+        new() { Id = 7, Name = "윤일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+        new() { Id = 8, Name = "장일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+        new() { Id = 9, Name = "임일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+        new() { Id = 10, Name = "강신규", Role = NurseRole.Newbie, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+    ];
+
+    private static readonly HashSet<uint> AllNonLeaders = [2, 3, 4, 5, 7, 8, 9, 10];
+
+    private static Dictionary<int, string> Month(params string[] lastDays)
+    {
+        // 전월 30일 중 마지막 며칠만 지정, 나머지는 휴무
+        var map = new Dictionary<int, string>();
+        for (int i = 0; i < lastDays.Length; i++)
+        {
+            map[30 - lastDays.Length + 1 + i] = lastDays[i];
+        }
+
+        return map;
+    }
+
+    // ── 이월 상태 계산 ──────────────────────────────────────────────
+
+    [Fact]
+    public void Carryover_EndedOnNight_CountsNightStreak()
+    {
+        var c = CarryoverCalculator.Calculate(1, Month("D", "N", "N"), 30);
+        Assert.Equal(2, c.ConsecutiveNightsAtMonthEnd);
+        Assert.Equal(0, c.OffDaysAfterLastNightAtMonthEnd);
+        Assert.Equal(3, c.ConsecutiveWorkDaysAtMonthEnd);
+        Assert.Equal(["OFF", "D", "N", "N"], c.Last4DaysShifts);
+    }
+
+    [Fact]
+    public void Carryover_NightThenTwoOffs_IsNotAnOngoingNightSequence()
+    {
+        // 결함: 이전에는 밤 근무 뒤 휴무로 끝나도 '밤 근무로 끝남'으로 보아 1·2일 휴무를 강제했다.
+        var c = CarryoverCalculator.Calculate(1, Month("N", "N", "OFF", "OFF"), 30);
+        Assert.Equal(0, c.ConsecutiveNightsAtMonthEnd);
+        Assert.Equal(2, c.OffDaysAfterLastNightAtMonthEnd);
+        Assert.Equal(0, c.ConsecutiveWorkDaysAtMonthEnd);
+    }
+
+    [Fact]
+    public void Carryover_NightThenOneOff_NeedsOneMoreOff()
+    {
+        var c = CarryoverCalculator.Calculate(1, Month("N", "N", "W"), 30);
+        Assert.Equal(0, c.ConsecutiveNightsAtMonthEnd);
+        Assert.Equal(1, c.OffDaysAfterLastNightAtMonthEnd);
+    }
+
+    [Fact]
+    public void Carryover_NoRecentNight_IsSatisfied()
+    {
+        var c = CarryoverCalculator.Calculate(1, Month("N", "OFF", "D", "E"), 30);
+        Assert.Equal(0, c.ConsecutiveNightsAtMonthEnd);
+        Assert.Equal(2, c.OffDaysAfterLastNightAtMonthEnd);
+        Assert.Equal(2, c.ConsecutiveWorkDaysAtMonthEnd);
+    }
+
+    // ── 연속 근무 상한 ──────────────────────────────────────────────
+
+    private static int LongestRun(Dictionary<int, string> days, int carry = 0)
+    {
+        int best = 0, run = carry;
+        foreach (var d in days.Keys.Order())
+        {
+            run = ShiftCodes.IsWorking(days[d]) ? run + 1 : 0;
+            best = Math.Max(best, run);
+        }
+
+        return best;
+    }
+
+    [Fact]
+    public void MaxConsecutiveDays_IsRespectedWhenNotFour()
+    {
+        // 결함: 이전에는 연속 근무 구간을 5일로 고정해, 최대 연속 근무일이 4가 아닌 직원에게 규칙이 맞게 걸리지 않았다.
+        var staff = StandardStaff();
+        staff[2].MaxConsecutiveDays = 3; // 박일반
+        staff[7].MaxConsecutiveDays = 5; // 장일반
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = staff, LeaderNightDelegates = AllNonLeaders, RandomSeed = 5,
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Empty(result.Warnings);
+        Assert.True(LongestRun(result.Assignments[3]) <= 3);
+        Assert.True(LongestRun(result.Assignments[8]) <= 5);
+    }
+
+    [Fact]
+    public void CarryoverRunLongerThanMax_ForcesDayOneOff()
+    {
+        // 결함: 전월 연속 근무가 직원의 최대값보다 길면 1일 제약이 빠졌다.
+        var staff = StandardStaff();
+        staff[1].MaxConsecutiveDays = 3; // 이일반
+        var carry = new Dictionary<uint, PreviousMonthCarryover>
+        {
+            [2] = CarryoverCalculator.Calculate(2, Month("D", "D", "E", "E"), 30),
+        };
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026, Month = 7, StaffMembers = staff, LeaderNightDelegates = AllNonLeaders, Carryover = carry, RandomSeed = 9,
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Empty(result.Warnings);
+        Assert.False(ShiftCodes.IsWorking(result.Assignments[2][1]));
+    }
+
+    // ── 사전 점검(필요조건) ─────────────────────────────────────────
+
+    private static List<string> PreIssues(ScheduleRequest request) => InfeasibilityDiagnostics.PreValidate(request).Issues;
+
+    [Fact]
+    public void PreValidate_ReportsTeamTooSmallForEqualOffDays()
+    {
+        // 1팀 4명, 2팀 7명: 휴무를 전원 고르게 나누면 1팀은 매일 3명을 채울 수 없다(인원 이탈 상황).
+        var staff = StandardStaff().Where(s => s.Id != 5).ToList();
+        staff.Add(new() { Id = 11, Name = "추가1", Role = NurseRole.General, Team = NurseTeam.Team2 });
+        staff.Add(new() { Id = 12, Name = "추가2", Role = NurseRole.General, Team = NurseTeam.Team2 });
+
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = staff, LeaderNightDelegates = [2, 3, 4, 7, 8, 9, 11, 12],
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[1팀 근무 인원 부족]"));
+    }
+
+    [Fact]
+    public void PreValidate_ReportsTeamWithoutNightDelegates()
+    {
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = [7, 8, 9, 10],
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[1팀 추가 밤 근무자 없음]"));
+        Assert.DoesNotContain(issues, i => i.StartsWith("[2팀"));
+    }
+
+    [Fact]
+    public void PreValidate_ReportsTooFewNightDelegatesInTeam()
+    {
+        // 1팀 추가 밤 근무자 1명이 26회를 맡을 수는 없다(최대 18회).
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = [2, 7, 8, 9, 10],
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[1팀 추가 밤 근무자 부족]"));
+    }
+
+    [Fact]
+    public void PreValidate_ReportsWantedOffBeyondMonthlyOffDays()
+    {
+        var wanted = Enumerable.Range(1, 14)
+            .Select(d => new WantedOffEntity { StaffMemberId = 2, Year = 2026, Month = 6, Day = d * 2 })
+            .ToList();
+
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, WantedRequests = wanted,
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[희망 휴무 초과] '이일반'"));
+    }
+
+    [Fact]
+    public void PreValidate_ReportsLeaderWithoutRoomForNightBlocks()
+    {
+        // 사흘마다 희망 휴무: 밤 근무 2일 + 다음 날 희망 휴무 아님을 만족하는 자리가 없다.
+        var wanted = Enumerable.Range(0, 10)
+            .Select(i => new WantedOffEntity { StaffMemberId = 1, Year = 2026, Month = 6, Day = 1 + i * 3 })
+            .ToList();
+
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, WantedRequests = wanted,
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[리더 밤 근무 자리 부족] 리더 '김리더'"));
+    }
+
+    [Fact]
+    public void PreValidate_PassesStandardRoster() =>
+        Assert.Empty(PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders,
+        }));
+
+    // ── 솔버가 찾는 부딪히는 조건 ──────────────────────────────────
+
+    [Fact]
+    public void Infeasible_ListsConflictingConditionsByName()
+    {
+        // 사전 점검은 통과하지만 불가능한 경우: 1팀 추가 밤 근무자(이일반·박일반)가 둘 다 10~12일에 희망 휴무를 내면
+        // 그 사흘의 1팀 밤 근무는 리더가 연속 3일 맡아야 하는데, 리더 밤 근무는 2일 연속 2번이어야 한다.
+        var wanted = new List<WantedOffEntity>();
+        foreach (uint id in new uint[] { 2, 3 })
+        {
+            foreach (int d in new[] { 10, 11, 12 })
+            {
+                wanted.Add(new WantedOffEntity { StaffMemberId = id, Year = 2026, Month = 6, Day = d });
+            }
+        }
+
+        var request = new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = [2, 3, 7, 8, 9, 10],
+            WantedRequests = wanted, RandomSeed = 3,
+        };
+        Assert.Empty(PreIssues(request));
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+
+        Assert.False(result.IsFeasible);
+        Assert.Contains(result.DiagnosticBottlenecks, line => line.Contains("희망 휴무") || line.Contains("추가 밤 근무자"));
+        Assert.True(result.DiagnosticBottlenecks.Count >= 2, string.Join("\n", result.DiagnosticBottlenecks));
+    }
+
+    // ── 공정성 ────────────────────────────────────────────────────
+
+    [Fact]
+    public void Fairness_SameGroupStaffGetBalancedShiftCounts()
+    {
+        // 결함: 리더가 낮 근무 비교 그룹에 섞여 평균이 왜곡돼, 같은 조건의 일반 간호사끼리 낮 근무가 크게 벌어질 수 있었다.
+        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, RandomSeed = 300,
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        foreach (var team in new uint[][] { [2, 3, 4, 5], [7, 8, 9, 10] })
+        {
+            foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
+            {
+                var counts = team.Select(id => result.Assignments[id].Values.Count(v => v == shift)).ToList();
+                Assert.True(counts.Max() - counts.Min() <= 1, $"{shift}: {string.Join(", ", counts)}");
+            }
+        }
+    }
+}

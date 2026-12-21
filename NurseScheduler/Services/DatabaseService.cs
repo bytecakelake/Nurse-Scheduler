@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 
 namespace NurseScheduler.Services;
@@ -230,115 +231,13 @@ public class DatabaseService : IDisposable
             .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c.ShiftCode));
 
         var result = new Dictionary<uint, PreviousMonthCarryover>();
+        var noSchedule = new Dictionary<int, string>();
 
         foreach (var staff in staffMembers)
         {
-            var carryover = new PreviousMonthCarryover
-            {
-                StaffMemberId = staff.Id
-            };
-
-            if (staffScheduleMap.TryGetValue(staff.Id, out var dayMap))
-            {
-                // Last 4 days
-                var last4 = new List<string>();
-                for (int d = Math.Max(1, prevMonthDays - 3); d <= prevMonthDays; d++)
-                {
-                    if (dayMap.TryGetValue(d, out var code))
-                    {
-                        last4.Add(code);
-                    }
-                    else
-                    {
-                        last4.Add(ShiftCodes.Off);
-                    }
-                }
-                carryover.Last4DaysShifts = last4;
-
-                // Consecutive working days at end of previous month
-                int workStreak = 0;
-                for (int d = prevMonthDays; d >= 1; d--)
-                {
-                    if (dayMap.TryGetValue(d, out var code) && ShiftCodes.IsWorking(code))
-                    {
-                        workStreak++;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-                carryover.ConsecutiveWorkDaysAtMonthEnd = workStreak;
-
-                // Night shift streak and post-night OFF days
-                // Check backwards from month end
-                int nightStreak = 0;
-                int offAfterNight = 2; // default satisfied
-
-                // Scan backwards to find the last night sequence and how many OFFs followed it
-                int offCountAfterLastNight = 0;
-                bool foundNight = false;
-
-                for (int d = prevMonthDays; d >= 1; d--)
-                {
-                    dayMap.TryGetValue(d, out var code);
-                    code ??= ShiftCodes.Off;
-
-                    if (code == ShiftCodes.Night)
-                    {
-                        foundNight = true;
-                        nightStreak++;
-                        // If we already counted OFFs after this night, that's our offAfterNight
-                        offAfterNight = offCountAfterLastNight;
-                        // Continue checking if the night was multi-day (e.g. N-N)
-                        for (int prevD = d - 1; prevD >= 1; prevD--)
-                        {
-                            dayMap.TryGetValue(prevD, out var prevCode);
-                            if (prevCode == ShiftCodes.Night)
-                            {
-                                nightStreak++;
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-                        break;
-                    }
-                    else if (ShiftCodes.IsOff(code))
-                    {
-                        offCountAfterLastNight++;
-                    }
-                    else
-                    {
-                        // Working shift other than Night (D, E, M)
-                        // If we haven't seen a night yet, the nurse worked non-night shifts at month end,
-                        // so night-rest rule is not pending.
-                        break;
-                    }
-                }
-
-                if (foundNight)
-                {
-                    carryover.ConsecutiveNightsAtMonthEnd = nightStreak;
-                    carryover.OffDaysAfterLastNightAtMonthEnd = offAfterNight;
-                }
-                else
-                {
-                    carryover.ConsecutiveNightsAtMonthEnd = 0;
-                    carryover.OffDaysAfterLastNightAtMonthEnd = 2;
-                }
-            }
-            else
-            {
-                // No previous schedule found: default safe baseline
-                carryover.Last4DaysShifts = [ShiftCodes.Off, ShiftCodes.Off, ShiftCodes.Off, ShiftCodes.Off];
-                carryover.ConsecutiveWorkDaysAtMonthEnd = 0;
-                carryover.ConsecutiveNightsAtMonthEnd = 0;
-                carryover.OffDaysAfterLastNightAtMonthEnd = 2;
-            }
-
-            result[staff.Id] = carryover;
+            // 전월 근무표가 없는 직원은 모두 휴무였던 것으로 본다.
+            var dayMap = staffScheduleMap.TryGetValue(staff.Id, out var map) ? map : noSchedule;
+            result[staff.Id] = CarryoverCalculator.Calculate(staff.Id, dayMap, prevMonthDays);
         }
 
         return result;
