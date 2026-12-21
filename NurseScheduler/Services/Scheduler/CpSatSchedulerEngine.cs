@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Google.OrTools.Sat;
 using NurseScheduler.Models;
 
@@ -8,7 +9,18 @@ namespace NurseScheduler.Services.Scheduler;
 
 public class CpSatSchedulerEngine
 {
-    public ScheduleResult GenerateSchedule(ScheduleRequest request)
+    public ScheduleResult GenerateSchedule(ScheduleRequest request) =>
+        GenerateSchedule(request, onProgress: null, CancellationToken.None);
+
+    /// <summary>
+    /// 근무표를 생성한다. 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가
+    /// 솔버 스레드에서 호출된다. <paramref name="cancellationToken"/>이 취소되면 탐색을 멈추고
+    /// 그 시점의 최선해를 돌려준다(해가 아직 없으면 실패 결과).
+    /// </summary>
+    public ScheduleResult GenerateSchedule(
+        ScheduleRequest request,
+        Action<ScheduleProgress>? onProgress,
+        CancellationToken cancellationToken)
     {
         var result = new ScheduleResult
         {
@@ -402,43 +414,79 @@ public class CpSatSchedulerEngine
         }
 
         model.Minimize(
-            LinearExpr.Sum(shiftPenalties) * (daysInMonth + 1) +
+            LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(daysInMonth) +
             LinearExpr.Sum(workPenalties));
 
         // Solver Setup & Random Seed
         var solver = new CpSolver();
-        solver.StringParameters = $"random_seed:{request.RandomSeed} max_time_in_seconds:15.0 num_workers:8";
+        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
+            daysInMonth, staffList.Count, totalWorkingShiftsNeeded, minimumOffDays, maximumOffDays);
+        solver.StringParameters = CpSatSolverSettings.Build(
+            request.RandomSeed,
+            CpSatSolverSettings.ResolveWorkerCount(Environment.ProcessorCount),
+            fairnessSafeGap);
 
-        var status = solver.Solve(model);
+        var wantedDays = request.WantedRequests
+            .Where(w => w.Year == request.Year && w.Month == request.Month)
+            .Select(w => (w.StaffMemberId, w.Day))
+            .ToHashSet();
 
-        if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
+        Dictionary<uint, Dictionary<int, string>> ExtractAssignments(Func<BoolVar, bool> isAssigned)
         {
-            result.IsFeasible = true;
-            result.Assignments = [];
-
+            var assignments = new Dictionary<uint, Dictionary<int, string>>(staffList.Count);
             foreach (var staff in staffList)
             {
-                result.Assignments[staff.Id] = [];
+                var dayMap = new Dictionary<int, string>(daysInMonth);
                 for (int d = 1; d <= daysInMonth; d++)
                 {
                     string assignedShift = ShiftCodes.Off;
                     foreach (var shift in shifts)
                     {
-                        if (solver.Value(x[(staff.Id, d, shift)]) == 1)
+                        if (isAssigned(x[(staff.Id, d, shift)]))
                         {
                             assignedShift = shift;
                             break;
                         }
                     }
 
-                    if (assignedShift == ShiftCodes.Off && request.WantedRequests.Any(w =>
-                        w.StaffMemberId == staff.Id && w.Year == request.Year && w.Month == request.Month && w.Day == d))
+                    if (assignedShift == ShiftCodes.Off && wantedDays.Contains((staff.Id, d)))
                     {
                         assignedShift = ShiftCodes.WantedOff;
                     }
-                    result.Assignments[staff.Id][d] = assignedShift;
+                    dayMap[d] = assignedShift;
                 }
+                assignments[staff.Id] = dayMap;
             }
+            return assignments;
+        }
+
+        SolutionProgressCallback? callback = onProgress is null
+            ? null
+            : new SolutionProgressCallback(cb => onProgress(new ScheduleProgress
+            {
+                SolutionCount = cb.SolutionCount,
+                ElapsedSeconds = cb.WallTime(),
+                Objective = cb.ObjectiveValue(),
+                BestBound = cb.BestObjectiveBound(),
+                Assignments = ExtractAssignments(v => cb.BooleanValue(v))
+            }));
+
+        CpSolverStatus status;
+        using (cancellationToken.Register(() => solver.StopSearch()))
+        {
+            status = cancellationToken.IsCancellationRequested
+                ? CpSolverStatus.Unknown
+                : solver.Solve(model, callback);
+        }
+
+        bool stoppedByUser = cancellationToken.IsCancellationRequested;
+
+        if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
+        {
+            result.IsFeasible = true;
+            result.IsOptimal = status == CpSolverStatus.Optimal;
+            result.StoppedByUser = stoppedByUser && status != CpSolverStatus.Optimal;
+            result.Assignments = ExtractAssignments(v => solver.BooleanValue(v));
 
             // Real-time validation verification
             result.Warnings = RosterValidator.ValidateRoster(
@@ -451,6 +499,12 @@ public class CpSatSchedulerEngine
                 request.Carryover
             );
         }
+        else if (stoppedByUser)
+        {
+            result.IsFeasible = false;
+            result.StoppedByUser = true;
+            result.ErrorMessage = "해를 찾기 전에 생성을 멈췄습니다.";
+        }
         else
         {
             result.IsFeasible = false;
@@ -462,3 +516,16 @@ public class CpSatSchedulerEngine
     }
 }
 
+/// <summary>
+/// 해를 찾을 때마다 위임을 호출하는 CP-SAT 콜백. 솔버 스레드에서 직렬로 호출된다.
+/// </summary>
+internal sealed class SolutionProgressCallback(Action<SolutionProgressCallback> onSolution) : CpSolverSolutionCallback
+{
+    public int SolutionCount { get; private set; }
+
+    public override void OnSolutionCallback()
+    {
+        SolutionCount++;
+        onSolution(this);
+    }
+}

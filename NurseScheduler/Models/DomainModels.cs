@@ -199,6 +199,29 @@ public class ScheduleResult
     public Dictionary<uint, Dictionary<int, string>> Assignments { get; set; } = [];
 
     public List<ValidationWarning> Warnings { get; set; } = [];
+
+    /// <summary>
+    /// 솔버가 공정성 목표의 최적임을 증명했는지(또는 공정성 보장 허용치 안에서 종료했는지).
+    /// </summary>
+    public bool IsOptimal { get; set; }
+
+    /// <summary>
+    /// 사용자가 생성을 멈춰 그 시점의 최선해를 돌려받았는지.
+    /// </summary>
+    public bool StoppedByUser { get; set; }
+}
+
+/// <summary>
+/// 생성 중 솔버가 더 나은 해를 찾을 때마다 전달되는 중간 결과.
+/// 하드 제약은 모두 만족하며, 공정성 점수만 아직 개선 중일 수 있다.
+/// </summary>
+public sealed class ScheduleProgress
+{
+    public int SolutionCount { get; init; }
+    public double ElapsedSeconds { get; init; }
+    public double Objective { get; init; }
+    public double BestBound { get; init; }
+    public Dictionary<uint, Dictionary<int, string>> Assignments { get; init; } = [];
 }
 
 public class ValidationWarning
