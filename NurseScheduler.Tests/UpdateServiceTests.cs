@@ -107,6 +107,8 @@ public class UpdateServiceTests : IDisposable
     [InlineData("https://example.test/download/")]                                   // 다른 호스트
     [InlineData("http://github.com/bytecakelake/Nurse-Scheduler/releases/download/")] // https 아님
     [InlineData("https://github.com/someone/Nurse-Scheduler/releases/download/")]     // 다른 저장소
+    [InlineData("https://github.com/bytecakelake/Nurse-Scheduler/releases/download/../../../../someone/x/releases/download/")] // .. 우회
+    [InlineData("https://github.com:8443/bytecakelake/Nurse-Scheduler/releases/download/")] // 다른 포트
     public async Task Check_IgnoresAssetsOutsideThisRepositoryReleases(string downloadBase)
     {
         var service = ServiceReturning(
@@ -168,6 +170,11 @@ public class UpdateServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => service.DownloadAsync(update, _directory));
         Assert.Empty(Directory.GetFiles(_directory));
     }
+
+    [Fact]
+    public void AutoUpdate_IsOffInNonPublishedBuilds() =>
+        // 테스트와 dotnet run은 게시 빌드가 아니므로 빌드 출력 폴더를 덮어쓰는 업데이트를 하지 않는다.
+        Assert.False(UpdateService.IsSupportedBuild);
 
     [Fact]
     public void FindAppBundle_LocatesEnclosingAppDirectory()
@@ -291,6 +298,8 @@ public class UpdateServiceTests : IDisposable
         Assert.True(vm.IsVisible);
         Assert.True(vm.CanOfferInstall);
         Assert.Contains("v1.2.0", vm.Message);
+        // 지난 실패 이유가 새 버전 안내에 덮이지 않는다.
+        Assert.Contains("지난 실패", vm.Message);
 
         // "지금 업데이트"는 종료 확인만 묻고, 내려받거나 종료하지 않는다.
         vm.RequestInstallCommand.Execute(null);

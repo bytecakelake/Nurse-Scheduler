@@ -143,10 +143,13 @@ public static class UpdateInstaller
         FAILED={{Quote(failed)}}
         DIR="$(dirname "$PKG")"
         WORK="$DIR/extract"
+        # 끝나면 DIR을 지우므로, 다시 실행하는 앱이 지워진 폴더를 현재 폴더로 물려받지 않게 한다.
+        cd /
         log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG" 2>/dev/null; }
+        record() { log "업데이트 실패: $1"; printf '%s\n' "$1" > "$FAILED" 2>/dev/null; }
         i=0
         while kill -0 "$PID" 2>/dev/null; do
-          if [ $i -ge 300 ]; then log "업데이트 중단: 앱이 종료되지 않았습니다."; rm -rf "$DIR"; exit 1; fi
+          if [ $i -ge 300 ]; then record "앱이 종료되지 않아 업데이트를 중단했습니다."; rm -rf "$DIR"; exit 1; fi
           sleep 0.2; i=$((i+1))
         done
         """;
@@ -163,14 +166,18 @@ public static class UpdateInstaller
         EXE={{Quote(exe)}}
         BACKUP="$DIR/backup"
         finish() { rm -rf "$DIR"; nohup "$EXE" >/dev/null 2>&1 & exit "$1"; }
-        fail() { log "업데이트 실패: $1"; printf '%s\n' "$1" > "$FAILED" 2>/dev/null; finish 1; }
+        fail() { record "$1"; finish 1; }
         mkdir "$WORK" && tar -xzf "$PKG" -C "$WORK" || fail "배포 파일의 압축을 풀지 못했습니다."
         SRC="$(find "$WORK" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
         [ -n "$SRC" ] && [ -f "$SRC/NurseScheduler" ] || fail "배포 파일의 구성이 예상과 다릅니다."
         mkdir "$BACKUP" && cp -a "$DEST/." "$BACKUP/" || fail "기존 파일을 백업하지 못했습니다."
         if ! cp -a "$SRC/." "$DEST/"; then
           find "$DEST" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          cp -a "$BACKUP/." "$DEST/"
+          if ! cp -a "$BACKUP/." "$DEST/"; then
+            # 되돌리기도 실패하면 백업을 지우지 않고 위치를 남긴다.
+            record "새 파일로 바꾸지 못했고 이전 버전으로도 되돌리지 못했습니다. 백업: $BACKUP"
+            exit 1
+          fi
           fail "새 파일로 바꾸지 못해 이전 버전으로 되돌렸습니다."
         fi
         log "업데이트 완료"
@@ -187,7 +194,7 @@ public static class UpdateInstaller
         APP={{Quote(bundle)}}
         OLD="$APP.update-backup"
         finish() { rm -rf "$DIR"; /usr/bin/open "$APP"; exit "$1"; }
-        fail() { log "업데이트 실패: $1"; printf '%s\n' "$1" > "$FAILED" 2>/dev/null; finish 1; }
+        fail() { record "$1"; finish 1; }
         mkdir "$WORK" && /usr/bin/ditto -x -k "$PKG" "$WORK" || fail "배포 파일의 압축을 풀지 못했습니다."
         NEW="$(find "$WORK" -mindepth 1 -maxdepth 1 -name '*.app' -type d | head -n 1)"
         [ -n "$NEW" ] || fail "배포 파일의 구성이 예상과 다릅니다."
@@ -195,7 +202,11 @@ public static class UpdateInstaller
         if mv "$NEW" "$APP"; then
           rm -rf "$OLD"
         else
-          mv "$OLD" "$APP"
+          if ! mv "$OLD" "$APP"; then
+            record "새 앱으로 바꾸지 못했고 이전 앱으로도 되돌리지 못했습니다. 백업: $OLD"
+            rm -rf "$DIR"
+            exit 1
+          fi
           fail "새 앱으로 바꾸지 못해 이전 버전으로 되돌렸습니다."
         fi
         log "업데이트 완료"

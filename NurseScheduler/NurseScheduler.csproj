@@ -45,4 +45,9 @@
     <InternalsVisibleTo Include="NurseScheduler.Tests" />
   </ItemGroup>
 
+  <!-- 앱 자동 업데이트는 dotnet publish로 만든 배포용 빌드에서만 켠다(UpdateService.IsSupportedBuild). -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <DefineConstants>$(DefineConstants);AUTO_UPDATE</DefineConstants>
+  </PropertyGroup>
+
 </Project>

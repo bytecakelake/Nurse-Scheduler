@@ -65,9 +65,12 @@ public partial class UpdateViewModel : ViewModelBase
     /// </summary>
     public async Task CheckAsync(CancellationToken cancellationToken = default)
     {
-        if (_takeFailureMessage() is { } failure)
+        string? failureNotice = _takeFailureMessage() is { } failure
+            ? $"지난 업데이트를 마치지 못해 이전 버전을 그대로 사용합니다: {failure}"
+            : null;
+        if (failureNotice is not null)
         {
-            Message = $"지난 업데이트를 마치지 못해 이전 버전을 그대로 사용합니다: {failure}";
+            Message = failureNotice;
             IsVisible = true;
         }
 
@@ -88,7 +91,9 @@ public partial class UpdateViewModel : ViewModelBase
         }
 
         ReleaseUrl = _update.ReleaseUrl;
-        Message = $"새 버전 v{_update.Version}이 나왔습니다. 지금 사용 중인 버전은 v{_currentVersion}입니다.";
+        // 지난 실패 이유는 이미 지웠으므로 새 버전 안내에 덮이지 않게 앞에 남긴다.
+        string offer = $"새 버전 v{_update.Version}이 나왔습니다. 지금 사용 중인 버전은 v{_currentVersion}입니다.";
+        Message = failureNotice is null ? offer : $"{failureNotice} {offer}";
         IsVisible = true;
         OnPropertyChanged(nameof(CanOfferInstall));
         RequestInstallCommand.NotifyCanExecuteChanged();

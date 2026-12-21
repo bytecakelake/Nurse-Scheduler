@@ -34,7 +34,7 @@ public sealed class UpdateService
 
     /// <summary>릴리즈 페이지와 배포 파일은 이 저장소의 GitHub 주소에서만 받아들인다.</summary>
     private const string RepositoryUrl = $"https://github.com/{Repository}/";
-    private const string DownloadUrlPrefix = $"https://github.com/{Repository}/releases/download/";
+    private const string DownloadPathPrefix = $"/{Repository}/releases/download/";
 
     private readonly HttpClient _http;
     private readonly Uri _latestReleaseUrl;
@@ -46,10 +46,24 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// 자동 업데이트를 할 수 있는 실행 형태인지. 배포용 NativeAOT 빌드에서만 확인한다.
-    /// <c>dotnet run</c>이나 테스트처럼 JIT로 실행할 때는 빌드 출력 폴더를 덮어쓰지 않도록 건너뛴다.
+    /// 자동 업데이트를 할 수 있는 실행 형태인지. <c>dotnet publish</c>로 만든 배포용 빌드에서만 true다
+    /// (NurseScheduler.csproj가 게시할 때만 AUTO_UPDATE를 정의한다). <c>dotnet run</c>이나 테스트에서는
+    /// 빌드 출력 폴더를 덮어쓰지 않도록 건너뛴다. PublishAot 때문에 JIT 실행에서도
+    /// RuntimeFeature.IsDynamicCodeSupported가 false라 그 값으로는 구분할 수 없다.
     /// </summary>
-    public static bool IsSupportedBuild => !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
+#if AUTO_UPDATE
+    public static bool IsSupportedBuild => true;
+#else
+    public static bool IsSupportedBuild => false;
+#endif
+
+    /// <summary>이 저장소의 GitHub 주소인지. 문자열 앞부분이 아니라 해석한 경로로 비교해 <c>..</c> 우회를 막는다.</summary>
+    internal static bool IsRepositoryUrl(string? url, string pathPrefix) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.IsDefaultPort
+        && string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.StartsWith(pathPrefix, StringComparison.Ordinal);
 
     /// <summary>실행 중인 앱의 버전. 어셈블리 정보 버전(&lt;Version&gt;)에서 읽는다.</summary>
     public static AppVersion CurrentVersion
@@ -105,7 +119,7 @@ public sealed class UpdateService
             return null;
         }
 
-        if (!asset.BrowserDownloadUrl.StartsWith(DownloadUrlPrefix, StringComparison.Ordinal))
+        if (!IsRepositoryUrl(asset.BrowserDownloadUrl, DownloadPathPrefix))
         {
             // 이 저장소의 릴리즈 다운로드 주소가 아니면 받지 않는다.
             return null;
@@ -113,9 +127,7 @@ public sealed class UpdateService
 
         return new UpdateInfo(
             latest,
-            release.HtmlUrl is { } html && html.StartsWith(RepositoryUrl, StringComparison.Ordinal)
-                ? html
-                : $"{RepositoryUrl}releases",
+            IsRepositoryUrl(release.HtmlUrl, $"/{Repository}/") ? release.HtmlUrl! : $"{RepositoryUrl}releases",
             release.Body ?? string.Empty,
             asset.Name,
             new Uri(asset.BrowserDownloadUrl),
