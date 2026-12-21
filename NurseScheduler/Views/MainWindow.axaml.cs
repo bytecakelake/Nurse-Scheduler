@@ -41,30 +41,4 @@ public partial class MainWindow : Window
             rosterViewModel.ExportScheduleToExcel(file.Path.LocalPath);
         }
     }
-
-    private async void ImportFromExcelClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MainViewModel mainViewModel)
-        {
-            return;
-        }
-
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "근무표 파일 불러오기",
-            AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("엑셀 파일")
-                {
-                    Patterns = ["*.xlsx"]
-                }
-            ]
-        });
-
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
-        {
-            mainViewModel.RosterVm.ImportFromExcelCommand.Execute(path);
-        }
-    }
 }

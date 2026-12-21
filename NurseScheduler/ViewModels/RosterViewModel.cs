@@ -33,20 +33,11 @@ public partial class RosterCellViewModel : ObservableObject
     public int Day { get; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundColor))]
+    [NotifyPropertyChangedFor(nameof(TextColor))]
+    [NotifyPropertyChangedFor(nameof(IsBold))]
     [NotifyPropertyChangedFor(nameof(DisplayShiftCode))]
-    [NotifyPropertyChangedFor(nameof(IsDay))]
-    [NotifyPropertyChangedFor(nameof(IsEvening))]
-    [NotifyPropertyChangedFor(nameof(IsNight))]
-    [NotifyPropertyChangedFor(nameof(IsMid))]
-    [NotifyPropertyChangedFor(nameof(IsWantedOff))]
     private string _shiftCode = ShiftCodes.Off;
-
-    // 화면은 이 값들로 셀 스타일 클래스(근무 코드 색)를 고른다. 색 자체는 Styles/Tokens.axaml에 있다.
-    public bool IsDay => ShiftCode == ShiftCodes.Day;
-    public bool IsEvening => ShiftCode == ShiftCodes.Evening;
-    public bool IsNight => ShiftCode == ShiftCodes.Night;
-    public bool IsMid => ShiftCode == ShiftCodes.Mid;
-    public bool IsWantedOff => ShiftCode == ShiftCodes.WantedOff;
 
     public string DisplayShiftCode
     {
@@ -59,6 +50,24 @@ public partial class RosterCellViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasWarning;
+
+    public string BackgroundColor => ShiftCode switch
+    {
+        ShiftCodes.Evening => "#FF9900", // bright orange
+        ShiftCodes.Night => "#FFFF00",   // bright yellow
+        ShiftCodes.Mid => "#2F5597",     // dark navy
+        ShiftCodes.Day => "#E8F5E9",     // light green
+        ShiftCodes.WantedOff => "#FFCDD2", // light red
+        _ => "#F0F0F0"                   // light grey
+    };
+
+    public string TextColor => ShiftCode switch
+    {
+        ShiftCodes.Mid => "#FFFFFF", // bold white text
+        _ => "#000000"
+    };
+
+    public string IsBold => ShiftCode == ShiftCodes.Mid ? "Bold" : "Normal";
 
     public RosterCellViewModel(uint staffId, int day, string shiftCode = ShiftCodes.Off, bool isManualEdit = false)
     {
@@ -194,8 +203,8 @@ public partial class RosterViewModel : ViewModelBase
 
     public string AdditionalStaffMessage =>
         RequiredAdditionalStaffCount == 0
-            ? "추가 밤 근무자가 필요하지 않습니다."
-            : $"추가 밤 근무자 필요 인원 {RequiredAdditionalStaffCount}명 · 선택 인원 {SelectedNightDelegateCount}명";
+            ? "추가 야간근무가 필요하지 않습니다."
+            : $"추가 야간근무 필요 인원 {RequiredAdditionalStaffCount}명 · 지정 인원 {SelectedNightDelegateCount}명";
 
     private void UpdateAdditionalStaffCount()
     {
@@ -463,11 +472,11 @@ public partial class RosterViewModel : ViewModelBase
 
         var list = new List<DailySummaryRowViewModel>
         {
-            new() { SummaryType = "낮 (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
-            new() { SummaryType = "저녁 (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
-            new() { SummaryType = "밤 (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
-            new() { SummaryType = "M 근무 (M)", DailyCounts = new ObservableCollection<int>(mCounts) },
-            new() { SummaryType = "휴무 (OFF·W)", DailyCounts = new ObservableCollection<int>(offCounts) },
+            new() { SummaryType = "Day (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
+            new() { SummaryType = "Evening (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
+            new() { SummaryType = "Night (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
+            new() { SummaryType = "Mid (M)", DailyCounts = new ObservableCollection<int>(mCounts) },
+            new() { SummaryType = "Off (OFF)", DailyCounts = new ObservableCollection<int>(offCounts) },
         };
 
         SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
@@ -560,7 +569,7 @@ public partial class RosterViewModel : ViewModelBase
         {
             ValidationWarnings = new ObservableCollection<ValidationWarning>(hardViolations);
             HasConfirmedSchedule = false;
-            StatusMessage = $"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.";
+            StatusMessage = $"하드 제약 위반 {hardViolations.Count}건이 있어 확정 저장할 수 없습니다.";
             return;
         }
 

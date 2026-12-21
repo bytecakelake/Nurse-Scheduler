@@ -74,8 +74,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-; In-app auto-update runs this installer with /SILENT, so relaunch the app when that install finishes.
-Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: WizardSilent
 
 ; The staff database lives in %LOCALAPPDATA%\NurseScheduler and is
 ; intentionally kept on uninstall so roster data is not lost.

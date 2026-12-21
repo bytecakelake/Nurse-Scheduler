@@ -18,11 +18,11 @@ public class InfeasibilityDiagnostics
         // 1. Staff capacity checks
         if (team1Staff.Count < 3)
         {
-            issues.Add($"[1팀 인력 부족] 1팀에는 간호사가 3명 이상 있어야 합니다(현재 {team1Staff.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
+            issues.Add($"[팀 1 인력 부족] 팀 1에 최소 3명의 간호사가 필요합니다 (현재: {team1Staff.Count}명). 매일 D, E, N에 각 1명이 필수입니다.");
         }
         if (team2Staff.Count < 3)
         {
-            issues.Add($"[2팀 인력 부족] 2팀에는 간호사가 3명 이상 있어야 합니다(현재 {team2Staff.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
+            issues.Add($"[팀 2 인력 부족] 팀 2에 최소 3명의 간호사가 필요합니다 (현재: {team2Staff.Count}명). 매일 D, E, N에 각 1명이 필수입니다.");
         }
 
         var team1Leaders = team1Staff.Where(s => s.Role == NurseRole.Leader).ToList();
@@ -34,11 +34,11 @@ public class InfeasibilityDiagnostics
 
         if (team1NonLeaders.Count == 0 && team1Staff.Count > 0)
         {
-            issues.Add("[1팀 역할 구성] 1팀에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
+            issues.Add("[팀 1 역할 불균형] 팀 1에 Leader만 존재합니다. Leader는 Evening(E) 근무가 금지되므로 E 근무자를 배정할 수 없습니다.");
         }
         if (team2NonLeaders.Count == 0 && team2Staff.Count > 0)
         {
-            issues.Add("[2팀 역할 구성] 2팀에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
+            issues.Add("[팀 2 역할 불균형] 팀 2에 Leader만 존재합니다. Leader는 Evening(E) 근무가 금지되므로 E 근무자를 배정할 수 없습니다.");
         }
 
         // 3. Night shifts capacity check
@@ -53,7 +53,7 @@ public class InfeasibilityDiagnostics
 
         if (delegateNightNeeded > 0 && nonLeaderDelegates.Count == 0)
         {
-            issues.Add($"[추가 밤 근무자 미지정] 이번 달 밤 근무 {totalNightRequired}회 중 리더가 4회씩 맡는 {leaderNightCapacity}회를 빼면 {delegateNightNeeded}회가 남습니다. 남은 밤 근무를 맡을 일반·신규 간호사를 추가 밤 근무자로 선택해 주세요.");
+            issues.Add($"[야간 대리자(Night Delegate) 미지정] 총 야간 근무 {totalNightRequired}회 중 Leader가 4회씩 ({leaderNightCapacity}회) 수행 후 남은 {delegateNightNeeded}회를 전담할 야간 대리자(General/Newbie)를 선택해야 합니다.");
         }
 
         // 4. Daily wanted-off density check
@@ -78,7 +78,7 @@ public class InfeasibilityDiagnostics
             // Needs at least 3 workers for D, E, N (and potentially +1 for M on Mon/Fri)
             if (available < 3)
             {
-                issues.Add($"[희망 휴무 겹침] {key.Day}일 {TeamName(key.Team)} 희망 휴무가 {count}명이라 근무할 수 있는 사람이 {available}명뿐입니다. 낮·저녁·밤에 1명씩, 최소 3명이 필요합니다.");
+                issues.Add($"[희망 휴무(Wanted-Off) 충돌] {key.Day}일 {key.Team}에 희망 휴무 인원({count}명)이 너무 많아 최소 근무 인원 3명(D, E, N)을 충족할 수 없습니다 (가용 인원: {available}명).");
             }
         }
 
@@ -103,8 +103,8 @@ public class InfeasibilityDiagnostics
         var diagnostics = new List<string>();
         int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
 
-        diagnostics.Add("모든 근무 규칙을 동시에 지키는 근무표를 찾지 못했습니다.");
-        diagnostics.Add("원인일 수 있는 항목:");
+        diagnostics.Add("CP-SAT 솔버가 주어진 모든 하드 제약조건을 동시에 만족하는 해를 찾지 못했습니다.");
+        diagnostics.Add("가능한 충돌 원인 분석:");
 
         // Check leader night block feasibility
         var leaders = request.StaffMembers.Where(s => s.Role == NurseRole.Leader).ToList();
@@ -117,7 +117,7 @@ public class InfeasibilityDiagnostics
 
             if (leaderWanted.Count > (daysInMonth - 8))
             {
-                diagnostics.Add($"- 리더 '{leader.Name}'의 희망 휴무가 {leaderWanted.Count}일이라, 밤 근무 2일 연속 2번(총 4회)과 그 뒤 이틀 휴무를 넣을 자리가 부족합니다.");
+                diagnostics.Add($"- Leader '{leader.Name}'의 희망 휴무일이 너무 많아 ({leaderWanted.Count}일) 2일 연속 야간 근무 2블록(총 4일 N 및 각 블록 후 2일 OFF)을 배치하기 어렵습니다.");
             }
         }
 
@@ -132,14 +132,13 @@ public class InfeasibilityDiagnostics
             double nightsPerDelegate = (double)delegateNightNeeded / delegates.Count;
             if (nightsPerDelegate > 15)
             {
-                diagnostics.Add($"- 추가 밤 근무자 {delegates.Count}명이 밤 근무 {delegateNightNeeded}회를 나눠 맡아야 합니다(1인당 평균 {nightsPerDelegate:F1}회). 밤 근무는 3일 연속까지만 할 수 있고 끝나면 이틀을 쉬어야 하므로, 추가 밤 근무자를 더 선택해 주세요.");
+                diagnostics.Add($"- 지정된 야간 대리자 인원({delegates.Count}명) 대비 배정되어야 할 잔여 야간 근무({delegateNightNeeded}회)가 너무 많습니다 (1인당 평균 {nightsPerDelegate:F1}회 N). 3일 초과 연속 야간 금지 및 2일 휴무 제약으로 인해 충돌이 발생할 수 있으니 대리자를 추가해 주세요.");
             }
         }
 
-        diagnostics.Add("- 희망 휴무(W) 날짜를 일부 조정하거나 추가 밤 근무자를 더 선택한 뒤 다시 만들어 주세요.");
+        diagnostics.Add("- 희망 휴무(W) 날짜를 일부 조정하거나, 야간 대리자를 추가 지정하여 다시 시도해 주세요.");
 
         return diagnostics;
     }
-
-    private static string TeamName(NurseTeam team) => team == NurseTeam.Team1 ? "1팀" : "2팀";
 }
+

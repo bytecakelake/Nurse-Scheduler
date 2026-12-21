@@ -2,7 +2,6 @@ using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Services;
-using NurseScheduler.Services.Update;
 
 namespace NurseScheduler.ViewModels;
 
@@ -13,29 +12,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
-    public UpdateViewModel UpdateVm { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRosterTab))]
-    [NotifyPropertyChangedFor(nameof(IsWantedOffTab))]
-    [NotifyPropertyChangedFor(nameof(IsStaffTab))]
     private int _selectedTabIndex;
 
-    // 상단 탐색 버튼의 선택 표시용
-    public bool IsRosterTab => SelectedTabIndex == 0;
-    public bool IsWantedOffTab => SelectedTabIndex == 1;
-    public bool IsStaffTab => SelectedTabIndex == 2;
-
     public MainViewModel()
-        : this(exitApp: static () => { })
-    {
-    }
-
-    /// <param name="exitApp">업데이트 설치를 시작한 뒤 앱을 종료하는 동작.</param>
-    public MainViewModel(Action exitApp)
     {
         _databaseService = new DatabaseService();
-        UpdateVm = new UpdateViewModel(new UpdateService(), UpdateService.CurrentVersion, UpdateService.CurrentRid, exitApp);
         StaffManagementVm = new StaffManagementViewModel(_databaseService);
         RosterVm = new RosterViewModel(_databaseService);
         WantedOffVm = new WantedOffViewModel(_databaseService);

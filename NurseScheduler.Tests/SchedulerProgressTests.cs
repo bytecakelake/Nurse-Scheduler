@@ -53,7 +53,7 @@ public class SchedulerProgressTests
         {
             Assert.True(progress[i].Objective <= progress[i - 1].Objective);
         }
-        // 중간 결과도 근무 규칙(제약)을 모두 지켜야 화면에 보여줄 수 있다.
+        // 중간 결과도 하드 제약을 모두 만족해야 화면에 보여줄 수 있다.
         Assert.All(progress, p => Assert.Empty(Validate(request, p.Assignments)));
     }
 
