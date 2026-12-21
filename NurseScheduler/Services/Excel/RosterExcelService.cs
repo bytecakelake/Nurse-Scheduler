@@ -124,13 +124,13 @@ public class RosterExcelService
             offSummaryRow[$"{day}일"] = offTotal;
         }
 
-        Dictionary<string, object?>[] summaryRows = [dSummaryRow, eSummaryRow, nSummaryRow, mSummaryRow, offSummaryRow];
-        rows.AddRange(summaryRows);
+        rows.Add(dSummaryRow);
+        rows.Add(eSummaryRow);
+        rows.Add(nSummaryRow);
+        rows.Add(mSummaryRow);
+        rows.Add(offSummaryRow);
 
         MiniExcel.SaveAs(filePath, rows, overwriteFile: true);
-
-        var dayHeaders = Enumerable.Range(1, daysInMonth).Select(day => $"{day}일").ToList();
-        RosterExcelStyler.Apply(filePath, dayHeaders, summaryRows.Length);
     }
 
     /// <summary>
