@@ -181,28 +181,43 @@ public class CpSatSchedulerEngine
     /// - M 근무는 두 팀 전체의 일반·신규끼리, 리더끼리 비교한다.
     /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|.
     /// </summary>
+    /// <summary>공정성 비교 그룹(근무 형태, 구성원). 2명 미만인 그룹은 비교할 것이 없어 뺀다.</summary>
+    internal static List<(string Shift, List<StaffMemberEntity> Members)> FairnessGroups(ScheduleRequest request)
+    {
+        var staff = request.StaffMembers;
+        var leaders = staff.Where(s => s.Role == NurseRole.Leader).ToList();
+        var groups = new List<(string, List<StaffMemberEntity>)>();
+
+        foreach (var team in staff.Where(s => s.Role != NurseRole.Leader).GroupBy(s => s.Team))
+        {
+            groups.Add((ShiftCodes.Day, team.ToList()));
+            groups.Add((ShiftCodes.Evening, team.ToList()));
+        }
+
+        groups.Add((ShiftCodes.Day, leaders));
+
+        foreach (var team in staff
+                     .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id))
+                     .GroupBy(s => s.Team))
+        {
+            groups.Add((ShiftCodes.Night, team.ToList()));
+        }
+
+        groups.Add((ShiftCodes.Mid, staff.Where(s => s.Role != NurseRole.Leader).ToList()));
+        groups.Add((ShiftCodes.Mid, leaders));
+
+        return groups.Where(g => g.Item2.Count >= 2).ToList();
+    }
+
     private static void AddFairnessObjective(RosterModel built, ScheduleRequest request)
     {
         var model = built.Model;
         int days = built.DaysInMonth;
         var staff = request.StaffMembers;
-        var leaders = staff.Where(s => s.Role == NurseRole.Leader).ToList();
-        var nonLeadersByTeam = staff.Where(s => s.Role != NurseRole.Leader).GroupBy(s => s.Team).Select(g => g.ToList()).ToList();
-        var delegatesByTeam = staff
-            .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id))
-            .GroupBy(s => s.Team)
-            .Select(g => g.ToList())
-            .ToList();
-
         var shiftPenalties = new List<IntVar>();
 
-        void AddGroup(string shift, IReadOnlyList<StaffMemberEntity> group)
+        foreach (var (shift, group) in FairnessGroups(request))
         {
-            if (group.Count < 2)
-            {
-                return;
-            }
-
             var counts = group.ToDictionary(
                 s => s.Id,
                 s => LinearExpr.Sum(Enumerable.Range(1, days).Select(d => built.X[(s.Id, d, shift)])));
@@ -216,22 +231,6 @@ public class CpSatSchedulerEngine
                 shiftPenalties.Add(deviation);
             }
         }
-
-        foreach (var group in nonLeadersByTeam)
-        {
-            AddGroup(ShiftCodes.Day, group);
-            AddGroup(ShiftCodes.Evening, group);
-        }
-
-        AddGroup(ShiftCodes.Day, leaders);
-
-        foreach (var group in delegatesByTeam)
-        {
-            AddGroup(ShiftCodes.Night, group);
-        }
-
-        AddGroup(ShiftCodes.Mid, staff.Where(s => s.Role != NurseRole.Leader).ToList());
-        AddGroup(ShiftCodes.Mid, leaders);
 
         int average = RosterMath.TotalWorkingShifts(request.Year, request.Month) / Math.Max(1, staff.Count);
         var workPenalties = new List<IntVar>();
