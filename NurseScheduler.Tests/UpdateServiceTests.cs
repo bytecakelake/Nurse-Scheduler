@@ -144,9 +144,11 @@ public class UpdateServiceTests : IDisposable
     [Fact]
     public void FindAppBundle_LocatesEnclosingAppDirectory()
     {
-        Assert.Equal("/Applications/NurseScheduler.app",
-            UpdateInstaller.FindAppBundle("/Applications/NurseScheduler.app/Contents/MacOS/"));
-        Assert.Null(UpdateInstaller.FindAppBundle("/opt/NurseScheduler/"));
+        string bundle = Path.Combine(_directory, "Applications", "NurseScheduler.app");
+        string macOsDir = Path.Combine(bundle, "Contents", "MacOS") + Path.DirectorySeparatorChar;
+
+        Assert.Equal(Path.GetFullPath(bundle), UpdateInstaller.FindAppBundle(macOsDir));
+        Assert.Null(UpdateInstaller.FindAppBundle(Path.Combine(_directory, "opt", "NurseScheduler")));
     }
 
     /// <summary>
