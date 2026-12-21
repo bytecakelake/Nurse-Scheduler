@@ -47,7 +47,7 @@
 
 ## 빌드와 실행
 
-.NET SDK 10.0.400 이상이 필요합니다(`global.json` 참고).
+.NET SDK 10.0.405 이상(10.0.x)이 필요합니다(`global.json` 참고). 최소 버전은 Dependabot이 보안 패치에 맞춰 올립니다.
 
 ```sh
 dotnet run --project NurseScheduler/NurseScheduler.csproj

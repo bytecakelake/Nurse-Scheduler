@@ -28,8 +28,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -78,8 +78,8 @@ jobs:
           - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
           - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         id: cache
         with:
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -109,7 +109,7 @@ jobs:
           -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
           -OutDir "NurseScheduler/native/${{ matrix.rid }}"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ortools-sat-${{ matrix.rid }}
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -136,12 +136,12 @@ jobs:
     env:
       VERSION: ${{ needs.test.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         if: matrix.sat
         with:
           name: ortools-sat-${{ matrix.rid }}
@@ -192,7 +192,7 @@ jobs:
         if: matrix.kind == 'macos'
         run: installer/package-macos.sh ${{ matrix.rid }} "$VERSION" publish/${{ matrix.rid }} artifacts
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: NurseScheduler-${{ needs.test.outputs.version }}-${{ matrix.rid }}
           path: artifacts/*
@@ -206,7 +206,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: NurseScheduler-*
