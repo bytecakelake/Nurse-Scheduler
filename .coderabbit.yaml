@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit 자동 리뷰 설정. 이 저장소의 리뷰는 CodeRabbit이 맡는다.
+# 적용 방법과 운영 규칙은 docs/repository-settings.md를 참고한다.
+language: ko-KR
+
+reviews:
+  profile: chill
+  # 병합 승인은 저장소 규칙이 따로 맡으므로, CodeRabbit은 변경 요청 없이 댓글로만 알린다.
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+
+  auto_review:
+    enabled: true
+    # 이 저장소는 초안 PR로 먼저 올리는 흐름이라 초안도 리뷰한다.
+    drafts: true
+    # base_branches를 지정하지 않아 기본 브랜치(master)가 대상인 PR만 리뷰한다.
+    ignore_usernames:
+      - dependabot[bot]
+    ignore_title_keywords:
+      - WIP
+
+  path_filters:
+    - '!**/bin/**'
+    - '!**/obj/**'
+    - '!NurseScheduler/Assets/fonts/**'
+    - '!**/*.svg'
+
+  path_instructions:
+    - path: 'NurseScheduler/Services/Scheduler/**'
+      instructions: |
+        CP-SAT 근무표 생성 로직이다. .agents/skills/nurse-scheduler-requirements/SKILL.md의 제약을 기준으로 리뷰한다.
+        - 필수 제약은 하드 제약으로 유지한다. 풀리지 않는다는 이유로 소프트 제약으로 완화하면 지적한다.
+        - Leader에게 E 근무가 배정되지 않는지 확인한다.
+        - 이전 달 이월(최소 마지막 4일의 근무 이력과 야간 연속 맥락)이 명시적으로 전달되는지 확인한다.
+        - 불가능한 입력은 일반 오류가 아니라 병목·충돌 정보가 담긴 구조화된 진단으로 보고해야 한다.
+        - 시드가 입력으로 주어져 같은 입력이면 재현되는지 확인한다.
+    - path: 'NurseScheduler/**/*.cs'
+      instructions: |
+        NativeAOT 호환과 계층 경계를 확인한다.
+        - 리플렉션 중심 API, 런타임 코드 생성, 동적 어셈블리 로딩, 소스 생성이 아닌 직렬화기를 쓰면 지적한다.
+        - 도메인 스케줄링 규칙이 Avalonia 뷰나 영속성 코드에 들어가 있으면 지적한다.
+        - 뷰 코드가 솔버나 영속성 규칙을 중복 구현하면 지적한다.
+        - 직원 마스터 데이터는 SQLite.Framework에만 저장한다. MiniExcel은 월별 근무표 가져오기·내보내기에만 쓴다.
+    - path: 'NurseScheduler/**/*.axaml'
+      instructions: |
+        - 아이콘은 Material.Icons.Avalonia의 아이콘을 쓴다. 같은 아이콘을 직접 그려 넣으면 지적한다.
+        - 모든 글꼴은 NurseScheduler/Assets/fonts/Pretendard에 포함된 Pretendard여야 한다. 시스템·패키지·대체 글꼴 지정은 지적한다.
+        - 로딩, 솔버 상태, 불가능·오류, 후보, 확정, 검증 경고 상태가 화면에 표현되는지 확인한다.
+    - path: 'NurseScheduler.Tests/**'
+      instructions: |
+        - 솔버 변경이면 역할 제한, 일별 인원, 희망 휴무 우선, 희망 휴무 전날 Night 금지, 월 휴무 균등 분배, 이월, 야간 후 휴식, 근무 전환, 신입 짝 배정, 대리자, 시드 변화, 불가능 진단 테스트가 있는지 확인한다.
+        - 엑셀 변경이면 값, 색상, 일별 요약 행의 왕복 테스트가 있는지 확인한다.
+    - path: '.github/workflows/**'
+      instructions: |
+        - docs/repository-settings.md에 기록된 필수 상태 검사 이름과 job 이름이 일치하는지 확인한다.
+        - 외부 액션은 신뢰할 수 있는 출처인지, pull_request_target에서 PR 코드를 체크아웃하거나 실행하지 않는지 확인한다.
+    - path: '{installer/**,native/**,**/*.csproj,**/*.targets,global.json}'
+      instructions: |
+        NativeAOT 게시와 RID별 패키징에 영향이 없는지 확인한다. 기존 의존성을 조용히 낮추거나 바꾸면 지적한다.
+
+chat:
+  auto_reply: true
