@@ -106,6 +106,7 @@ CI에서 빌드한 linux-x64 파일은 로컬 빌드(10.7)와 크기가 약간 �
 
 | job | 내용 |
 |---|---|
+| `changes` | PR 변경 파일을 확인해 문서·설정 파일만 바뀌었으면 아래 job의 빌드를 건너뛴다. 자세한 기준은 `docs/repository-settings.md` 참고. |
 | `ortools-sat` | RID별(linux-x64, linux-arm64, osx-arm64, win-x64, win-arm64) SAT 전용 native 빌드. 결과를 `actions/cache`에 저장한다. 캐시 키는 `ORTOOLS_TAG` + RID + `native/ortools-sat/**` 해시이므로, OR-Tools 버전이나 빌드 스크립트가 바뀔 때만 다시 빌드한다. |
 | `package` | `ortools-sat` 산출물을 내려받아 해당 러너에서 `dotnet test -p:OrToolsSatOnly=true`를 실행한 뒤 `-p:OrToolsSatOnly=true`로 NativeAOT 게시한다. `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 쓴다. |
 

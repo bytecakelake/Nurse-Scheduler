@@ -21,7 +21,7 @@ GitHub 저장소 설정은 코드로 관리되지 않으므로, 현재 적용된
 
 `release.yml`은 모든 PR에서 항상 실행됩니다. `on.paths` 필터를 쓰면 워크플로가 아예 실행되지 않아 필수 상태 검사가 "대기 중"으로 남고 PR이 막히기 때문입니다. 대신 첫 job(`Detect changes`)이 PR의 변경 파일을 확인해, 빌드·테스트·패키지와 무관한 파일만 바뀐 경우 무거운 job을 건너뜁니다.
 
-- 건너뛰는 파일: `docs/`, `.agents/`, `README.md`, `AGENTS.md`, `.coderabbit.yaml`, `.gitignore`, `.github/labeler.yml`, `.github/dependabot.yml`, 라벨러·Dependabot 자동 병합 워크플로. 이 밖의 파일이 하나라도 바뀌면 전부 실행합니다. `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`는 설치 파일에 들어가므로 건너뛰지 않습니다.
+- 건너뛰는 파일: `docs/`, `.agents/`, `README.md`, `AGENTS.md`, `.coderabbit.yaml`, `.gitignore`, `.github/labeler.yml`, `.github/dependabot.yml`, 라벨러·Dependabot 자동 병합 워크플로. 이 밖의 파일이 하나라도 바뀌면 전부 실행합니다. 이름을 바꾼 파일은 옛 경로도 함께 보며, 변경 파일이 3000개 이상이면(API 목록 한도) 분류하지 않고 전부 실행합니다. `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`는 설치 파일에 들어가므로 건너뛰지 않습니다.
 - `Build and test`와 OR-Tools native job은 조건으로 건너뜁니다. 조건으로 건너뛴 job은 성공으로 보고되어 필수 상태 검사를 막지 않습니다.
 - `Package <rid>`는 matrix job이라 job 단위로 건너뛰면 검사 이름이 RID별로 펼쳐지지 않습니다. 그래서 job은 ubuntu 러너에서 실행하되 모든 단계를 건너뛰어 RID별 검사를 성공으로 보고합니다.
 - `master` 푸시와 수동 실행은 릴리즈로 이어질 수 있으므로 항상 전부 실행합니다. 변경 확인 job이 실패하면 건너뛰지 않고 전부 실행합니다.

@@ -48,7 +48,17 @@ jobs:
             exit 0
           fi
 
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          # 파일 목록 API는 최대 3000개까지만 돌려준다. 목록이 잘렸을 수 있으면 분류하지 않고 전부 실행한다.
+          changed=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
+          if [ "$changed" -ge 3000 ]; then
+            echo "변경 파일 $changed개: 목록이 잘릴 수 있어 전부 실행합니다."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 이름을 바꾼 파일은 옛 경로(previous_filename)도 함께 본다. 빌드 파일을 docs/로 옮겨도 빌드한다.
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
           build=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
