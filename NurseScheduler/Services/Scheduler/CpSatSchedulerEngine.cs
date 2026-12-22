@@ -66,56 +66,40 @@ public class CpSatSchedulerEngine
                 Assignments = built.ExtractAssignments(v => cb.BooleanValue(v))
             }));
 
-        CpSolverStatus status;
-        using (cancellationToken.Register(() => solver.StopSearch()))
-        {
-            status = cancellationToken.IsCancellationRequested
-                ? CpSolverStatus.Unknown
-                : solver.Solve(built.Model, callback);
-        }
-
-        bool stoppedByUser = cancellationToken.IsCancellationRequested;
+        var status = Solve(solver, built.Model, callback, cancellationToken);
 
         if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
         {
-            result.IsFeasible = true;
+            SetRoster(result, request, built.ExtractAssignments(v => solver.BooleanValue(v)));
             result.IsOptimal = status == CpSolverStatus.Optimal;
-            result.StoppedByUser = stoppedByUser && status != CpSolverStatus.Optimal;
-            result.Assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
-
-            // 모델과 별개로 규칙 검사기로 한 번 더 확인한다(모델 누락을 잡는 안전망).
-            result.Warnings = RosterValidator.ValidateRoster(
-                request.Year,
-                request.Month,
-                request.StaffMembers,
-                result.Assignments,
-                request.WantedRequests,
-                request.LeaderNightDelegates,
-                request.Carryover
-            );
-        }
-        else if (stoppedByUser)
-        {
-            result.IsFeasible = false;
-            result.StoppedByUser = true;
-            result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
+            result.StoppedByUser = cancellationToken.IsCancellationRequested && !result.IsOptimal;
         }
         else if (status == CpSolverStatus.Infeasible)
         {
-            result.IsFeasible = false;
             result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다. 아래 조건이 서로 부딪힙니다.";
-            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
+            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken).Messages;
         }
         else if (status == CpSolverStatus.Unknown)
         {
-            result.IsFeasible = false;
-            result.ErrorMessage =
-                $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
-            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
+            var (conflicts, assignments) = FindConflicts(request, cancellationToken);
+            if (assignments is not null)
+            {
+                SetRoster(result, request, assignments);
+            }
+            else if (cancellationToken.IsCancellationRequested)
+            {
+                result.StoppedByUser = true;
+                result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
+            }
+            else
+            {
+                result.ErrorMessage =
+                    $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
+                result.DiagnosticBottlenecks = conflicts;
+            }
         }
         else
         {
-            result.IsFeasible = false;
             result.ErrorMessage = $"근무표 모델을 만들지 못했습니다(솔버 상태: {status}). 개발자에게 알려 주세요.";
         }
 
@@ -123,54 +107,68 @@ public class CpSatSchedulerEngine
     }
 
     /// <summary>
-    /// 사용자가 바꿀 수 있는 조건(희망 휴무, 추가 밤 근무자, 연속 근무 등)을 하나씩 켜고 끌 수 있게 만든 모델을 풀어,
-    /// 함께 지킬 수 없는 조건 묶음을 찾는다.
+    /// 취소할 수 있게 푼다. 풀이가 시작되기 전의 StopSearch는 효과가 없으므로, 이미 취소됐으면 풀지 않는다.
     /// </summary>
-    private static List<string> FindConflicts(ScheduleRequest request, CancellationToken cancellationToken)
+    private static CpSolverStatus Solve(CpSolver solver, CpModel model, SolutionProgressCallback? callback, CancellationToken cancellationToken)
+    {
+        using var stop = cancellationToken.Register(() => solver.StopSearch());
+        return cancellationToken.IsCancellationRequested ? CpSolverStatus.Unknown : solver.Solve(model, callback);
+    }
+
+    private static void SetRoster(ScheduleResult result, ScheduleRequest request, Dictionary<uint, Dictionary<int, string>> assignments)
+    {
+        result.IsFeasible = true;
+        result.Assignments = assignments;
+
+        // 모델과 별개로 규칙 검사기로 한 번 더 확인한다(모델 누락을 잡는 안전망).
+        result.Warnings = RosterValidator.ValidateRoster(
+            request.Year,
+            request.Month,
+            request.StaffMembers,
+            assignments,
+            request.WantedRequests,
+            request.LeaderNightDelegates,
+            request.Carryover);
+    }
+
+    /// <summary>
+    /// 사용자가 바꿀 수 있는 조건(희망 휴무, 추가 밤 근무자, 연속 근무 등)을 하나씩 켜고 끌 수 있게 만든 모델을 풀어,
+    /// 함께 지킬 수 없는 조건 묶음을 찾는다. 모든 조건을 켠 채로 풀기 때문에, 도중에 근무표를 찾으면 그 근무표를 돌려준다.
+    /// </summary>
+    internal static (List<string> Messages, Dictionary<uint, Dictionary<int, string>>? Assignments) FindConflicts(
+        ScheduleRequest request, CancellationToken cancellationToken)
     {
         var built = RosterModel.Build(request, diagnosticMode: true);
-        var assumptions = built.Groups.Keys.ToList();
-        built.Model.AddAssumptions(assumptions);
+        built.Model.AddAssumptions(built.Groups.Keys.ToList());
 
         var solver = new CpSolver
         {
             StringParameters = $"max_time_in_seconds:{ConflictSearchSeconds:0.0} num_workers:1 random_seed:{request.RandomSeed}"
         };
-        using var stop = cancellationToken.Register(() => solver.StopSearch());
-        var status = solver.Solve(built.Model);
+        var status = Solve(solver, built.Model, callback: null, cancellationToken);
 
-        var messages = new List<string>();
-        if (status == CpSolverStatus.Infeasible)
+        if (status is CpSolverStatus.Feasible or CpSolverStatus.Optimal)
         {
-            var core = solver.SufficientAssumptionsForInfeasibility().ToHashSet();
-            var labels = built.Groups
-                .Where(g => core.Contains(g.Key.GetIndex()))
-                .Select(g => g.Value)
-                .Distinct()
-                .OrderBy(label => label, StringComparer.Ordinal)
-                .ToList();
-
-            if (labels.Count == 0)
-            {
-                messages.Add("근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요.");
-            }
-            else
-            {
-                messages.Add("다음 조건들이 함께 지켜질 수 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.");
-                messages.AddRange(labels.Select(label => $"- {label}"));
-            }
-        }
-        else if (status is CpSolverStatus.Feasible or CpSolverStatus.Optimal)
-        {
-            // 규칙만으로는 가능한데 시간 안에 못 찾은 경우
-            messages.Add("규칙상으로는 가능한 근무표가 있습니다. 다시 만들거나 추가 밤 근무자를 늘리면 더 빨리 찾을 수 있습니다.");
-        }
-        else
-        {
-            messages.Add("부딪히는 조건을 시간 안에 찾지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요.");
+            return ([], built.ExtractAssignments(v => solver.BooleanValue(v)));
         }
 
-        return messages;
+        if (status != CpSolverStatus.Infeasible)
+        {
+            return (cancellationToken.IsCancellationRequested
+                ? ["부딪히는 조건을 찾기 전에 멈췄습니다."]
+                : ["부딪히는 조건을 시간 안에 찾지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."], null);
+        }
+
+        var core = solver.SufficientAssumptionsForInfeasibility().ToHashSet();
+        var labels = built.Groups
+            .Where(g => core.Contains(g.Key.GetIndex()))
+            .Select(g => $"- {g.Value}")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        return (labels.Count == 0
+            ? ["근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요."]
+            : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. labels], null);
     }
 
     /// <summary>
@@ -427,7 +425,7 @@ internal sealed class RosterModel
             }
             else if (!request.LeaderNightDelegates.Contains(staff.Id))
             {
-                var g = Group($"no_night_{staff.Id}", $"'{staff.Name}'은 추가 밤 근무자가 아니어서 밤 근무를 할 수 없음");
+                var g = Group($"no_night_{staff.Id}", $"'{staff.Name}'의 밤 근무 제외(추가 밤 근무자로 선택하지 않음)");
                 for (int d = 1; d <= days; d++)
                 {
                     Add(x[(staff.Id, d, ShiftCodes.Night)] == 0, g);

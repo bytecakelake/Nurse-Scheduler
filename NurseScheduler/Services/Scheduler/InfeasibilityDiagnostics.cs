@@ -108,7 +108,7 @@ public static class InfeasibilityDiagnostics
             if (wanted.Contains(1) && request.Carryover.TryGetValue(s.Id, out var carry) &&
                 carry.Last4DaysShifts.LastOrDefault() == ShiftCodes.Night)
             {
-                issues.Add($"[희망 휴무 전날 밤 근무] '{s.Name}'은 전월 마지막 날 밤 근무를 했으므로 1일을 희망 휴무로 둘 수 없습니다(희망 휴무 전날 밤 근무 금지).");
+                issues.Add($"[희망 휴무 전날 밤 근무] '{s.Name}'의 전월 마지막 근무가 밤 근무라 1일을 희망 휴무로 둘 수 없습니다(희망 휴무 전날 밤 근무 금지).");
             }
 
             // 8. 리더의 밤 근무 2일 연속 2번을 넣을 자리

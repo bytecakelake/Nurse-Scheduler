@@ -1,13 +1,15 @@
+using Google.OrTools.Sat;
 using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace NurseScheduler.Tests;
 
 /// <summary>
 /// 희망 휴무가 많거나 인원이 적을 때도 규칙을 지키고, 만들 수 없으면 원인을 알려 주는지 확인하는 테스트.
 /// </summary>
-public class EngineAuditTests
+public class EngineAuditTests(ITestOutputHelper output)
 {
     private static List<StaffMemberEntity> StandardStaff(int maxRun = 4) =>
     [
@@ -294,8 +296,95 @@ public class EngineAuditTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
         Assert.False(result.IsFeasible);
-        Assert.Contains(result.DiagnosticBottlenecks, line => line.Contains("희망 휴무") || line.Contains("추가 밤 근무자"));
-        Assert.True(result.DiagnosticBottlenecks.Count >= 2, string.Join("\n", result.DiagnosticBottlenecks));
+        Assert.Contains("- '이일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+        Assert.Contains("- '박일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public void ConflictSearch_KeepsRosterItFinds()
+    {
+        // 첫 풀이가 시간 안에 못 찾은 근무표를 원인 찾기에서 찾으면 버리지 않는다.
+        var request = StandardRequest(6);
+        var (messages, assignments) = CpSatSchedulerEngine.FindConflicts(request, CancellationToken.None);
+
+        Assert.Empty(messages);
+        Assert.NotNull(assignments);
+        Assert.Empty(RosterValidator.ValidateRoster(request.Year, request.Month, request.StaffMembers, assignments,
+            request.WantedRequests, request.LeaderNightDelegates, request.Carryover));
+    }
+
+    [Fact]
+    public void ConflictSearch_DoesNotStartWhenAlreadyCancelled()
+    {
+        var (messages, assignments) = CpSatSchedulerEngine.FindConflicts(StandardRequest(6), new CancellationToken(canceled: true));
+
+        Assert.Null(assignments);
+        Assert.Equal(["부딪히는 조건을 찾기 전에 멈췄습니다."], messages);
+    }
+
+    // ── 모델이 금지하는 배정 ────────────────────────────────────────
+
+    private static ScheduleRequest StandardRequest(int month) => new()
+    {
+        Year = 2026, Month = month, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders,
+    };
+
+    /// <summary>이일반(ID 2)에게 그날 그 근무를 강제로 배정해도 근무표를 만들 수 있는지 본다.</summary>
+    private static bool CanAssign(ScheduleRequest request, int day, string shift)
+    {
+        var built = RosterModel.Build(request, diagnosticMode: false);
+        built.Model.Add(built.X[(2, day, shift)] == 1);
+        var solver = new CpSolver { StringParameters = "max_time_in_seconds:60 num_workers:8 stop_after_first_solution:true" };
+        var status = solver.Solve(built.Model);
+        Assert.NotEqual(CpSolverStatus.Unknown, status);
+        return status is CpSolverStatus.Feasible or CpSolverStatus.Optimal;
+    }
+
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(12, true)] // 9일 밤 근무, 10·11일 휴무 뒤의 희망 휴무는 괜찮다
+    public void Model_ForbidsNightBeforeWantedOff(int wantedDay, bool expected)
+    {
+        var request = StandardRequest(6);
+        request.WantedRequests = [new() { StaffMemberId = 2, Year = 2026, Month = 6, Day = wantedDay }];
+
+        Assert.Equal(expected, CanAssign(request, 9, ShiftCodes.Night));
+    }
+
+    [Theory]
+    [InlineData(ShiftCodes.Evening, false)]
+    [InlineData(ShiftCodes.Day, true)]
+    public void Model_ForbidsDayAfterPreviousMonthEvening(string lastShift, bool expected)
+    {
+        var request = StandardRequest(7);
+        request.Carryover = new() { [2] = CarryoverCalculator.Calculate(2, Month(lastShift), 30) };
+
+        Assert.Equal(expected, CanAssign(request, 1, ShiftCodes.Day));
+    }
+
+    [Fact]
+    public void Validator_CountsPreviousMonthNights()
+    {
+        var staff = new List<StaffMemberEntity> { new() { Id = 2, Name = "이일반" } };
+        var assignments = new Dictionary<uint, Dictionary<int, string>> { [2] = new() { [1] = "N", [2] = "N" } };
+
+        List<int?> WarnedDays(params string[] lastDays) => RosterValidator.ValidateRoster(2026, 7, staff, assignments,
+                carryover: new Dictionary<uint, PreviousMonthCarryover> { [2] = CarryoverCalculator.Calculate(2, Month(lastDays), 30) })
+            .Where(w => w.RuleName == "밤 근무 3일 연속까지")
+            .Select(w => w.Day)
+            .ToList();
+
+        Assert.Empty(WarnedDays("N"));
+        Assert.Equal([2], WarnedDays("N", "N"));
+    }
+
+    [Theory]
+    [InlineData(8, true)] // 1·2일과 5·6일에 딱 들어간다
+    [InlineData(7, false)] // 6일 밤 근무 다음 날이 희망 휴무라 두 번째 자리가 없다
+    public void LeaderNightRoom_AcceptsTightestFit(int wantedFrom, bool expected)
+    {
+        HashSet<int> wanted = [4, .. Enumerable.Range(wantedFrom, 31 - wantedFrom)];
+        Assert.Equal(expected, InfeasibilityDiagnostics.HasRoomForLeaderNights(30, wanted));
     }
 
     // ── 공정성 ────────────────────────────────────────────────────
@@ -332,6 +421,7 @@ public class EngineAuditTests
         Assert.True(result.IsFeasible, result.ErrorMessage);
         if (!result.IsOptimal)
         {
+            output.WriteLine("시간 한도 안에 최적을 증명하지 못해 횟수 균형을 확인하지 않았습니다.");
             return;
         }
 
