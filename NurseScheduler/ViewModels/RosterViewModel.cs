@@ -51,7 +51,8 @@ public partial class RosterCellViewModel : ObservableObject
     public string DisplayShiftCode
     {
         get => ShiftCode == ShiftCodes.Off ? "/" : ShiftCode;
-        set => ShiftCode = value == "/" ? ShiftCodes.Off : value;
+        // 사용자가 입력한 글자는 모두 RosterViewModel.TryEditCell을 거친다. 규칙 판단은 화면이 아니라 거기서 한다.
+        set => _editHandler?.Invoke(this, value ?? string.Empty);
     }
 
     [ObservableProperty]
@@ -60,12 +61,20 @@ public partial class RosterCellViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasWarning;
 
-    public RosterCellViewModel(uint staffId, int day, string shiftCode = ShiftCodes.Off, bool isManualEdit = false)
+    private readonly Func<RosterCellViewModel, string, bool>? _editHandler;
+
+    public RosterCellViewModel(
+        uint staffId,
+        int day,
+        string shiftCode = ShiftCodes.Off,
+        bool isManualEdit = false,
+        Func<RosterCellViewModel, string, bool>? editHandler = null)
     {
         StaffId = staffId;
         Day = day;
         _shiftCode = shiftCode;
         _isManualEdit = isManualEdit;
+        _editHandler = editHandler;
     }
 }
 
@@ -382,8 +391,8 @@ public partial class RosterViewModel : ViewModelBase
         Dictionary<uint, HashSet<int>>? manualEdits = null)
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
-        var wantedDays = _databaseService
-            .GetWantedOffs(SelectedYear, SelectedMonth)
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+        var wantedDays = wanted
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
@@ -408,7 +417,7 @@ public partial class RosterViewModel : ViewModelBase
                                 manualEdits.TryGetValue(staff.Id, out var daySet) &&
                                 daySet.Contains(d);
 
-                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual));
+                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual, TryEditCell));
             }
 
             rows.Add(new RosterRowViewModel(staff, cells));
@@ -416,21 +425,64 @@ public partial class RosterViewModel : ViewModelBase
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
         UpdateSummaryRows();
-        RunRealTimeValidation();
+        RunRealTimeValidation(wanted);
     }
 
-    public void OnCellShiftChanged(RosterCellViewModel cell, string newShift)
+    // 사용자가 셀에 입력한 글자를 받는 유일한 경로다. 받아들이면 수동 수정 표시, 행 합계, 일별 집계, 규칙 검사를 갱신한다.
+    // 받아들이지 못한 글자는 근무표에 넣지 않고 상태 메시지로 이유를 알린다(칸의 글자는 화면이 저장된 값으로 되돌린다).
+    public bool TryEditCell(RosterCellViewModel cell, string text)
     {
-        if (cell.ShiftCode == newShift) return;
-
-        cell.ShiftCode = newShift;
-        cell.IsManualEdit = true;
-
         var row = RosterRows.FirstOrDefault(r => r.Staff.Id == cell.StaffId);
-        row?.RecalculateCounts();
+        if (row == null || !row.Cells.Contains(cell))
+        {
+            return false;
+        }
 
+        if (IsGenerating)
+        {
+            StatusMessage = "스케줄을 계산하는 중에는 고칠 수 없습니다.";
+            return false;
+        }
+
+        string input = text.Trim().ToUpperInvariant();
+        string code = input == "/" ? ShiftCodes.Off : input;
+        if (!ShiftCodes.AllShifts.Contains(code) && code != ShiftCodes.WantedOff)
+        {
+            StatusMessage = $"'{text.Trim()}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.";
+            return false;
+        }
+
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+        bool isWantedDay = wanted.Any(w => w.StaffMemberId == cell.StaffId && w.Day == cell.Day);
+        if (code == ShiftCodes.WantedOff && !isWantedDay)
+        {
+            StatusMessage = $"'{row.Staff.Name}'은(는) {cell.Day}일을 희망 휴무로 신청하지 않아 W로 고치지 않았습니다.";
+            return false;
+        }
+
+        // 희망 휴무일의 휴무는 OFF가 아니라 W로 둔다. 불러올 때와 같은 표시다.
+        if (code == ShiftCodes.Off && isWantedDay)
+        {
+            code = ShiftCodes.WantedOff;
+        }
+
+        if (cell.ShiftCode == code)
+        {
+            return true;
+        }
+
+        cell.ShiftCode = code;
+        cell.IsManualEdit = true;
+        row.RecalculateCounts();
         UpdateSummaryRows();
-        RunRealTimeValidation();
+        RunRealTimeValidation(wanted);
+
+        // 고친 근무표는 저장된 확정본과 달라졌으므로 다시 확정 저장하기 전까지 확정으로 표시하지 않는다.
+        HasConfirmedSchedule = false;
+        StatusMessage = ValidationWarnings.Count == 0
+            ? $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 저장하려면 '스케줄 확정'을 누르세요."
+            : $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다. 저장하려면 '스케줄 확정'을 누르세요.";
+        return true;
     }
 
     private void UpdateSummaryRows()
@@ -478,7 +530,7 @@ public partial class RosterViewModel : ViewModelBase
         SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
     }
 
-    private void RunRealTimeValidation()
+    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted)
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
         var assignments = new Dictionary<uint, Dictionary<int, string>>();
@@ -493,7 +545,6 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         var delegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
-        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
         var carryover = _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList);
 
         var warnings = RosterValidator.ValidateRoster(

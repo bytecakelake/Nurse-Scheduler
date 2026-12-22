@@ -79,7 +79,7 @@ public class ViewModelTests : IDisposable
         var leaderRow = vm.RosterRows.First(r => r.Staff.Role == NurseRole.Leader);
         var cell = leaderRow.Cells.First(c => c.Day == 1);
 
-        vm.OnCellShiftChanged(cell, ShiftCodes.Evening);
+        cell.DisplayShiftCode = ShiftCodes.Evening;
 
         Assert.True(cell.IsManualEdit);
         Assert.NotEmpty(vm.ValidationWarnings);
@@ -218,14 +218,187 @@ public class ViewModelTests : IDisposable
         Assert.Contains(expectedFlag, changed);
     }
 
+    private async Task<RosterViewModel> GenerateAsync(int month)
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = month,
+            RandomSeed = 42
+        };
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.HasCandidate);
+        return vm;
+    }
+
+    private static RosterCellViewModel CellOf(RosterViewModel vm, Func<StaffMemberEntity, bool> staff, int day) =>
+        vm.RosterRows.First(row => staff(row.Staff)).Cells.First(cell => cell.Day == day);
+
     [Fact]
-    public void RosterCellViewModel_DisplaysOffAsSlashAndStoresOffCode()
+    public async Task RosterCell_TypedEdit_UpdatesMarkTotalsSummaryAndWarnings()
+    {
+        var vm = await GenerateAsync(5);
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.All(vm.RosterRows.SelectMany(row => row.Cells), cell => Assert.False(cell.IsManualEdit));
+
+        var row = vm.RosterRows.First(item => item.Staff.Role == NurseRole.Leader);
+        var cell = row.Cells.First(item => item.Day == 1);
+        string before = cell.ShiftCode;
+        int eBefore = row.ECount;
+        int eSummaryBefore = vm.SummaryRows[1].DailyCounts[0];
+
+        cell.DisplayShiftCode = "e";
+
+        Assert.Equal(ShiftCodes.Evening, cell.ShiftCode);
+        Assert.Equal("E", cell.DisplayShiftCode);
+        Assert.True(cell.IsManualEdit);
+        Assert.True(cell.HasWarning);
+        Assert.Equal(eBefore + 1, row.ECount);
+        Assert.Equal(eSummaryBefore + 1, vm.SummaryRows[1].DailyCounts[0]);
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName.Contains("저녁"));
+        Assert.Equal(1, vm.RosterRows.SelectMany(r => r.Cells).Count(c => c.IsManualEdit));
+
+        cell.DisplayShiftCode = before == ShiftCodes.Off ? "/" : before.ToLowerInvariant();
+
+        Assert.Equal(before, cell.ShiftCode);
+        Assert.True(cell.IsManualEdit);
+        Assert.Equal(eBefore, row.ECount);
+        Assert.Empty(vm.ValidationWarnings);
+    }
+
+    [Fact]
+    public async Task RosterCell_SlashMeansOff()
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.SelectMany(row => row.Cells).First(c => c.ShiftCode == ShiftCodes.Day);
+        var row = vm.RosterRows.First(item => item.Staff.Id == cell.StaffId);
+        int offBefore = row.OffCount;
+
+        cell.DisplayShiftCode = " / ";
+
+        Assert.Equal(ShiftCodes.Off, cell.ShiftCode);
+        Assert.Equal("/", cell.DisplayShiftCode);
+        Assert.Equal(offBefore + 1, row.OffCount);
+    }
+
+    [Theory]
+    [InlineData("X")]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("O")]
+    [InlineData("OF")]
+    [InlineData("DD")]
+    public async Task RosterCell_InvalidOrPartialText_IsNotAccepted(string text)
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        string before = cell.ShiftCode;
+        cell.DisplayShiftCode = text;
+
+        Assert.Equal(before, cell.ShiftCode);
+        Assert.False(cell.IsManualEdit);
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.Equal(before == ShiftCodes.Off ? "/" : before, cell.DisplayShiftCode);
+        Assert.Contains("고치지 않았습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterCell_SameValueInOtherCase_IsNotAManualEdit()
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.SelectMany(row => row.Cells).First(c => c.ShiftCode == ShiftCodes.Night);
+
+        cell.DisplayShiftCode = "n";
+
+        Assert.False(cell.IsManualEdit);
+        Assert.Equal("N", cell.DisplayShiftCode);
+    }
+
+    [Fact]
+    public async Task RosterCell_RequestedOffDay_StaysWAndReportsWork()
+    {
+        var staff = _dbService.GetAllStaff().First();
+        _dbService.SetWantedOff(staff.Id, 2026, 5, 10);
+        var vm = await GenerateAsync(5);
+        var cell = CellOf(vm, s => s.Id == staff.Id, 10);
+        Assert.Equal(ShiftCodes.WantedOff, cell.ShiftCode);
+        Assert.Empty(vm.ValidationWarnings);
+
+        cell.DisplayShiftCode = "d";
+
+        Assert.Equal(ShiftCodes.Day, cell.ShiftCode);
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName == "희망 휴무일 근무 금지" && w.StaffMemberId == staff.Id && w.Day == 10);
+
+        cell.DisplayShiftCode = "/";
+
+        Assert.Equal(ShiftCodes.WantedOff, cell.ShiftCode);
+        Assert.Equal("W", cell.DisplayShiftCode);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "희망 휴무일 근무 금지");
+
+        cell.DisplayShiftCode = "w";
+        Assert.Equal(ShiftCodes.WantedOff, cell.ShiftCode);
+    }
+
+    [Fact]
+    public async Task RosterCell_W_IsRejectedOnDayNotRequestedOff()
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        string before = cell.ShiftCode;
+
+        cell.DisplayShiftCode = "W";
+
+        Assert.Equal(before, cell.ShiftCode);
+        Assert.False(cell.IsManualEdit);
+        Assert.Contains("희망 휴무로 신청하지 않아", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterCell_EditingConfirmedRoster_IsNoLongerShownAsConfirmed()
+    {
+        var vm = await GenerateAsync(6);
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+        var saved = _dbService.GetConfirmedSchedule(2026, 6);
+
+        var cell = vm.RosterRows.SelectMany(row => row.Cells).First(c => c.ShiftCode == ShiftCodes.Day);
+        cell.DisplayShiftCode = "/";
+
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.True(vm.IsUnconfirmedCandidate);
+        Assert.Equal(saved.Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)), _dbService.GetConfirmedSchedule(2026, 6).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)));
+    }
+
+    [Fact]
+    public async Task RosterCell_ManualEdit_IsSavedAsManualAndLoadedBack()
+    {
+        var vm = await GenerateAsync(6);
+        var cell = vm.RosterRows.First(row => row.Staff.Role == NurseRole.Leader).Cells.First(item => item.Day == 1);
+        string before = cell.ShiftCode;
+
+        cell.DisplayShiftCode = "e";
+        cell.DisplayShiftCode = before == ShiftCodes.Off ? "/" : before;
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.True(vm.HasConfirmedSchedule);
+        var manual = _dbService.GetConfirmedSchedule(2026, 6).Where(item => item.IsManualEdit).ToList();
+        Assert.Equal([(cell.StaffId, 1)], manual.Select(item => (item.StaffMemberId, item.Day)));
+
+        var reloaded = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 6 };
+        reloaded.CheckAndLoadConfirmedSchedule();
+        Assert.True(reloaded.HasConfirmedSchedule);
+        Assert.Equal(1, reloaded.RosterRows.SelectMany(row => row.Cells).Count(c => c.IsManualEdit));
+        Assert.True(CellOf(reloaded, s => s.Id == cell.StaffId, 1).IsManualEdit);
+    }
+
+    [Fact]
+    public void RosterCell_WithoutRoster_DoesNotChangeShift()
     {
         var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);
 
         Assert.Equal("/", cell.DisplayShiftCode);
 
-        cell.DisplayShiftCode = "/";
+        cell.DisplayShiftCode = "D";
 
         Assert.Equal(ShiftCodes.Off, cell.ShiftCode);
     }

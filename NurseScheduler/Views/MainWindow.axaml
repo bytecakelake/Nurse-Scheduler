@@ -233,7 +233,7 @@
                                                                         Classes.manual="{Binding IsManualEdit}"
                                                                         Classes.warning="{Binding HasWarning}"
                                                                         ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
-                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay}" MaxLength="3" />
+                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="3" />
                                                                 </Border>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
