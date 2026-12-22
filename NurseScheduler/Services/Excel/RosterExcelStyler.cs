@@ -11,6 +11,7 @@ namespace NurseScheduler.Services.Excel;
 
 /// <summary>
 /// 내보낸 월간 근무표(xlsx)의 날짜 칸에 근무별 색상을 입힌다.
+/// 일별 집계 행의 날짜 칸에는 근무 코드가 아닌 숫자가 들어 있어 색이 입혀지지 않는다.
 /// 엑셀 라이브러리의 서식 API에 의존하지 않도록 저장된 파일의 OpenXML을 직접 고친다.
 /// LINQ to XML과 ZipArchive만 쓰므로 NativeAOT에서도 안전하다.
 /// </summary>
@@ -30,12 +31,11 @@ internal static class RosterExcelStyler
 
     internal readonly record struct CellLook(string Fill, bool Bold, string? FontColor);
 
-    /// <param name="filePath">스타일을 입힐 xlsx 파일.</param>
+    /// <param name="xlsx">스타일을 입힐 xlsx 데이터. 읽고 쓸 수 있어야 하며, 열린 채로 둔다.</param>
     /// <param name="dayColumnHeaders">근무 코드가 들어 있는 날짜 열의 머리글(예: "1일").</param>
-    /// <param name="summaryRowCount">시트 맨 아래 일별 집계 행 수. 이 행들은 색을 입히지 않는다.</param>
-    public static void Apply(string filePath, IReadOnlyCollection<string> dayColumnHeaders, int summaryRowCount)
+    public static void Apply(Stream xlsx, IReadOnlyCollection<string> dayColumnHeaders)
     {
-        using var archive = ZipFile.Open(filePath, ZipArchiveMode.Update);
+        using var archive = new ZipArchive(xlsx, ZipArchiveMode.Update, leaveOpen: true);
 
         var sheetEntry = archive.GetEntry("xl/worksheets/sheet1.xml")
             ?? throw new InvalidDataException("근무표 시트(sheet1.xml)를 찾을 수 없습니다.");
@@ -65,14 +65,8 @@ internal static class RosterExcelStyler
             }
         }
 
-        int firstSummaryIndex = Math.Max(1, rows.Count - summaryRowCount);
         for (int i = 1; i < rows.Count; i++)
         {
-            if (i >= firstSummaryIndex)
-            {
-                break;
-            }
-
             foreach (var cell in rows[i].Elements(Main + "c"))
             {
                 if (dayColumns.Contains(ColumnOf(cell)) &&

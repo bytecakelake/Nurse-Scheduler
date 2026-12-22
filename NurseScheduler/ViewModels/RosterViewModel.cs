@@ -599,7 +599,16 @@ public partial class RosterViewModel : ViewModelBase
             }
         }
 
-        _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
+        try
+        {
+            _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = $"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {path}";
+            return;
+        }
+
         StatusMessage = $"스케줄 파일을 저장했습니다: {path}";
     }
 
