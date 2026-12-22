@@ -367,6 +367,14 @@ public partial class RosterViewModel : ViewModelBase
             IsGenerating = false;
         }
 
+        // 계산하는 동안 직원을 고치거나 지웠으면 결과가 지금 직원과 맞지 않으므로 쓰지 않는다.
+        if (!IsSameStaff(request.StaffMembers, _databaseService.GetAllStaff()))
+        {
+            LoadStaffAndSetupMonth();
+            SetStatus("스케줄을 계산하는 동안 직원 정보가 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요.", isError: true);
+            return;
+        }
+
         if (result.IsFeasible)
         {
             HasCandidate = true;
@@ -396,6 +404,10 @@ public partial class RosterViewModel : ViewModelBase
         { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.",
         _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.",
     };
+
+    private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
+        before.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays))
+            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)));
 
     [RelayCommand]
     private void StopGeneration()

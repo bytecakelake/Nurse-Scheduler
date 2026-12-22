@@ -171,6 +171,37 @@ public class ViewModelTests : IDisposable
         Assert.Empty(vm.DiagnosticBottlenecks);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RosterViewModel_StaffChangedWhileGenerating_DiscardsResult(bool delete)
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 6 };
+        var changed = vm.StaffList.First(s => s.Role == NurseRole.General);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        if (delete)
+        {
+            _dbService.DeleteStaff(changed.Id);
+        }
+        else
+        {
+            var edited = _dbService.GetAllStaff().First(s => s.Id == changed.Id);
+            edited.MaxConsecutiveDays = 1;
+            _dbService.UpdateStaff(edited);
+        }
+
+        await generation;
+
+        Assert.False(vm.HasCandidate);
+        Assert.Empty(vm.RosterRows);
+        Assert.True(vm.HasError);
+        Assert.Contains("직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(_dbService.GetAllStaff().Select(s => (s.Id, s.MaxConsecutiveDays)), vm.StaffList.Select(s => (s.Id, s.MaxConsecutiveDays)));
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.Empty(_dbService.GetConfirmedSchedule(2026, 6));
+    }
+
     [Fact]
     public async Task RosterViewModel_WhileGenerating_DoesNotReloadConfirmedSchedule()
     {

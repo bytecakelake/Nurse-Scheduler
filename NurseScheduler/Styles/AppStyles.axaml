@@ -228,6 +228,11 @@
         <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
     </Style>
 
+    <!-- 테마의 콤보 상자는 비활성 상태가 구분되지 않는다. -->
+    <Style Selector="ComboBox:disabled">
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
     <!-- 날짜 머리글과 일별 집계 칸 -->
     <Style Selector="Border.day-cell">
         <Setter Property="Width" Value="34" />
