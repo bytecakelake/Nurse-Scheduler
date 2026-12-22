@@ -261,14 +261,18 @@ jobs:
         env:
           RID: ${{ matrix.rid }}
           KIND: ${{ matrix.kind }}
+          RELEASE: ${{ needs.test.outputs.release }}
           GH_TOKEN: ${{ github.token }}
         run: |
           vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
           cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "publish/$RID/"
-          # 직전 릴리즈의 full 패키지를 받아 두면 pack이 차분(delta) 패키지를 함께 만든다.
+          # 릴리즈 빌드에서만 직전 릴리즈의 full 패키지를 받아 두어 pack이 차분(delta) 패키지를 함께 만들게 한다.
+          # 릴리즈가 아닌 빌드(<버전>-ci.N)는 공개된 <버전>보다 낮은 버전이라 받아 두면 pack이 멈춘다.
           # 이 채널의 Velopack 릴리즈가 아직 없으면 경고만 남기고 넘어간다.
-          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
-            --channel "$RID" --outputDir "velopack/$RID"
+          if [ "$RELEASE" = true ]; then
+            vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --channel "$RID" --outputDir "velopack/$RID"
+          fi
           extra=()
           case "$KIND" in
             # 바로가기는 이전 설치 프로그램(Inno Setup)처럼 시작 메뉴에만 만든다.
@@ -336,16 +340,22 @@ jobs:
       # 다시 실행해도 되도록, 이미 올라간 채널은 건너뛰고 중간에 끊긴 채널은 지우고 다시 올린다.
       - name: Create draft release
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "NurseScheduler $TAG" --generate-notes
+          # 실패한 실행이 남긴 초안이 다른 커밋을 가리키면 지우고 이 커밋으로 다시 만든다.
+          if info=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>/dev/null); then
+            if [ "$info" = "true $GITHUB_SHA" ] || [ "${info%% *}" = false ]; then
+              exit 0
+            fi
+            gh release delete "$TAG" -y
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "NurseScheduler $TAG" --generate-notes
 
       - name: Upload Velopack channels
         run: |
           for dir in artifacts/velopack-*; do
             rid=${dir#artifacts/velopack-}
             assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-            if grep -qx "releases.$rid.json" <<<"$assets"; then
+            if grep -Fqx "releases.$rid.json" <<<"$assets"; then
               echo "$rid: already uploaded"
               continue
             fi

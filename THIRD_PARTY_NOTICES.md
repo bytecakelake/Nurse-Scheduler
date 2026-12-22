@@ -42,6 +42,10 @@ is excluded from Release output.
   the AppImage type2 runtime on Linux), added by the `vpk` packaging tool.
   Their own third-party notices ship with the `vpk` package
   (`vendor/THIRD_PARTY_NOTICES.md`).
+- The Linux AppImage runtime (https://github.com/AppImage/type2-runtime, MIT)
+  statically links libfuse (LGPL-2.1) and squashfuse (BSD-2-Clause). Their
+  source code is available from https://github.com/libfuse/libfuse and
+  https://github.com/vasi/squashfuse.
 
 
 ## Google OR-Tools and native dependencies

@@ -73,19 +73,29 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 배포 파일에는 CP-SAT만 담은 OR-Tools 네이티브 라이브러리(`google-ortools-native`)가 들어갑니다. CI의 `ortools-sat` job이 같은 버전(v9.15)의 OR-Tools를 RID별로 소스에서 빌드해(`native/ortools-sat/build.sh`, `build.ps1`) 캐시하고, 각 플랫폼에서 테스트를 통과한 뒤 `-p:OrToolsSatOnly=true`로 게시합니다. Google이 OR-Tools 네이티브 패키지를 배포하지 않는 Windows ARM64도 같은 방식으로 빌드합니다. 단, `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 그대로 씁니다. 배경과 측정 결과는 [docs/ortools-sat-only.md](docs/ortools-sat-only.md)를 참고하세요. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`와 `native/ortools-sat/`의 커밋 고정값도 함께 바꿔야 합니다.
 
-PR에서는 배포 파일이 RID별 Actions 아티팩트(`velopack-<rid>`)로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 초안 릴리즈를 만들고, 채널마다 `vpk upload github`으로 파일과 업데이트 목록(`releases.<rid>.json`)을 올린 뒤 공개합니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다. 패키징할 때 직전 릴리즈의 full 패키지를 내려받아, 바뀐 부분만 담은 차분(delta) 패키지도 함께 만듭니다.
+PR에서는 배포 파일이 RID별 Actions 아티팩트(`velopack-<rid>`)로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 초안 릴리즈를 만들고, 채널마다 `vpk upload github`으로 파일과 업데이트 목록(`releases.<rid>.json`)을 올린 뒤 공개합니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다. 릴리즈 빌드는 패키징할 때 직전 릴리즈의 full 패키지를 내려받아, 바뀐 부분만 담은 차분(delta) 패키지도 함께 만듭니다.
 
 ### 자동 업데이트
 
-설치 파일로 설치한 앱은 시작할 때 GitHub Releases에서 같은 채널의 새 버전을 확인합니다. 새 버전이 있으면 화면 위에 알림 막대가 나오고, "지금 업데이트"를 누르면 종료를 확인한 뒤 내려받아 교체하고 다시 시작합니다. 확인이나 내려받기가 실패해도 앱은 그대로 쓸 수 있습니다. Portable 파일도 같은 방식으로 업데이트됩니다. `dotnet run`처럼 Velopack으로 패키징하지 않은 실행에서는 확인하지 않습니다.
+설치 파일로 설치한 앱은 시작할 때 GitHub Releases에서 같은 채널의 새 버전을 확인합니다. 새 버전이 있으면 화면 위에 알림 막대가 나오고, "지금 업데이트"를 누르면 종료를 확인한 뒤 내려받아 교체하고 다시 시작합니다. 확인이나 내려받기가 실패해도 앱은 그대로 쓸 수 있습니다. Portable 파일도 같은 방식으로 업데이트됩니다. 단, macOS Portable 앱은 "응용 프로그램" 폴더로 옮긴 뒤에 업데이트할 수 있습니다. `dotnet run`처럼 Velopack으로 패키징하지 않은 실행에서는 확인하지 않습니다.
 
-직원과 근무표 데이터는 앱과 다른 폴더(Windows는 `%LOCALAPPDATA%\NurseScheduler`)에 있어서 업데이트하거나 앱을 제거해도 남습니다. Velopack은 앱을 `%LOCALAPPDATA%\bytecakelake.NurseScheduler`에 설치합니다.
+직원과 근무표 데이터는 앱과 다른 폴더에 있어서 업데이트하거나 앱을 제거해도 남습니다.
 
-v1.0.0은 Inno Setup 설치 프로그램으로 배포했기 때문에 자동 업데이트를 받지 못합니다. 새 설치 파일로 한 번 설치하고, 이전 버전은 "앱 및 기능"에서 제거하세요. 데이터는 그대로 이어집니다.
+| 플랫폼 | 데이터 폴더 | 앱 설치 위치 |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\NurseScheduler` | `%LOCALAPPDATA%\bytecakelake.NurseScheduler` |
+| macOS | `~/Library/Application Support/NurseScheduler` | 응용 프로그램 폴더의 `NurseScheduler.app` |
+| Linux | `~/.local/share/NurseScheduler` | 내려받은 `.AppImage` 파일 자체 |
+
+v1.0.0은 Inno Setup 설치 프로그램과 압축 파일로 배포했기 때문에 자동 업데이트를 받지 못합니다. 새 버전을 한 번 직접 설치하세요. 데이터는 그대로 이어집니다.
+
+- Windows: 새 `Setup.exe`로 설치한 뒤, 이전 버전은 "설정 > 앱 > 설치된 앱"에서 제거합니다.
+- macOS: 이전 `NurseScheduler.app`을 지우고 새 `Setup.pkg`로 설치합니다.
+- Linux: 압축을 풀었던 이전 폴더를 지우고 새 `.AppImage`에 실행 권한을 준 뒤(`chmod +x`) 실행합니다.
 
 `master` 보호 규칙, 자동 병합, Dependabot 처리 방식은 [docs/repository-settings.md](docs/repository-settings.md)에 정리되어 있습니다.
 
-macOS 앱은 ad-hoc 서명만 하고 공증(notarization)을 받지 않아서, 처음 열 때 Finder에서 우클릭 후 "열기"를 선택해야 합니다. Windows 설치 파일도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
+macOS 앱과 설치 파일은 ad-hoc 서명만 하고 공증(notarization)을 받지 않았습니다. 처음 열 때 차단되면 "시스템 설정 > 개인정보 보호 및 보안"에서 "그래도 열기"를 누르세요(macOS 14 이하에서는 Finder에서 우클릭 후 "열기"도 됩니다). Windows 설치 파일도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ## 프로젝트 구조
 
