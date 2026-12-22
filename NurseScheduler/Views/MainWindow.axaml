@@ -405,7 +405,7 @@
                         <StackPanel Spacing="4">
                             <TextBlock Text="최대 연속 근무일" FontWeight="SemiBold" />
                             <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" />
-                            <TextBlock Text="* 기본값은 4일이며, 이후 하루 쉽니다." FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="* 1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." FontSize="11" Foreground="#64748B" />
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">

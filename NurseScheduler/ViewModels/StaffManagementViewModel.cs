@@ -60,9 +60,9 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
-        if (MaxConsecutiveDaysInput < 1 || MaxConsecutiveDaysInput > 7)
+        if (MaxConsecutiveDaysInput < 1 || MaxConsecutiveDaysInput > StaffMemberEntity.ConsecutiveDaysLimit)
         {
-            StatusMessage = "최대 연속 근무일은 1~7일 사이여야 합니다.";
+            StatusMessage = $"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다.";
             return;
         }
 
