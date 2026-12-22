@@ -84,18 +84,18 @@ PR에서는 배포 파일이 RID별 Actions 아티팩트(`velopack-<rid>`)로 �
 | 플랫폼 | 데이터 폴더 | 앱 설치 위치 |
 |---|---|---|
 | Windows | `%LOCALAPPDATA%\NurseScheduler` | `%LOCALAPPDATA%\bytecakelake.NurseScheduler` |
-| macOS | `~/Library/Application Support/NurseScheduler` | 응용 프로그램 폴더의 `NurseScheduler.app` |
-| Linux | `~/.local/share/NurseScheduler` | 내려받은 `.AppImage` 파일 자체 |
+| macOS | `~/Library/Application Support/NurseScheduler` | `/Applications/NurseScheduler.app`(또는 `~/Applications`) |
+| Linux | `~/.local/share/NurseScheduler`(`$XDG_DATA_HOME`이 있으면 `$XDG_DATA_HOME/NurseScheduler`) | 내려받은 `.AppImage` 파일 자체 |
 
 v1.0.0은 Inno Setup 설치 프로그램과 압축 파일로 배포했기 때문에 자동 업데이트를 받지 못합니다. 새 버전을 한 번 직접 설치하세요. 데이터는 그대로 이어집니다.
 
-- Windows: 새 `Setup.exe`로 설치한 뒤, 이전 버전은 "설정 > 앱 > 설치된 앱"에서 제거합니다.
+- Windows: 새 `Setup.exe`로 설치한 뒤, 이전 버전은 "설정 > 앱 > 설치된 앱"(Windows 10은 "앱 및 기능")에서 제거합니다.
 - macOS: 이전 `NurseScheduler.app`을 지우고 새 `Setup.pkg`로 설치합니다.
 - Linux: 압축을 풀었던 이전 폴더를 지우고 새 `.AppImage`에 실행 권한을 준 뒤(`chmod +x`) 실행합니다.
 
 `master` 보호 규칙, 자동 병합, Dependabot 처리 방식은 [docs/repository-settings.md](docs/repository-settings.md)에 정리되어 있습니다.
 
-macOS 앱과 설치 파일은 ad-hoc 서명만 하고 공증(notarization)을 받지 않았습니다. 처음 열 때 차단되면 "시스템 설정 > 개인정보 보호 및 보안"에서 "그래도 열기"를 누르세요(macOS 14 이하에서는 Finder에서 우클릭 후 "열기"도 됩니다). Windows 설치 파일도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
+macOS 앱은 ad-hoc 서명만 했고 `.pkg` 설치 파일은 서명이 없으며, 둘 다 공증(notarization)을 받지 않았습니다. 처음 열 때 차단되면 "시스템 설정 > 개인정보 보호 및 보안"에서 "그래도 열기"를 누르세요(macOS 14 이하에서는 Finder에서 우클릭 후 "열기"도 됩니다). Windows 설치 파일도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ## 프로젝트 구조
 

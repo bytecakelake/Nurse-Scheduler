@@ -43,9 +43,11 @@ is excluded from Release output.
   Their own third-party notices ship with the `vpk` package
   (`vendor/THIRD_PARTY_NOTICES.md`).
 - The Linux AppImage runtime (https://github.com/AppImage/type2-runtime, MIT)
-  statically links libfuse (LGPL-2.1) and squashfuse (BSD-2-Clause). Their
-  source code is available from https://github.com/libfuse/libfuse and
-  https://github.com/vasi/squashfuse.
+  statically links libfuse (LGPL-2.1), squashfuse (BSD-2-Clause), zstd
+  (BSD-3-Clause), zlib (zlib License) and musl libc (MIT). Their source code
+  is available from https://github.com/libfuse/libfuse,
+  https://github.com/vasi/squashfuse, https://github.com/facebook/zstd,
+  https://zlib.net and https://musl.libc.org.
 
 
 ## Google OR-Tools and native dependencies
