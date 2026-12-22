@@ -454,7 +454,7 @@ public partial class RosterViewModel : ViewModelBase
 
         if (IsGenerating)
         {
-            StatusMessage = "스케줄을 계산하는 중에는 고칠 수 없습니다.";
+            SetStatus("스케줄을 계산하는 중에는 고칠 수 없습니다.", isError: true);
             return false;
         }
 
@@ -462,7 +462,7 @@ public partial class RosterViewModel : ViewModelBase
         string code = input == "/" ? ShiftCodes.Off : input;
         if (!ShiftCodes.AllShifts.Contains(code) && code != ShiftCodes.WantedOff)
         {
-            StatusMessage = $"'{text.Trim()}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.";
+            SetStatus($"'{text.Trim()}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.", isError: true);
             return false;
         }
 
@@ -470,7 +470,7 @@ public partial class RosterViewModel : ViewModelBase
         bool isWantedDay = wanted.Any(w => w.StaffMemberId == cell.StaffId && w.Day == cell.Day);
         if (code == ShiftCodes.WantedOff && !isWantedDay)
         {
-            StatusMessage = $"'{row.Staff.Name}'은(는) {cell.Day}일을 희망 휴무로 신청하지 않아 W로 고치지 않았습니다.";
+            SetStatus($"'{row.Staff.Name}'은(는) {cell.Day}일을 희망 휴무로 신청하지 않아 W로 고치지 않았습니다.", isError: true);
             return false;
         }
 
@@ -493,10 +493,16 @@ public partial class RosterViewModel : ViewModelBase
 
         // 고친 근무표는 저장된 확정본과 달라졌으므로 다시 확정 저장하기 전까지 확정으로 표시하지 않는다.
         HasConfirmedSchedule = false;
-        StatusMessage = ValidationWarnings.Count == 0
+        SetStatus(ValidationWarnings.Count == 0
             ? $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 저장하려면 '스케줄 확정'을 누르세요."
-            : $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다. 저장하려면 '스케줄 확정'을 누르세요.";
+            : $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다. 저장하려면 '스케줄 확정'을 누르세요.");
         return true;
+    }
+
+    private void SetStatus(string message, bool isError = false)
+    {
+        StatusMessage = message;
+        HasError = isError;
     }
 
     private void UpdateSummaryRows()
@@ -593,7 +599,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (!HasCandidate || RosterRows.Count == 0)
         {
-            StatusMessage = "저장할 스케줄이 없습니다.";
+            SetStatus("저장할 스케줄이 없습니다.", isError: true);
             return;
         }
 
@@ -630,13 +636,13 @@ public partial class RosterViewModel : ViewModelBase
         {
             ValidationWarnings = new ObservableCollection<ValidationWarning>(hardViolations);
             HasConfirmedSchedule = false;
-            StatusMessage = $"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.";
+            SetStatus($"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.", isError: true);
             return;
         }
 
         _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
         HasConfirmedSchedule = true;
-        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.";
+        SetStatus($"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.");
     }
 
     [RelayCommand]

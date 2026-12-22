@@ -353,6 +353,10 @@ public class ViewModelTests : IDisposable
         Assert.Empty(vm.ValidationWarnings);
         Assert.Equal(before == ShiftCodes.Off ? "/" : before, cell.DisplayShiftCode);
         Assert.Contains("고치지 않았습니다", vm.StatusMessage);
+        Assert.True(vm.HasError);
+
+        cell.DisplayShiftCode = before == ShiftCodes.Night ? "/" : "N";
+        Assert.False(vm.HasError);
     }
 
     [Fact]
