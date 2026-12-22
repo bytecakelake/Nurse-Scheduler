@@ -18,6 +18,16 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
+    <Window.Styles>
+        <!-- bool 값은 색으로 바로 바인딩되지 않으므로 스타일 클래스로 표시한다. -->
+        <Style Selector="Border.warning">
+            <Setter Property="BorderBrush" Value="#DC2626" />
+        </Style>
+        <Style Selector="Button.on">
+            <Setter Property="Background" Value="#FFCDD2" />
+        </Style>
+    </Window.Styles>
+
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- Top Navigation Header -->
         <Border Grid.Row="0" Background="#1E293B" Padding="16,12">
@@ -196,7 +206,7 @@
                                                         <DataTemplate x:DataType="vm:RosterCellViewModel">
                                                             <Border Width="32" Height="30"
                                                                     Background="{Binding BackgroundColor}"
-                                                                    BorderBrush="{Binding HasWarning, Converter={x:Null}}"
+                                                                    Classes.warning="{Binding HasWarning}"
                                                                     BorderThickness="1"
                                                                     CornerRadius="3"
                                                                     ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
@@ -326,7 +336,7 @@
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate x:DataType="vm:WantedOffCellViewModel">
-                                                            <Button Width="32" Height="28" Padding="0" Content="{Binding DisplayCode}" Command="{Binding ToggleCommand}" Background="{Binding IsWantedOff, Converter={x:Null}}" />
+                                                            <Button Width="32" Height="28" Padding="0" Content="{Binding DisplayCode}" Command="{Binding ToggleCommand}" Classes.on="{Binding IsWantedOff}" />
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
