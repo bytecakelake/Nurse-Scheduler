@@ -256,6 +256,13 @@ public class ExcelServiceTests : IDisposable
         Assert.Empty(XlsxTestFile.FindStyleCountMismatches(path));
     }
 
+    // 같은 실패라도 운영체제에 따라 예외 형식이 다르다. 화면은 두 형식을 모두 안내 문구로 바꾼다.
+    private void AssertExportFails(string target)
+    {
+        var error = Record.Exception(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "예외가 없습니다.");
+    }
+
     [Fact]
     public void Export_ToDirectoryPath_ThrowsAndKeepsExistingEntryWithoutTempFile()
     {
@@ -263,7 +270,7 @@ public class ExcelServiceTests : IDisposable
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "keep.txt"), "기존");
 
-        Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+        AssertExportFails(target);
 
         Assert.Equal("기존", File.ReadAllText(Path.Combine(target, "keep.txt")));
         Assert.Equal(["target.xlsx"], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
@@ -283,7 +290,7 @@ public class ExcelServiceTests : IDisposable
 
         using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+            AssertExportFails(target);
         }
 
         Assert.Equal("기존 내용", File.ReadAllText(target));
@@ -303,7 +310,7 @@ public class ExcelServiceTests : IDisposable
         File.SetAttributes(target, FileAttributes.ReadOnly);
         try
         {
-            Assert.Throws<UnauthorizedAccessException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+            AssertExportFails(target);
 
             Assert.Equal("기존 내용", File.ReadAllText(target));
             Assert.Equal([Path.GetFileName(target)], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
