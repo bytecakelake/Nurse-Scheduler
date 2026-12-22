@@ -23,7 +23,8 @@ is excluded from Release output.
 ## Material.Avalonia (theme)
 
 - Source: Material.Avalonia (https://github.com/AvaloniaCommunity/Material.Avalonia),
-  copyright the Material.Avalonia contributors.
+  tag v3.22.1.
+- Copyright (c) CreateLab, SKProCH, appleneko2001 and Contributors.
 - License: MIT.
 - The package's `Material.Styles.dll` embeds the Roboto font, copyright 2011
   Google Inc., licensed under Apache-2.0
@@ -33,11 +34,14 @@ is excluded from Release output.
 ## Material.Icons.Avalonia (icons)
 
 - Source: Material.Icons (https://github.com/SKProCH/Material.Icons).
+- Copyright (c) 2021 SKProCH.
 - License: MIT.
 - The icon shapes are SVG path data taken from the Pictogrammers Material
   Design Icons (https://pictogrammers.com/library/mdi/) and compiled into the
-  application. The icons are licensed under Apache-2.0
-  (https://github.com/Templarian/MaterialDesign/blob/master/LICENSE).
+  application. They are covered by the Pictogrammers Free License
+  (https://github.com/Templarian/MaterialDesign/blob/master/LICENSE): the icons
+  are Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0) or, for some
+  icons, their respective licenses.
 
 ## Velopack installer and updater
 
