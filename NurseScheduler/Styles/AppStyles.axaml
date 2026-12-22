@@ -52,7 +52,7 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
         <Setter Property="Padding" Value="16" />
-        <Setter Property="BoxShadow" Value="0 1 2 0 #14000000" />
+        <Setter Property="BoxShadow" Value="{StaticResource CardShadow}" />
     </Style>
 
     <!-- 상태 배너 -->
@@ -201,15 +201,28 @@
         <Setter Property="Background" Value="{DynamicResource ShiftWantedOffBrush}" />
     </Style>
     <Style Selector="Border.shift.manual">
-        <Setter Property="BorderBrush" Value="{DynamicResource MaterialPrimaryMidBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,3" />
+    </Style>
+    <Style Selector="Border.shift.M.manual">
+        <Setter Property="BorderBrush" Value="{DynamicResource ShiftNightBrush}" />
     </Style>
     <Style Selector="Border.shift:focus-within">
-        <Setter Property="BorderBrush" Value="{DynamicResource MaterialPrimaryMidBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
         <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Border.shift.warning">
         <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
         <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BoxShadow" Value="{StaticResource ShiftWarningShadow}" />
+    </Style>
+    <!-- 규칙을 어기고 직접 고친 칸: 흰 고리 안쪽 아래에 직접 수정 막대를 더한다. 테두리 두께는 균일해야 안쪽 고리가 그려진다. -->
+    <Style Selector="Border.shift.warning.manual">
+        <Setter Property="BoxShadow" Value="{StaticResource ShiftWarningManualShadow}" />
+    </Style>
+    <!-- 규칙을 어긴 칸을 고치는 중에는 고리 모양은 그대로 두고 바깥 테두리만 포커스 색으로 바꾼다. -->
+    <Style Selector="Border.shift.warning:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
     </Style>
 
     <!-- 날짜 머리글과 일별 집계 칸 -->

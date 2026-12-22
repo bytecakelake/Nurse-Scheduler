@@ -22,7 +22,7 @@
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- 상단 앱 바 -->
         <Border Grid.Row="0" Background="{DynamicResource MaterialPrimaryMidBrush}" Padding="20,10"
-                BoxShadow="0 2 4 0 #26000000">
+                BoxShadow="{StaticResource AppBarShadow}">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="24" Height="24"
@@ -86,7 +86,7 @@
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" Padding="8" VerticalAlignment="Center">
+                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
                             </Button>
                         </StackPanel>
@@ -125,13 +125,13 @@
                 <Grid Grid.Row="1" ColumnDefinitions="*, Auto" Margin="0,0,0,12">
                     <StackPanel Grid.Column="0" Spacing="6">
                         <!-- 계산 중에는 진행 막대가, 실패하면 오류 색이 붙는다. -->
-                        <Border Classes="banner info" Classes.error="{Binding DiagnosticBottlenecks.Count}">
+                        <Border Classes="banner info" Classes.error="{Binding HasError}">
                             <StackPanel Spacing="6">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <mi:MaterialIcon Classes="state" Kind="{x:Static icons:MaterialIconKind.InformationOutline}" Width="18" Height="18" VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="True" Height="4" />
+                                <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="4" />
                             </StackPanel>
                         </Border>
                         <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}">
@@ -143,12 +143,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Classes="banner success">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.WeatherNight}" Width="18" Height="18" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding AdditionalStaffMessage}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
 
                     <Border Grid.Column="1" Classes="card" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Top" MinWidth="220">
@@ -170,21 +164,38 @@
                 <Border Grid.Row="2" Classes="card" Padding="8">
                     <Grid RowDefinitions="Auto, *">
                         <!-- 근무표 상태: 계산 중 / 후보 / 확정 -->
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="8,4,0,8">
-                            <TextBlock Classes="section" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표'}" VerticalAlignment="Center" />
-                            <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
-                                <TextBlock Text="계산 중" />
-                            </Border>
-                            <Border Classes="chip warning" IsVisible="{Binding IsUnconfirmedCandidate}">
-                                <TextBlock Text="후보 · 아직 확정하지 않았습니다" />
-                            </Border>
-                            <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
-                                <TextBlock Text="확정됨" />
-                            </Border>
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="8,4,8,8">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                                <TextBlock Classes="section" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표'}" VerticalAlignment="Center" />
+                                <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
+                                    <TextBlock Text="계산 중" />
+                                </Border>
+                                <Border Classes="chip warning" IsVisible="{Binding IsUnconfirmedCandidate}">
+                                    <TextBlock Text="후보 · 아직 확정하지 않았습니다" />
+                                </Border>
+                                <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
+                                    <TextBlock Text="확정됨" />
+                                </Border>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.WeatherNight}" Width="16" Height="16" VerticalAlignment="Center"
+                                                 Foreground="{DynamicResource OnSurfaceVariantBrush}" />
+                                <TextBlock Classes="caption" Text="{Binding AdditionalStaffMessage}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 근무표가 없을 때 -->
+                        <StackPanel Grid.Row="1" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    IsVisible="{Binding !RosterRows.Count}">
+                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarBlankOutline}" Width="40" Height="40"
+                                             Foreground="{DynamicResource OnSurfaceVariantBrush}" />
+                            <TextBlock Classes="section" Text="이 달의 근무표가 없습니다" HorizontalAlignment="Center" />
+                            <TextBlock Classes="caption" Text="'스케줄 만들기'로 새 근무표를 만들거나 연·월을 바꿔 확정된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
                         </StackPanel>
 
-                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="2">
+                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" IsVisible="{Binding RosterRows.Count}">
+                            <!-- 오른쪽·아래 여백은 겹쳐 보이는 스크롤 막대가 마지막 날짜와 행을 가리지 않게 한다. -->
+                            <StackPanel Spacing="2" Margin="0,0,16,16">
                                 <!-- 머리글: 이름·팀·역할 + 날짜 -->
                                 <Border Classes="table-header">
                                     <Grid ColumnDefinitions="130, 56, 56, Auto, Auto">
@@ -281,7 +292,7 @@
 
                 <!-- 규칙 확인 결과 -->
                 <Border Grid.Row="3" Classes="banner warning" Margin="0,12,0,0" IsVisible="{Binding ValidationWarnings.Count}">
-                    <Expander IsExpanded="False">
+                    <Expander IsExpanded="False" Background="Transparent">
                         <Expander.Header>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AlertOutline}" Width="18" Height="18" VerticalAlignment="Center" />
@@ -310,7 +321,7 @@
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" Padding="8" VerticalAlignment="Center">
+                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
                             </Button>
                         </StackPanel>
@@ -323,7 +334,7 @@
 
                 <Border Grid.Row="1" Classes="card" Padding="8">
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="2">
+                        <StackPanel Spacing="2" Margin="0,0,16,16">
                             <Border Classes="banner info" Margin="4,4,4,8">
                                 <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
                             </Border>
@@ -387,7 +398,7 @@
                         </StackPanel>
 
                         <ScrollViewer Grid.Row="1">
-                            <ItemsControl ItemsSource="{Binding StaffList}">
+                            <ItemsControl ItemsSource="{Binding StaffList}" Margin="0,0,16,16">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="m:StaffMemberEntity">
                                         <Border Classes="table-row" Padding="8,10">
@@ -398,7 +409,10 @@
                                                                      Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                                                 </Border>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Classes="caption" Text="{Binding Id, StringFormat='[#{0}]'}" VerticalAlignment="Center" />
+                                                    </StackPanel>
                                                     <TextBlock Classes="caption" Text="{Binding MaxConsecutiveDays, StringFormat='최대 연속 근무 {0}일'}" />
                                                 </StackPanel>
                                                 <Border Grid.Column="2" Classes="chip primary" Margin="8,0,6,0">
@@ -409,11 +423,13 @@
                                                 </Border>
                                                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2">
                                                     <Button Classes="flat" Padding="8" ToolTip.Tip="수정"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 수정'}"
                                                             Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).StartEditCommand}"
                                                             CommandParameter="{Binding}">
                                                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.PencilOutline}" Width="20" Height="20" />
                                                     </Button>
                                                     <Button Classes="danger-text" Padding="8" ToolTip.Tip="삭제"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 삭제'}"
                                                             Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).DeleteStaffCommand}"
                                                             CommandParameter="{Binding}">
                                                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.DeleteOutline}" Width="20" Height="20" />
@@ -433,7 +449,7 @@
                         <StackPanel Spacing="16">
                             <TextBlock Classes="title" Text="간호사 등록 / 수정" />
 
-                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline"
+                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                      assists:TextFieldAssist.Label="이름" />
 
                             <StackPanel Spacing="4">
@@ -446,7 +462,7 @@
                                       Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀" />
 
                             <StackPanel Spacing="4">
-                                <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline"
+                                <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
                                 <TextBlock Classes="caption" Text="* 기본값은 4일이며, 이후 하루 쉽니다." />
                             </StackPanel>

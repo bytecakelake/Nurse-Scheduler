@@ -103,6 +103,59 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task RosterViewModel_RegenerateAfterConfirm_ShowsUnconfirmedCandidate()
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 6,
+            RandomSeed = 42
+        };
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasCandidate);
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.True(vm.IsUnconfirmedCandidate);
+        Assert.NotEmpty(_dbService.GetConfirmedSchedule(2026, 6));
+    }
+
+    [Fact]
+    public async Task RosterViewModel_FailedRegenerate_RestoresConfirmedScheduleWithError()
+    {
+        var vm = new RosterViewModel(_dbService)
+        {
+            SelectedYear = 2026,
+            SelectedMonth = 6,
+            RandomSeed = 42
+        };
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        // 모든 직원이 한 달 내내 쉬겠다고 하면 새 스케줄을 만들 수 없다.
+        foreach (var staff in vm.StaffList)
+        {
+            for (int day = 1; day <= 30; day++)
+            {
+                _dbService.SetWantedOff(staff.Id, 2026, 6, day);
+            }
+        }
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasError);
+        Assert.True(vm.HasConfirmedSchedule);
+        Assert.True(vm.HasCandidate);
+        Assert.NotEmpty(vm.RosterRows);
+        Assert.Contains("저장된 확정 스케줄을 그대로 보여 줍니다", vm.StatusMessage);
+    }
+
+    [Fact]
     public async Task RosterViewModel_ValidCandidate_CanBeConfirmed()
     {
         var vm = new RosterViewModel(_dbService)
