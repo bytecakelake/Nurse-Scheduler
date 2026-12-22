@@ -28,6 +28,13 @@
 
 안정판은 일반 릴리즈, 시험판은 Pre-release로 올라갑니다. 파일 이름에 `-beta`가 들어 있으면 시험판입니다.
 
+내려받은 파일이 이 저장소의 릴리즈 워크플로로 빌드된 것인지 [GitHub CLI](https://cli.github.com/)로 확인할 수 있습니다. 이 확인은 증명이 붙은 릴리즈부터 됩니다.
+
+```
+gh auth login
+gh attestation verify <내려받은 파일> --repo bytecakelake/Nurse-Scheduler --signer-workflow bytecakelake/Nurse-Scheduler/.github/workflows/release.yml
+```
+
 macOS 앱은 ad-hoc 서명만 했고 `.pkg`는 서명이 없으며, 둘 다 공증(notarization)을 받지 않았습니다. 처음 열 때 차단되면 "시스템 설정 > 개인정보 보호 및 보안"에서 "그래도 열기"를 누르세요(macOS 14 이하에서는 Finder에서 우클릭 후 "열기"도 됩니다). Windows 설치 파일도 코드 서명이 없어서 SmartScreen 경고가 뜰 수 있습니다.
 
 ### 업데이트
