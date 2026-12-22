@@ -124,13 +124,34 @@ public class RosterExcelService
             offSummaryRow[$"{day}일"] = offTotal;
         }
 
-        rows.Add(dSummaryRow);
-        rows.Add(eSummaryRow);
-        rows.Add(nSummaryRow);
-        rows.Add(mSummaryRow);
-        rows.Add(offSummaryRow);
+        Dictionary<string, object?>[] summaryRows = [dSummaryRow, eSummaryRow, nSummaryRow, mSummaryRow, offSummaryRow];
+        rows.AddRange(summaryRows);
 
-        MiniExcel.SaveAs(filePath, rows, overwriteFile: true);
+        // 메모리에서 저장과 색 입히기를 끝낸 뒤에야 파일을 건드려, 중간에 실패해도 기존 파일이 남는다.
+        using var buffer = new MemoryStream();
+        MiniExcel.SaveAs(buffer, rows);
+
+        var dayHeaders = Enumerable.Range(1, daysInMonth).Select(day => $"{day}일").ToList();
+        RosterExcelStyler.Apply(buffer, dayHeaders);
+
+        WriteReplacing(filePath, buffer);
+    }
+
+    /// <summary>같은 폴더의 임시 파일에 먼저 쓰고 대상 파일로 바꿔 끼운다. 실패하면 임시 파일을 지운다.</summary>
+    private static void WriteReplacing(string filePath, MemoryStream content)
+    {
+        string directory = Path.GetDirectoryName(Path.GetFullPath(filePath))!;
+        string tempPath = Path.Combine(directory, $".{Path.GetFileName(filePath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllBytes(tempPath, content.ToArray());
+            File.Move(tempPath, filePath, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(tempPath);
+            throw;
+        }
     }
 
     /// <summary>

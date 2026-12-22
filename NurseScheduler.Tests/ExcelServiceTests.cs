@@ -148,6 +148,204 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(["0", "0", "0", "0", "3"], Enumerable.Range(0, 5).Select(i => Count(i, 30)));
     }
 
+    // 날짜 열의 셀을 (직원 행, 날짜)로 찾는다. 행 0은 머리글이다.
+    private (List<List<XlsxTestFile.Cell>> Rows, List<string> Header) ExportSampleStyled()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+        var rows = XlsxTestFile.ReadFirstSheetWithStyles(path);
+        return (rows, rows[0].Select(c => c.Text).ToList());
+    }
+
+    [Theory]
+    [InlineData(ShiftCodes.Evening, "FFFF9900", false, null)]
+    [InlineData(ShiftCodes.Night, "FFFFFF00", false, null)]
+    [InlineData(ShiftCodes.Mid, "FF2F5597", true, "FFFFFFFF")]
+    public void Export_ColorsShiftCellsAsRequired(string shift, string fill, bool bold, string? fontColor)
+    {
+        var (rows, header) = ExportSampleStyled();
+        var dayColumns = Enumerable.Range(1, Days).Select(d => header.IndexOf($"{d}일")).ToList();
+
+        var cells = rows.Skip(1).Take(Staff.Count)
+            .SelectMany(r => dayColumns.Select(c => r[c]))
+            .Where(c => c.Text == shift)
+            .ToList();
+
+        Assert.NotEmpty(cells);
+        // 색을 입혀도 원래 서식(테두리)은 서식 없는 D 칸과 같아야 한다.
+        string? plainBorder = rows[1][header.IndexOf("1일")].Style.Border;
+        Assert.NotNull(plainBorder);
+        Assert.All(cells, cell =>
+        {
+            Assert.Equal(plainBorder, cell.Style.Border);
+            Assert.Equal(fill, cell.Style.FillArgb);
+            Assert.Equal(bold, cell.Style.Bold);
+            if (fontColor is not null)
+            {
+                Assert.Equal(fontColor, cell.Style.FontArgb);
+            }
+            else
+            {
+                // 기본 글꼴 색을 유지한다. 흰 글씨는 M에만 쓴다.
+                Assert.NotEqual("FFFFFFFF", cell.Style.FontArgb);
+            }
+        });
+    }
+
+    [Fact]
+    public void Export_HighlightsOffAndWantedOffDifferentlyAndLeavesDayPlain()
+    {
+        var (rows, header) = ExportSampleStyled();
+        XlsxTestFile.CellStyle Style(int row, int day) => rows[row][header.IndexOf($"{day}일")].Style;
+
+        var day = Style(1, 1);       // D
+        var off = Style(1, 3);       // OFF
+        var wanted = Style(2, 4);    // W
+
+        Assert.Equal(ShiftCodes.Day, rows[1][header.IndexOf("1일")].Text);
+        Assert.Equal(ShiftCodes.Off, rows[1][header.IndexOf("3일")].Text);
+        Assert.Equal(ShiftCodes.WantedOff, rows[2][header.IndexOf("4일")].Text);
+
+        Assert.Null(day.FillArgb);
+        Assert.False(day.Bold);
+        Assert.NotNull(off.FillArgb);
+        Assert.NotNull(wanted.FillArgb);
+        Assert.NotEqual(off.FillArgb, wanted.FillArgb);
+        string[] shiftFills = ["FFFF9900", "FFFFFF00", "FF2F5597"];
+        Assert.DoesNotContain(off.FillArgb, shiftFills);
+        Assert.DoesNotContain(wanted.FillArgb, shiftFills);
+        Assert.Equal(day.Border, off.Border);
+        Assert.Equal(day.Border, wanted.Border);
+    }
+
+    [Fact]
+    public void Export_DoesNotColorNonDayColumnsEvenWhenTheyLookLikeShiftCodes()
+    {
+        // 이름이 근무 코드와 같은 직원: 날짜 열이 아닌 이름 칸에는 색을 입히면 안 된다.
+        List<StaffMemberEntity> staff =
+        [
+            new() { Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, Team = NurseTeam.Team1 },
+            new() { Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, Team = NurseTeam.Team1 },
+        ];
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, staff, new Dictionary<uint, Dictionary<int, string>>
+        {
+            [1] = new() { [1] = ShiftCodes.Evening },
+            [2] = new() { [1] = ShiftCodes.Off },
+        });
+
+        var rows = XlsxTestFile.ReadFirstSheetWithStyles(path);
+        int nameColumn = rows[0].FindIndex(c => c.Text == "이름");
+        int dayColumn = rows[0].FindIndex(c => c.Text == "1일");
+
+        Assert.Equal(ShiftCodes.Evening, rows[1][nameColumn].Text);
+        Assert.Equal(ShiftCodes.Off, rows[2][nameColumn].Text);
+        Assert.Null(rows[1][nameColumn].Style.FillArgb);
+        Assert.Null(rows[2][nameColumn].Style.FillArgb);
+        // 같은 행의 날짜 칸에는 색이 입혀져 있어 위 검사가 빈 파일에서 통과한 것이 아님을 보인다.
+        Assert.NotNull(rows[1][dayColumn].Style.FillArgb);
+        Assert.NotNull(rows[2][dayColumn].Style.FillArgb);
+    }
+
+    [Fact]
+    public void Export_WritesStyleCountsMatchingChildElements()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+
+        Assert.Empty(XlsxTestFile.FindStyleCountMismatches(path));
+    }
+
+    [Fact]
+    public void Export_ToDirectoryPath_ThrowsAndKeepsExistingEntryWithoutTempFile()
+    {
+        string target = Path.Combine(_directory, "target.xlsx");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, "keep.txt"), "기존");
+
+        Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+
+        Assert.Equal("기존", File.ReadAllText(Path.Combine(target, "keep.txt")));
+        Assert.Equal(["target.xlsx"], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Export_ToLockedFile_ThrowsAndKeepsOldContentWithoutTempFile()
+    {
+        // 다른 프로그램이 쓰는 파일은 Windows에서만 교체가 막힌다. 유닉스는 열려 있어도 이름 바꾸기가 되므로 건너뛴다.
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string target = NewPath();
+        File.WriteAllText(target, "기존 내용");
+
+        using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+        }
+
+        Assert.Equal("기존 내용", File.ReadAllText(target));
+        Assert.Equal([Path.GetFileName(target)], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Export_ToReadOnlyFile_ThrowsAndKeepsOldContentWithoutTempFile()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string target = NewPath();
+        File.WriteAllText(target, "기존 내용");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+
+            Assert.Equal("기존 내용", File.ReadAllText(target));
+            Assert.Equal([Path.GetFileName(target)], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+        }
+        finally
+        {
+            File.SetAttributes(target, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public void Export_LeavesDailySummaryRowsUncolored()
+    {
+        var (rows, header) = ExportSampleStyled();
+
+        // 집계 칸의 숫자는 근무 코드가 아니므로 색이 없어야 한다.
+        var summary = rows.Skip(1 + Staff.Count).ToList();
+        Assert.Equal(5, summary.Count);
+        Assert.All(summary.SelectMany(r => r), cell => Assert.Null(cell.Style.FillArgb));
+        Assert.Equal("일일 OFF 수", summary[^1][header.IndexOf("이름")].Text);
+        Assert.Equal("3", summary[^1][header.IndexOf("30일")].Text);
+    }
+
+    [Fact]
+    public void Import_ReadsColoredExportBackToSameValues()
+    {
+        string path = NewPath();
+        var assignments = SampleAssignments();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
+        Assert.Contains(XlsxTestFile.ReadFirstSheetWithStyles(path).SelectMany(r => r), c => c.Style.FillArgb == "FF2F5597");
+
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        foreach (var staff in Staff)
+        {
+            for (int day = 1; day <= Days; day++)
+            {
+                Assert.Equal(assignments[staff.Id].GetValueOrDefault(day, ShiftCodes.Off), imported[staff.Id][day]);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(XlsxTestFile.StringStorage.Inline)]
     [InlineData(XlsxTestFile.StringStorage.Shared)] // 엑셀에서 저장한 파일의 일반적인 형식
