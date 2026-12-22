@@ -77,7 +77,7 @@
 
         <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}">
             <!-- 탭 0: 월간 스케줄 -->
-            <Grid Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
+            <Grid x:Name="RosterRoot" Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
                 <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
                     <Grid ColumnDefinitions="Auto, *, Auto">
@@ -246,7 +246,8 @@
                                                                         Classes.manual="{Binding IsManualEdit}"
                                                                         Classes.warning="{Binding HasWarning}"
                                                                         ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
-                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="3" />
+                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="3"
+                                                                             IsReadOnly="{Binding ((vm:RosterViewModel)DataContext).IsGenerating, ElementName=RosterRoot}" />
                                                                 </Border>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>

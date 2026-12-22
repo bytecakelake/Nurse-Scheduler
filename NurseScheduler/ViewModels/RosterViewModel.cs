@@ -299,9 +299,7 @@ public partial class RosterViewModel : ViewModelBase
             DisplaySchedule(assignments, manualEdits);
             HasConfirmedSchedule = true;
             HasCandidate = true;
-            HasError = false;
-            DiagnosticBottlenecks.Clear();
-            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.";
+            SetStatus($"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.");
         }
         else
         {
@@ -310,9 +308,7 @@ public partial class RosterViewModel : ViewModelBase
             RosterRows.Clear();
             SummaryRows.Clear();
             ValidationWarnings.Clear();
-            DiagnosticBottlenecks.Clear();
-            HasError = false;
-            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.";
+            SetStatus($"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.");
         }
     }
 
@@ -329,11 +325,9 @@ public partial class RosterViewModel : ViewModelBase
         // 생성 중에는 화면의 중간 결과를 확정·내보내기하지 못하고, 이전 확정본으로 보이지도 않게 한다.
         HasCandidate = false;
         HasConfirmedSchedule = false;
-        HasError = false;
         RandomSeed = CreateSeed();
-        StatusMessage = "스케줄을 계산하는 중입니다...";
+        SetStatus("스케줄을 계산하는 중입니다...");
         ValidationWarnings.Clear();
-        DiagnosticBottlenecks.Clear();
 
         var selectedDelegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
         var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
@@ -382,18 +376,17 @@ public partial class RosterViewModel : ViewModelBase
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
             string outcome = DescribeOutcome(result);
-            StatusMessage = result.Warnings.Count == 0
+            SetStatus(result.Warnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월: {outcome}"
-                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.";
+                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.");
         }
         else
         {
             // 실패해도 저장된 확정본은 그대로이므로 다시 불러와 화면과 저장 상태를 맞춘다.
             CheckAndLoadConfirmedSchedule();
-            HasError = true;
-            StatusMessage = HasConfirmedSchedule
+            SetStatus(HasConfirmedSchedule
                 ? $"{result.ErrorMessage ?? "스케줄 생성 실패"} 저장된 확정 스케줄을 그대로 보여 줍니다."
-                : result.ErrorMessage ?? "스케줄 생성 실패";
+                : result.ErrorMessage ?? "스케줄 생성 실패", isError: true);
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
@@ -410,7 +403,7 @@ public partial class RosterViewModel : ViewModelBase
     private void StopGeneration()
     {
         _generationCts?.Cancel();
-        StatusMessage = "생성을 멈추는 중입니다...";
+        SetStatus("생성을 멈추는 중입니다...");
     }
 
     private void DisplaySchedule(
@@ -478,9 +471,9 @@ public partial class RosterViewModel : ViewModelBase
             return false;
         }
 
+        // 계산 중에는 화면이 칸을 읽기 전용으로 두므로 오류 없이 무시한다.
         if (IsGenerating)
         {
-            SetStatus("스케줄을 계산하는 중에는 고칠 수 없습니다.", isError: true);
             return false;
         }
 
@@ -726,13 +719,13 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (!System.IO.File.Exists(filePath))
         {
-            StatusMessage = "지정한 파일이 존재하지 않습니다.";
+            SetStatus("지정한 파일이 존재하지 않습니다.", isError: true);
             return;
         }
 
         var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
         DisplaySchedule(assignments);
         HasCandidate = true;
-        StatusMessage = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}";
+        SetStatus($"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}");
     }
 }

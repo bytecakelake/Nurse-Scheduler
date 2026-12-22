@@ -572,6 +572,165 @@ public class ViewModelTests : IDisposable
         Assert.DoesNotContain("''", vm.StatusMessage);
     }
 
+    private static string OtherCode(RosterCellViewModel cell) => cell.ShiftCode == ShiftCodes.Night ? "D" : "N";
+
+    [Fact]
+    public async Task RosterCell_OldCellAfterRowsAreReplaced_DoesNothing()
+    {
+        var vm = await GenerateAsync(6);
+        vm.ConfirmScheduleCommand.Execute(null);
+        var oldCell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        vm.RefreshMonthCommand.Execute(null);
+        Assert.DoesNotContain(oldCell, vm.RosterRows.SelectMany(row => row.Cells));
+        string status = vm.StatusMessage;
+        var newCell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        string before = oldCell.ShiftCode;
+
+        oldCell.DisplayShiftCode = OtherCode(oldCell);
+
+        Assert.Equal(before, oldCell.ShiftCode);
+        Assert.False(oldCell.IsManualEdit);
+        Assert.False(newCell.IsManualEdit);
+        Assert.Equal(before, newCell.ShiftCode);
+        Assert.True(vm.HasConfirmedSchedule);
+        Assert.Equal(status, vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterCell_WhileGenerating_IsRefusedWithoutError()
+    {
+        var vm = await GenerateAsync(6);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.IsGenerating);
+        // 첫 후보가 화면에 오르기 전의 칸이므로 계산 중이 아니었다면 고쳐졌을 칸이다.
+        var cell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        string before = cell.ShiftCode;
+        cell.DisplayShiftCode = OtherCode(cell);
+        bool errorWhileGenerating = vm.HasError;
+        string codeWhileGenerating = cell.ShiftCode;
+        bool manualWhileGenerating = cell.IsManualEdit;
+        string statusWhileGenerating = vm.StatusMessage;
+        await generation;
+
+        Assert.Equal(before, codeWhileGenerating);
+        Assert.False(manualWhileGenerating);
+        Assert.False(errorWhileGenerating);
+        Assert.DoesNotContain("고치", statusWhileGenerating);
+    }
+
+    private void MakeError(RosterViewModel vm)
+    {
+        vm.RosterRows.First().Cells.First(item => item.Day == 3).DisplayShiftCode = "X";
+        Assert.True(vm.HasError);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ConfirmSuccess_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        MakeError(vm);
+
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.True(vm.HasConfirmedSchedule);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ConfirmWithHardViolation_ShowsError()
+    {
+        var vm = await GenerateAsync(6);
+        var leader = vm.RosterRows.First(row => row.Staff.Role == NurseRole.Leader);
+        foreach (var cell in leader.Cells.Take(6))
+        {
+            cell.DisplayShiftCode = "D";
+        }
+
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.True(vm.HasError);
+        Assert.Contains("확정 저장할 수 없습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void RosterViewModel_ConfirmWithNothingToSave_ShowsError()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
+
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.True(vm.HasError);
+        Assert.Equal("저장할 스케줄이 없습니다.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_GenerationSuccess_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        MakeError(vm);
+
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasCandidate);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_Stop_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.HasError = true;
+
+        vm.StopGenerationCommand.Execute(null);
+        bool errorAfterStop = vm.HasError;
+        await generation;
+
+        Assert.False(errorAfterStop);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ExportSuccess_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        MakeError(vm);
+        string target = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            vm.ExportScheduleToExcel(target);
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+
+        Assert.StartsWith("스케줄 파일을 저장했습니다", vm.StatusMessage);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ImportSuccess_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        MakeError(vm);
+        string source = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            vm.ExportScheduleToExcel(source);
+            MakeError(vm);
+            vm.ImportFromExcelCommand.Execute(source);
+        }
+        finally
+        {
+            File.Delete(source);
+        }
+
+        Assert.StartsWith("스케줄 파일을 불러왔습니다", vm.StatusMessage);
+        Assert.False(vm.HasError);
+    }
+
     [Fact]
     public void RosterCell_WithoutRoster_DoesNotChangeShift()
     {
