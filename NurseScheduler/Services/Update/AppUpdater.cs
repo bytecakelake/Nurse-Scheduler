@@ -37,11 +37,25 @@ public sealed class VelopackAppUpdater : IAppUpdater
     public const string RepositoryUrl = "https://github.com/bytecakelake/Nurse-Scheduler";
 
     /// <summary>
+    /// 시험판 채널 꼬리표. 시험판은 <c>&lt;rid&gt;-beta</c> 채널과 GitHub Pre-release로 배포한다
+    /// (<c>.github/workflows/release.yml</c>의 <c>CHANNEL</c>과 맞춘다).
+    /// </summary>
+    public const string BetaChannelSuffix = "-beta";
+
+    /// <summary>
+    /// 시험판 채널인지. 시험판으로 설치한 앱은 Pre-release까지 봐야 다음 시험판을 찾는다.
+    /// 안정판 앱은 Pre-release를 보지 않으므로 시험판을 받지 않는다.
+    /// </summary>
+    public static bool IsBetaChannel(string? channel) =>
+        channel?.EndsWith(BetaChannelSuffix, StringComparison.Ordinal) == true;
+
+    /// <summary>
     /// Velopack 관리자. <c>Program.Main</c>의 <c>VelopackApp.Run()</c>을 거치지 않은 실행(Avalonia 디자이너 미리보기,
     /// 테스트에서 만든 <c>MainViewModel</c>)에서는 Velopack이 예외를 던지므로 만들지 않는다.
     /// </summary>
     private readonly UpdateManager? _manager = VelopackLocator.IsCurrentSet
-        ? new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false))
+        ? new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null,
+            prerelease: IsBetaChannel(VelopackLocator.Current.Channel)))
         : null;
 
     public bool IsInstalled => _manager?.IsInstalled == true;

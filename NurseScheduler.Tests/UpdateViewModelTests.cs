@@ -55,6 +55,15 @@ public class UpdateViewModelTests
         Assert.Null(updater.CurrentVersion);
     }
 
+    [Theory]
+    [InlineData("win-x64-beta", true)]
+    [InlineData("osx-arm64-beta", true)]
+    [InlineData("win-x64", false)]
+    [InlineData("linux-arm64", false)]
+    [InlineData(null, false)]
+    public void BetaChannel_IsDetectedBySuffix(string? channel, bool expected) =>
+        Assert.Equal(expected, VelopackAppUpdater.IsBetaChannel(channel));
+
     [Fact]
     public async Task NotInstalled_DoesNotCheck()
     {

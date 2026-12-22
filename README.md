@@ -65,7 +65,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 `.github/workflows/release.yml`이 테스트를 통과한 코드를 플랫폼별로 NativeAOT 게시하고, [Velopack](https://github.com/velopack/velopack)(`vpk pack`)으로 설치 파일과 업데이트 패키지를 만듭니다.
 
-| 플랫폼 | 런타임 식별자(업데이트 채널) | 설치 파일 | 설치 없이 실행(Portable) |
+| 플랫폼 | 런타임 식별자(안정판 채널) | 설치 파일 | 설치 없이 실행(Portable) |
 |---|---|---|---|
 | Windows x64 / ARM64 | `win-x64`, `win-arm64` | `…-Setup.exe` | `…-Portable.zip` |
 | Linux x64 / ARM64 | `linux-x64`, `linux-arm64` | `….AppImage`(설치 없이 실행) | |
@@ -73,7 +73,23 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r win-x64
 
 배포 파일에는 CP-SAT만 담은 OR-Tools 네이티브 라이브러리(`google-ortools-native`)가 들어갑니다. CI의 `ortools-sat` job이 같은 버전(v9.15)의 OR-Tools를 RID별로 소스에서 빌드해(`native/ortools-sat/build.sh`, `build.ps1`) 캐시하고, 각 플랫폼에서 테스트를 통과한 뒤 `-p:OrToolsSatOnly=true`로 게시합니다. Google이 OR-Tools 네이티브 패키지를 배포하지 않는 Windows ARM64도 같은 방식으로 빌드합니다. 단, `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 그대로 씁니다. 배경과 측정 결과는 [docs/ortools-sat-only.md](docs/ortools-sat-only.md)를 참고하세요. `Google.OrTools` 패키지 버전을 올릴 때는 워크플로의 `ORTOOLS_TAG`와 `native/ortools-sat/`의 커밋 고정값도 함께 바꿔야 합니다.
 
-PR에서는 배포 파일이 RID별 Actions 아티팩트(`velopack-<rid>`)로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 초안 릴리즈를 만들고, 채널마다 `vpk upload github`으로 파일과 업데이트 목록(`releases.<rid>.json`)을 올린 뒤 공개합니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다. 릴리즈 빌드는 패키징할 때 직전 릴리즈의 full 패키지를 내려받아, 바뀐 부분만 담은 차분(delta) 패키지도 함께 만듭니다.
+PR에서는 배포 파일이 RID별 Actions 아티팩트(`velopack-<rid>`)로 올라갑니다. 릴리즈는 자동입니다. `NurseScheduler/NurseScheduler.csproj`의 `<Version>`을 올린 변경이 `master`에 합쳐지면 `v<버전>` 초안 릴리즈를 만들고, 채널마다 `vpk upload github`으로 파일과 업데이트 목록(`releases.<채널>.json`)을 올린 뒤 공개합니다. 버전을 올리지 않은 변경은 릴리즈를 만들지 않습니다. 릴리즈 빌드는 패키징할 때 직전 릴리즈의 full 패키지를 내려받아, 바뀐 부분만 담은 차분(delta) 패키지도 함께 만듭니다.
+
+### 안정판과 시험판
+
+업데이트 채널은 브랜치가 아니라 `<Version>`으로 나눕니다. 브랜치는 `master` 하나입니다.
+
+| | 안정판 | 시험판 |
+|---|---|---|
+| `<Version>` 예 | `1.1.0` | `1.1.0-beta.1`(꼬리표가 있으면 시험판) |
+| 채널 | `<rid>`(예: `win-x64`) | `<rid>-beta`(예: `win-x64-beta`) |
+| GitHub 릴리즈 | 일반 릴리즈(Latest) | Pre-release |
+
+앱은 설치할 때 쓴 설치 파일의 채널을 기억하고 같은 채널에서만 업데이트를 받습니다. 그래서 시험판 설치 파일로 설치한 PC는 다음 시험판만 받고, 안정판 PC는 시험판을 받지 않습니다. 시험판 PC를 안정판으로 돌리려면 안정판 설치 파일로 다시 설치합니다. 데이터는 그대로 남습니다.
+
+새 기능은 시험판(`1.1.0-beta.1`, `beta.2`, …)으로 먼저 내서 시험 PC에서 설치와 업데이트를 확인합니다. 확인이 끝나면 같은 코드에서 꼬리표만 뗀 버전(`1.1.0`)으로 안정판을 냅니다.
+
+`master`에 아직 시험 중인 변경이 있는데 안정판에 급한 수정이 필요하면, 그때만 안정판 태그(예: `v1.1.0`)에서 `hotfix/1.1.1` 같은 브랜치를 만들어 고칩니다. 지금 릴리즈는 `master` 푸시에서만 만들어지므로, 이런 일이 생기면 그 브랜치에서도 릴리즈하도록 워크플로를 고칩니다.
 
 ### 자동 업데이트
 
