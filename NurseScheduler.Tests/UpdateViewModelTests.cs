@@ -61,8 +61,12 @@ public class UpdateViewModelTests
     [InlineData("win-x64", false)]
     [InlineData("linux-arm64", false)]
     [InlineData(null, false)]
-    public void BetaChannel_IsDetectedBySuffix(string? channel, bool expected) =>
+    public void BetaChannel_IsDetectedBySuffix(string? channel, bool expected)
+    {
         Assert.Equal(expected, VelopackAppUpdater.IsBetaChannel(channel));
+        // 시험판 설치본만 GitHub Pre-release까지 확인한다.
+        Assert.Equal(expected, VelopackAppUpdater.CreateSource(channel).Prerelease);
+    }
 
     [Fact]
     public async Task NotInstalled_DoesNotCheck()

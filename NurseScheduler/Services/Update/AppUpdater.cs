@@ -49,13 +49,16 @@ public sealed class VelopackAppUpdater : IAppUpdater
     public static bool IsBetaChannel(string? channel) =>
         channel?.EndsWith(BetaChannelSuffix, StringComparison.Ordinal) == true;
 
+    /// <summary>설치된 채널에 맞는 GitHub Releases 업데이트 원본.</summary>
+    public static GithubSource CreateSource(string? channel) =>
+        new(RepositoryUrl, accessToken: null, prerelease: IsBetaChannel(channel));
+
     /// <summary>
     /// Velopack 관리자. <c>Program.Main</c>의 <c>VelopackApp.Run()</c>을 거치지 않은 실행(Avalonia 디자이너 미리보기,
     /// 테스트에서 만든 <c>MainViewModel</c>)에서는 Velopack이 예외를 던지므로 만들지 않는다.
     /// </summary>
     private readonly UpdateManager? _manager = VelopackLocator.IsCurrentSet
-        ? new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null,
-            prerelease: IsBetaChannel(VelopackLocator.Current.Channel)))
+        ? new UpdateManager(CreateSource(VelopackLocator.Current.Channel))
         : null;
 
     public bool IsInstalled => _manager?.IsInstalled == true;

@@ -279,7 +279,8 @@ jobs:
           vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
           cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "publish/$RID/"
           # 릴리즈 빌드에서만 직전 릴리즈의 full 패키지를 받아 두어 pack이 차분(delta) 패키지를 함께 만들게 한다.
-          # 릴리즈가 아닌 빌드(<버전>-ci.N)는 공개된 <버전>보다 낮은 버전이라 받아 두면 pack이 멈춘다.
+          # 릴리즈가 아닌 빌드(<버전>-ci.N, <버전>.ci.N)는 공개된 릴리즈보다 버전이 낮거나 같은 채널의 차분 기준이
+          # 될 필요가 없다. 받아 둔 릴리즈가 더 높으면 pack이 멈추므로 받지 않는다.
           # 이 채널의 Velopack 릴리즈가 아직 없으면 경고만 남기고 넘어간다.
           # package job의 토큰은 contents: read라 초안 릴리즈를 보지 못한다. write로 바꾸면 실패한 같은 버전의
           # 초안을 받아 와 pack이 멈출 수 있다.
@@ -385,7 +386,9 @@ jobs:
               echo "$channel: already uploaded"
               continue
             fi
-            { grep -F -- "-$channel" <<<"$assets" || true; } | while read -r name; do
+            # 이 채널의 파일만 고른다: …-<채널>-full.nupkg, -delta.nupkg, -Setup.exe/.pkg, -Portable.zip,
+            # …-<채널>.AppImage, RELEASES-<채널>. win-x64가 win-x64-beta 파일을 고르지 않게 끝을 고정한다.
+            { grep -E -- "-$channel(-[A-Za-z]+\.[A-Za-z]+|\.AppImage)?\$" <<<"$assets" || true; } | while read -r name; do
               gh release delete-asset "$TAG" "$name" -y
             done
             dotnet dnx -y vpk@1.2.161 -- upload github \
