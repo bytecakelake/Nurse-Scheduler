@@ -31,6 +31,24 @@ Apache-2.0 for the packages referenced by the application). The
 `AvaloniaUI.DiagnosticsSupport` package is referenced for Debug builds only and
 is excluded from Release output.
 
+## Velopack installer and updater
+
+- Source: Velopack, copyright Velopack Ltd.
+  (https://github.com/velopack/velopack).
+- License: MIT.
+- The `Velopack` NuGet library is compiled into the application. The release
+  packages also contain Velopack's prebuilt installer and updater programs
+  (`Setup.exe`/`Update.exe` on Windows, `UpdateMac` on macOS, `UpdateNix` and
+  the AppImage type2 runtime on Linux), added by the `vpk` packaging tool.
+  Their own third-party notices ship with the `vpk` package
+  (`vendor/THIRD_PARTY_NOTICES.md`).
+- The Linux AppImage runtime (https://github.com/AppImage/type2-runtime, MIT)
+  statically links libfuse (LGPL-2.1), squashfuse (BSD-2-Clause), zstd
+  (BSD-3-Clause), zlib (zlib License) and musl libc (MIT). Their source code
+  is available from https://github.com/libfuse/libfuse,
+  https://github.com/vasi/squashfuse, https://github.com/facebook/zstd,
+  https://zlib.net and https://musl.libc.org.
+
 
 ## Google OR-Tools and native dependencies
 
