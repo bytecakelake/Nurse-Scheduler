@@ -240,42 +240,55 @@ jobs:
           -p:OrToolsSatOnly=${{ matrix.sat }}
           -o publish/${{ matrix.rid }}
 
-      # Velopack 검증(spike): 같은 게시 결과로 Velopack 설치 파일과 업데이트 패키지를 만들어 크기와 동작을 비교한다.
-      # 아직 릴리즈에는 올리지 않고 Actions 아티팩트로만 남긴다. RID마다 채널을 나눠 서로의 업데이트를 받지 않게 한다.
-      - name: Velopack icon (macOS)
-        if: needs.changes.outputs.build != 'false' && matrix.kind == 'macos'
-        continue-on-error: true
+      # 배포 파일은 Velopack(vpk)이 만든다. RID마다 채널을 나눠 서로의 업데이트를 받지 않게 한다.
+      # 결과: 설치 파일(Windows Setup.exe, macOS .pkg, Linux AppImage), 이동식 zip, 업데이트 패키지(full/delta nupkg),
+      # 업데이트 목록(releases.<rid>.json). README의 "설치 프로그램 배포" 참고.
+      - name: Velopack prerequisites
+        if: needs.changes.outputs.build != 'false' && matrix.kind != 'windows'
         run: |
-          mkdir -p velopack-icon/app.iconset
-          for s in 16 32 64 128 256; do sips -z $s $s installer/app-icon.png --out velopack-icon/app.iconset/icon_${s}x${s}.png >/dev/null; done
-          iconutil -c icns velopack-icon/app.iconset -o velopack-icon/app.icns
+          if [ "${{ matrix.kind }}" = linux ]; then
+            sudo apt-get install -y squashfs-tools zstd
+          else
+            command -v zstd >/dev/null || brew install zstd
+            mkdir -p velopack-icon/app.iconset
+            for s in 16 32 64 128 256; do sips -z $s $s installer/app-icon.png --out velopack-icon/app.iconset/icon_${s}x${s}.png >/dev/null; done
+            iconutil -c icns velopack-icon/app.iconset -o velopack-icon/app.icns
+          fi
 
       - name: Velopack pack
-        id: vpk
         if: needs.changes.outputs.build != 'false'
-        # 시험 단계라 실패해도 필수 검사(Package <rid>)와 릴리즈를 막지 않는다.
-        # 아이콘 단계와 업로드 단계도 같은 이유로 이 단계가 성공했을 때만 영향을 준다.
-        continue-on-error: true
         shell: bash
         env:
           RID: ${{ matrix.rid }}
           KIND: ${{ matrix.kind }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          extra=""
+          vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "publish/$RID/"
+          # 직전 릴리즈의 full 패키지를 받아 두면 pack이 차분(delta) 패키지를 함께 만든다.
+          # 이 채널의 Velopack 릴리즈가 아직 없으면 경고만 남기고 넘어간다.
+          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+            --channel "$RID" --outputDir "velopack/$RID"
+          extra=()
           case "$KIND" in
-            windows) exe=NurseScheduler.exe; icon=NurseScheduler/Assets/avalonia-logo.ico ;;
-            macos)   exe=NurseScheduler;     icon=velopack-icon/app.icns; extra="--bundleId io.github.bytecakelake.NurseScheduler" ;;
-            linux)   exe=NurseScheduler;     icon=installer/app-icon.png; sudo apt-get install -y squashfs-tools >/dev/null ;;
+            # 바로가기는 이전 설치 프로그램(Inno Setup)처럼 시작 메뉴에만 만든다.
+            windows) exe=NurseScheduler.exe; icon=NurseScheduler/Assets/avalonia-logo.ico
+                     extra=(--shortcuts StartMenuRoot) ;;
+            # 공증 없이 ad-hoc 서명한다. Apple Silicon은 서명이 없는 코드를 실행하지 않는다.
+            macos)   exe=NurseScheduler; icon=velopack-icon/app.icns
+                     extra=(--bundleId io.github.bytecakelake.NurseScheduler --signAppIdentity -) ;;
+            linux)   exe=NurseScheduler; icon=installer/app-icon.png ;;
           esac
           # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 데이터베이스 폴더
           # %LOCALAPPDATA%\NurseScheduler와 같게 만들면 제거할 때 사용자 데이터가 지워지므로 바꾸지 않는다.
-          # shellcheck disable=SC2086 # extra는 비었거나 옵션 한 쌍이다.
-          dotnet dnx -y vpk@1.2.161 -- pack $extra \
-            --packId bytecakelake.NurseScheduler --packTitle NurseScheduler \
+          vpk pack "${extra[@]}" \
+            --packId bytecakelake.NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
             --packVersion "$VERSION" --packDir "publish/$RID" --mainExe "$exe" \
             --icon "$icon" --runtime "$RID" --channel "$RID" \
             --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \
             --outputDir "velopack/$RID"
+          # 직전 릴리즈에서 받은 파일은 이번 빌드 결과가 아니므로 아티팩트에서 뺀다.
+          find "velopack/$RID" -name '*-full.nupkg' ! -name "*-$VERSION-*" -delete
           {
             echo "### Velopack $RID"
             echo '```'
@@ -283,44 +296,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7
-        if: needs.changes.outputs.build != 'false' && steps.vpk.outcome == 'success'
-        with:
-          name: velopack-${{ matrix.rid }}
-          path: velopack/${{ matrix.rid }}
-          if-no-files-found: error
-
-      - name: Install Inno Setup
-        if: needs.changes.outputs.build != 'false' && matrix.kind == 'windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
-              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup -y --no-progress
-          }
-
-      - name: Build Windows installer
-        if: needs.changes.outputs.build != 'false' && matrix.kind == 'windows'
-        shell: pwsh
-        run: |
-          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=$env:VERSION" "/DRid=${{ matrix.rid }}" installer\NurseScheduler.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Package for Linux
-        if: needs.changes.outputs.build != 'false' && matrix.kind == 'linux'
-        run: installer/package-linux.sh ${{ matrix.rid }} "$VERSION" publish/${{ matrix.rid }} artifacts
-
-      - name: Package for macOS
+      - name: Verify macOS signature
         if: needs.changes.outputs.build != 'false' && matrix.kind == 'macos'
-        run: installer/package-macos.sh ${{ matrix.rid }} "$VERSION" publish/${{ matrix.rid }} artifacts
+        run: |
+          mkdir -p verify-app
+          ditto -x -k velopack/${{ matrix.rid }}/*-Portable.zip verify-app
+          app=$(find verify-app -maxdepth 1 -name '*.app' | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
 
       - uses: actions/upload-artifact@v7
         if: needs.changes.outputs.build != 'false'
         with:
-          name: NurseScheduler-${{ needs.test.outputs.version }}-${{ matrix.rid }}
-          path: artifacts/*
+          name: velopack-${{ matrix.rid }}
+          path: velopack/${{ matrix.rid }}
           if-no-files-found: error
 
   release:
@@ -330,18 +319,44 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.test.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: NurseScheduler-*
-          merge-multiple: true
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "v${{ needs.test.outputs.version }}" artifacts/*
-          --repo "${{ github.repository }}"
-          --target "${{ github.sha }}"
-          --title "NurseScheduler v${{ needs.test.outputs.version }}"
-          --generate-notes
+          pattern: velopack-*
+
+      # 초안 릴리즈를 만들고 RID(채널)마다 vpk upload로 파일과 업데이트 목록을 올린 뒤 공개한다.
+      # 다시 실행해도 되도록, 이미 올라간 채널은 건너뛰고 중간에 끊긴 채널은 지우고 다시 올린다.
+      - name: Create draft release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+              --title "NurseScheduler $TAG" --generate-notes
+
+      - name: Upload Velopack channels
+        run: |
+          for dir in artifacts/velopack-*; do
+            rid=${dir#artifacts/velopack-}
+            assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            if grep -qx "releases.$rid.json" <<<"$assets"; then
+              echo "$rid: already uploaded"
+              continue
+            fi
+            { grep -F -- "-$rid" <<<"$assets" || true; } | while read -r name; do
+              gh release delete-asset "$TAG" "$name" -y
+            done
+            dotnet dnx -y vpk@1.2.161 -- upload github \
+              --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --channel "$rid" --outputDir "$dir" \
+              --tag "$TAG" --releaseName "NurseScheduler $TAG" --merge
+          done
+
+      - name: Publish release
+        run: gh release edit "$TAG" --draft=false --latest
