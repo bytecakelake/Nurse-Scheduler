@@ -732,6 +732,81 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task RosterViewModel_PickerChanged_KeepsShownRosterUntilRefreshed()
+    {
+        var vm = await GenerateAsync(5);
+        Assert.False(vm.IsMonthMismatch);
+        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
+        var rows = vm.RosterRows;
+
+        vm.SelectedMonth = 6;
+
+        Assert.Same(rows, vm.RosterRows);
+        Assert.True(vm.IsMonthMismatch);
+        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
+        Assert.Contains("새로고침", vm.MonthMismatchHint);
+        Assert.Contains("5월", vm.MonthMismatchHint);
+
+        vm.RefreshMonthCommand.Execute(null);
+
+        Assert.False(vm.IsMonthMismatch);
+        Assert.Equal("2026년 6월 근무표", vm.RosterTitle);
+        Assert.Equal(30, vm.DaysHeader.Count);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ConfirmAfterPickerChange_SavesTheShownMonth()
+    {
+        var vm = await GenerateAsync(5);
+        vm.SelectedMonth = 6;
+
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        Assert.NotEmpty(_dbService.GetConfirmedSchedule(2026, 5));
+        Assert.Empty(_dbService.GetConfirmedSchedule(2026, 6));
+        Assert.Contains("5월", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_EditAfterPickerChange_UsesTheShownMonth()
+    {
+        var staff = _dbService.GetAllStaff().First();
+        _dbService.SetWantedOff(staff.Id, 2026, 5, 10);
+        var vm = await GenerateAsync(5);
+        vm.SelectedMonth = 6;
+        var wantedCell = CellOf(vm, s => s.Id == staff.Id, 10);
+        var lastDay = CellOf(vm, s => s.Id == staff.Id, 31);
+
+        wantedCell.DisplayShiftCode = "d";
+        lastDay.DisplayShiftCode = OtherCode(lastDay);
+
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName == "희망 휴무일 근무 금지" && w.Day == 10);
+        Assert.True(lastDay.IsManualEdit);
+        Assert.Equal(31, vm.SummaryRows[0].DailyCounts.Count);
+        Assert.Equal(31, vm.DaysHeader.Count);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_ExportAfterPickerChange_WritesTheShownMonth()
+    {
+        var vm = await GenerateAsync(5);
+        vm.SelectedMonth = 6;
+        var last = vm.RosterRows.SelectMany(row => row.Cells).First(c => c.Day == 31 && c.ShiftCode != ShiftCodes.Off);
+        string target = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            vm.ExportScheduleToExcel(target);
+            var imported = new Services.Excel.RosterExcelService().ImportScheduleFromExcel(target, 2026, 5, vm.StaffList);
+
+            Assert.Equal(last.ShiftCode, imported[last.StaffId][31]);
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+    }
+
+    [Fact]
     public void RosterCell_WithoutRoster_DoesNotChangeShift()
     {
         var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);

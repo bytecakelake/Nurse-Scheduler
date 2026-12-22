@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "스케줄 파일 저장",
-            SuggestedFileName = $"NurseSchedule_{rosterViewModel.SelectedYear}_{rosterViewModel.SelectedMonth:D2}.xlsx",
+            SuggestedFileName = $"NurseSchedule_{rosterViewModel.ShownYear}_{rosterViewModel.ShownMonth:D2}.xlsx",
             FileTypeChoices =
             [
                 new FilePickerFileType("엑셀 파일")
