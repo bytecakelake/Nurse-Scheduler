@@ -92,8 +92,8 @@ jobs:
       release: ${{ steps.version.outputs.release }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -152,8 +152,8 @@ jobs:
           - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
           - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -183,7 +183,7 @@ jobs:
           -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
           -OutDir "NurseScheduler/native/${{ matrix.rid }}"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ortools-sat-${{ matrix.rid }}
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -219,14 +219,14 @@ jobs:
       # 업데이트 채널: 안정판은 <rid>, 시험판은 <rid>-beta. 앱의 VelopackAppUpdater.BetaChannelSuffix와 맞춘다.
       CHANNEL: ${{ matrix.rid }}${{ needs.test.outputs.prerelease == 'true' && '-beta' || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.build != 'false'
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: needs.changes.outputs.build != 'false'
         with:
           global-json-file: global.json
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.changes.outputs.build != 'false' && matrix.sat
         with:
           name: ortools-sat-${{ matrix.rid }}
@@ -328,7 +328,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changes.outputs.build != 'false'
         with:
           name: velopack-${{ matrix.rid }}
@@ -352,13 +352,13 @@ jobs:
       PRERELEASE: ${{ needs.test.outputs.prerelease }}
     steps:
       # 릴리즈 노트에 직전 태그 이후의 커밋을 적으려고 태그까지 모두 받는다.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: velopack-*
@@ -444,7 +444,7 @@ jobs:
           echo "증명할 파일 $(wc -l <<<"$files")개"
 
       - name: Attest build provenance
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: attest-files/*
 
