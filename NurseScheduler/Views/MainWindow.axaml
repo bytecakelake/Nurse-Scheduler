@@ -22,7 +22,7 @@
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- 상단 앱 바 -->
         <Border Grid.Row="0" Background="{DynamicResource MaterialPrimaryMidBrush}" Padding="20,10"
-                BoxShadow="0 2 4 0 #26000000">
+                BoxShadow="{StaticResource AppBarShadow}">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="24" Height="24"
