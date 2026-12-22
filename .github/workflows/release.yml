@@ -32,6 +32,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       build: ${{ steps.detect.outputs.build }}
     steps:
@@ -71,6 +72,12 @@ jobs:
               [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ && "$AFTER" =~ ^[0-9a-f]{40}$ ]] \
                 || run_all "푸시 범위($BEFORE..$AFTER)를 알 수 없어 전부 실행합니다."
 
+              # 직전 푸시(before)의 CI가 성공했을 때만 그 위의 차이로 판단한다. 실패, 취소(대기 중 교체 포함),
+              # 실행 없음([skip ci])이면 before까지의 코드가 검증되지 않았으므로 전부 실행한다.
+              prev=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?head_sha=$BEFORE&event=push&per_page=1" \
+                --jq '.workflow_runs[0].conclusion // ""') || run_all "직전 푸시의 CI 결과를 확인하지 못해 전부 실행합니다."
+              [ "$prev" = success ] || run_all "직전 푸시($BEFORE)의 CI가 성공하지 않아(${prev:-실행 없음}) 전부 실행합니다."
+
               # 현재 <Version>의 태그가 아직 없으면 이 푸시(또는 앞선 푸시)가 릴리즈가 된다. 전부 실행한다.
               # <Version>이 바뀐 푸시는 csproj가 바뀌므로 아래 분류에서도 빌드 대상이 된다.
               csproj=$(gh api "repos/$REPO/contents/NurseScheduler/NurseScheduler.csproj?ref=$AFTER" \
@@ -83,7 +90,7 @@ jobs:
               # 비교 API는 파일을 300개까지만 돌려준다. 그 이상이면 목록이 잘렸을 수 있다.
               compare=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER") \
                 || run_all "푸시 범위를 비교하지 못해 전부 실행합니다."
-              info=$(jq -r '[.status, (.files | length)] | @tsv' <<<"$compare") \
+              info=$(jq -r '[.status, (.files | if type == "array" then length else "?" end)] | @tsv' <<<"$compare") \
                 || run_all "비교 결과를 읽지 못해 전부 실행합니다."
               status=${info%%$'\t'*}
               count=${info##*$'\t'}
