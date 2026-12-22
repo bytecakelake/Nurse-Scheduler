@@ -148,6 +148,105 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(["0", "0", "0", "0", "3"], Enumerable.Range(0, 5).Select(i => Count(i, 30)));
     }
 
+    // 날짜 열의 셀을 (직원 행, 날짜)로 찾는다. 행 0은 머리글이다.
+    private (List<List<XlsxTestFile.Cell>> Rows, List<string> Header) ExportSampleStyled()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+        var rows = XlsxTestFile.ReadFirstSheetWithStyles(path);
+        return (rows, rows[0].Select(c => c.Text).ToList());
+    }
+
+    [Theory]
+    [InlineData(ShiftCodes.Evening, "FFFF9900", false, null)]
+    [InlineData(ShiftCodes.Night, "FFFFFF00", false, null)]
+    [InlineData(ShiftCodes.Mid, "FF2F5597", true, "FFFFFFFF")]
+    public void Export_ColorsShiftCellsAsRequired(string shift, string fill, bool bold, string? fontColor)
+    {
+        var (rows, header) = ExportSampleStyled();
+        var dayColumns = Enumerable.Range(1, Days).Select(d => header.IndexOf($"{d}일")).ToList();
+
+        var cells = rows.Skip(1).Take(Staff.Count)
+            .SelectMany(r => dayColumns.Select(c => r[c]))
+            .Where(c => c.Text == shift)
+            .ToList();
+
+        Assert.NotEmpty(cells);
+        Assert.All(cells, cell =>
+        {
+            Assert.Equal(fill, cell.Style.FillArgb);
+            Assert.Equal(bold, cell.Style.Bold);
+            if (fontColor is not null)
+            {
+                Assert.Equal(fontColor, cell.Style.FontArgb);
+            }
+            else
+            {
+                // 기본 글꼴 색을 유지한다. 흰 글씨는 M에만 쓴다.
+                Assert.NotEqual("FFFFFFFF", cell.Style.FontArgb);
+            }
+        });
+    }
+
+    [Fact]
+    public void Export_HighlightsOffAndWantedOffDifferentlyAndLeavesDayPlain()
+    {
+        var (rows, header) = ExportSampleStyled();
+        XlsxTestFile.CellStyle Style(int row, int day) => rows[row][header.IndexOf($"{day}일")].Style;
+
+        var day = Style(1, 1);       // D
+        var off = Style(1, 3);       // OFF
+        var wanted = Style(2, 4);    // W
+
+        Assert.Equal(ShiftCodes.Day, rows[1][header.IndexOf("1일")].Text);
+        Assert.Equal(ShiftCodes.Off, rows[1][header.IndexOf("3일")].Text);
+        Assert.Equal(ShiftCodes.WantedOff, rows[2][header.IndexOf("4일")].Text);
+
+        Assert.Null(day.FillArgb);
+        Assert.False(day.Bold);
+        Assert.NotNull(off.FillArgb);
+        Assert.NotNull(wanted.FillArgb);
+        Assert.NotEqual(off.FillArgb, wanted.FillArgb);
+        string[] shiftFills = ["FFFF9900", "FFFFFF00", "FF2F5597"];
+        Assert.DoesNotContain(off.FillArgb, shiftFills);
+        Assert.DoesNotContain(wanted.FillArgb, shiftFills);
+
+        // 이름처럼 날짜가 아닌 열은 근무 코드 색을 입히지 않는다.
+        Assert.Null(rows[1][header.IndexOf("이름")].Style.FillArgb);
+    }
+
+    [Fact]
+    public void Export_LeavesDailySummaryRowsUncolored()
+    {
+        var (rows, header) = ExportSampleStyled();
+
+        // 집계 칸의 숫자는 근무 코드가 아니므로 색이 없어야 한다.
+        var summary = rows.Skip(1 + Staff.Count).ToList();
+        Assert.Equal(5, summary.Count);
+        Assert.All(summary.SelectMany(r => r), cell => Assert.Null(cell.Style.FillArgb));
+        Assert.Equal("일일 OFF 수", summary[^1][header.IndexOf("이름")].Text);
+        Assert.Equal("3", summary[^1][header.IndexOf("30일")].Text);
+    }
+
+    [Fact]
+    public void Import_ReadsColoredExportBackToSameValues()
+    {
+        string path = NewPath();
+        var assignments = SampleAssignments();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
+        Assert.Contains(XlsxTestFile.ReadFirstSheetWithStyles(path).SelectMany(r => r), c => c.Style.FillArgb == "FF2F5597");
+
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        foreach (var staff in Staff)
+        {
+            for (int day = 1; day <= Days; day++)
+            {
+                Assert.Equal(assignments[staff.Id].GetValueOrDefault(day, ShiftCodes.Off), imported[staff.Id][day]);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(XlsxTestFile.StringStorage.Inline)]
     [InlineData(XlsxTestFile.StringStorage.Shared)] // 엑셀에서 저장한 파일의 일반적인 형식

@@ -25,19 +25,34 @@ public static class XlsxTestFile
         Shared,
     }
 
+    /// <summary>셀에 적용된 채우기 색, 굵기, 글자 색(ARGB 대문자). 값이 없으면 null이다.</summary>
+    public sealed record CellStyle(string? FillArgb, bool Bold, string? FontArgb);
+
+    public sealed record Cell(string Text, CellStyle Style);
+
+    private static readonly CellStyle PlainStyle = new(null, false, null);
+
     /// <summary>
     /// 첫 번째 시트를 행 목록으로 읽는다. 시트 위치는 workbook.xml의 관계를 따라 찾는다.
     /// 빠진 행과 열은 빈 문자열로 채운다.
     /// </summary>
-    public static List<List<string>> ReadFirstSheet(string path)
+    public static List<List<string>> ReadFirstSheet(string path) =>
+        ReadFirstSheetWithStyles(path).Select(row => row.Select(cell => cell.Text).ToList()).ToList();
+
+    /// <summary>
+    /// <see cref="ReadFirstSheet"/>와 같되, 각 셀의 스타일 번호를 styles.xml의
+    /// cellXfs, fills, fonts까지 따라가 채우기 색과 글꼴로 풀어 함께 돌려준다.
+    /// </summary>
+    public static List<List<Cell>> ReadFirstSheetWithStyles(string path)
     {
         using var archive = ZipFile.OpenRead(path);
         var sharedStrings = Load(archive, "xl/sharedStrings.xml")?.Root?.Elements(Main + "si")
             .Select(si => string.Concat(si.Descendants(Main + "t").Select(t => t.Value)))
             .ToList() ?? [];
+        var styles = ReadStyles(Load(archive, "xl/styles.xml"));
         var sheet = Load(archive, FirstSheetPath(archive)) ?? throw new InvalidDataException("첫 번째 시트 파일 없음");
 
-        var result = new List<List<string>>();
+        var result = new List<List<Cell>>();
         foreach (var row in sheet.Root!.Element(Main + "sheetData")!.Elements(Main + "row"))
         {
             // r은 1부터 시작하는 행 번호다. 없으면 바로 다음 행으로 본다.
@@ -47,16 +62,18 @@ public static class XlsxTestFile
                 result.Add([]);
             }
 
-            var cells = new List<string>();
+            var cells = new List<Cell>();
             foreach (var c in row.Elements(Main + "c"))
             {
                 int column = (string?)c.Attribute("r") is { } reference ? ColumnIndex(reference) : cells.Count;
                 while (cells.Count < column)
                 {
-                    cells.Add(string.Empty);
+                    cells.Add(new Cell(string.Empty, PlainStyle));
                 }
 
-                cells.Add(CellText(c, sharedStrings));
+                int styleIndex = (int?)c.Attribute("s") ?? 0;
+                var style = styleIndex < styles.Count ? styles[styleIndex] : PlainStyle;
+                cells.Add(new Cell(CellText(c, sharedStrings), style));
             }
 
             result.Add(cells);
@@ -201,6 +218,38 @@ public static class XlsxTestFile
 
         using var stream = entry.Open();
         return XDocument.Load(stream);
+    }
+
+    private static List<CellStyle> ReadStyles(XDocument? styles)
+    {
+        if (styles?.Root is not { } root)
+        {
+            return [];
+        }
+
+        var fonts = root.Element(Main + "fonts")?.Elements(Main + "font").ToList() ?? [];
+        var fills = root.Element(Main + "fills")?.Elements(Main + "fill").ToList() ?? [];
+        var result = new List<CellStyle>();
+        foreach (var xf in root.Element(Main + "cellXfs")?.Elements(Main + "xf") ?? [])
+        {
+            int fontId = (int?)xf.Attribute("fontId") ?? 0;
+            int fillId = (int?)xf.Attribute("fillId") ?? 0;
+            var font = fontId < fonts.Count ? fonts[fontId] : null;
+            var fill = fillId < fills.Count ? fills[fillId] : null;
+
+            string? fillArgb = null;
+            var pattern = fill?.Element(Main + "patternFill");
+            if ((string?)pattern?.Attribute("patternType") == "solid")
+            {
+                fillArgb = (string?)pattern.Element(Main + "fgColor")?.Attribute("rgb");
+            }
+
+            bool bold = font?.Element(Main + "b") is { } b && (string?)b.Attribute("val") is null or "1" or "true";
+            string? fontArgb = (string?)font?.Element(Main + "color")?.Attribute("rgb");
+            result.Add(new CellStyle(fillArgb?.ToUpperInvariant(), bold, fontArgb?.ToUpperInvariant()));
+        }
+
+        return result;
     }
 
     private static string CellText(XElement cell, List<string> sharedStrings)
