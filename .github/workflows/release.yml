@@ -388,7 +388,7 @@ jobs:
             fi
             # 이 채널의 파일만 고른다: …-<채널>-full.nupkg, -delta.nupkg, -Setup.exe/.pkg, -Portable.zip,
             # …-<채널>.AppImage, RELEASES-<채널>. win-x64가 win-x64-beta 파일을 고르지 않게 끝을 고정한다.
-            { grep -E -- "-$channel(-[A-Za-z]+\.[A-Za-z]+|\.AppImage)?\$" <<<"$assets" || true; } | while read -r name; do
+            { grep -E -- "-$channel(-(full|delta)\.nupkg|-Setup\.(exe|pkg)|-Portable\.zip|\.AppImage)?\$" <<<"$assets" || true; } | while read -r name; do
               gh release delete-asset "$TAG" "$name" -y
             done
             dotnet dnx -y vpk@1.2.161 -- upload github \
