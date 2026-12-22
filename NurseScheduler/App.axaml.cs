@@ -24,6 +24,7 @@ public partial class App : Application
             };
 
             // 새 버전 확인은 화면을 띄운 뒤 백그라운드로 한다. 실패해도 앱 사용에는 영향이 없다.
+            // 설치 파일로 설치하지 않은 실행(dotnet run)에서는 UpdateViewModel이 확인을 건너뛴다.
             _ = viewModel.UpdateVm.CheckAsync();
         }
 

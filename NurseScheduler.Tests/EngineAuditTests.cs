@@ -5,7 +5,7 @@ using Xunit;
 namespace NurseScheduler.Tests;
 
 /// <summary>
-/// 이슈 #13(희망 휴무가 많거나 인원이 줄면 규칙을 어긴 근무표가 나옴) 점검에서 찾은 결함의 회귀 테스트.
+/// 희망 휴무가 많거나 인원이 적을 때도 규칙을 지키고, 만들 수 없으면 원인을 알려 주는지 확인하는 테스트.
 /// </summary>
 public class EngineAuditTests
 {
@@ -96,7 +96,7 @@ public class EngineAuditTests
         // 결함: 이전에는 연속 근무 구간을 5일로 고정해, 최대 연속 근무일이 4가 아닌 직원에게 규칙이 맞게 걸리지 않았다.
         var staff = StandardStaff();
         staff[2].MaxConsecutiveDays = 3; // 박일반
-        staff[7].MaxConsecutiveDays = 5; // 장일반
+        staff[7].MaxConsecutiveDays = 2; // 장일반
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
         {
@@ -106,7 +106,40 @@ public class EngineAuditTests
         Assert.True(result.IsFeasible, result.ErrorMessage);
         Assert.Empty(result.Warnings);
         Assert.True(LongestRun(result.Assignments[3]) <= 3);
-        Assert.True(LongestRun(result.Assignments[8]) <= 5);
+        Assert.True(LongestRun(result.Assignments[8]) <= 2);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(4, 4)]
+    [InlineData(5, 4)]
+    [InlineData(7, 4)]
+    public void MaxConsecutiveDays_StaysWithinHardLimit(int value, int expected) =>
+        Assert.Equal(expected, new StaffMemberEntity { Name = "직원", MaxConsecutiveDays = value }.MaxConsecutiveDays);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Validator_WarnsOnlyBeyondOwnLimit(int limit)
+    {
+        // 전월 말일 근무(1일)에 이어 이번 달 1일부터 근무하는 경우: 한도까지는 경고가 없고 하루 더 하면 경고한다.
+        var staff = new List<StaffMemberEntity> { new() { Id = 2, Name = "이일반", MaxConsecutiveDays = limit } };
+        var carry = new Dictionary<uint, PreviousMonthCarryover> { [2] = CarryoverCalculator.Calculate(2, Month("D"), 30) };
+
+        List<int?> WarnedDays(int workDays) => RosterValidator.ValidateRoster(2026, 7, staff,
+                new Dictionary<uint, Dictionary<int, string>>
+                {
+                    [2] = Enumerable.Range(1, 31).ToDictionary(d => d, d => d <= workDays ? "D" : "OFF"),
+                }, carryover: carry)
+            .Where(w => w.RuleName == "최대 연속 근무일")
+            .Select(w => (int?)w.Day)
+            .ToList();
+
+        Assert.Empty(WarnedDays(limit - 1));
+        Assert.Equal([limit], WarnedDays(limit));
     }
 
     [Fact]
@@ -204,6 +237,29 @@ public class EngineAuditTests
 
         Assert.Contains(issues, i => i.StartsWith("[리더 밤 근무 자리 부족] 리더 '김리더'"));
     }
+
+    [Fact]
+    public void PreValidate_ReportsLeaderWhoCannotWorkTwoNightsInARow()
+    {
+        var staff = StandardStaff();
+        staff[0].MaxConsecutiveDays = 1; // 김리더
+
+        var issues = PreIssues(new ScheduleRequest
+        {
+            Year = 2026, Month = 6, StaffMembers = staff, LeaderNightDelegates = AllNonLeaders,
+        });
+
+        Assert.Contains(issues, i => i.StartsWith("[리더 연속 근무일] 리더 '김리더'"));
+    }
+
+    [Theory]
+    [InlineData(30, 1, 10)] // N 휴 휴 반복
+    [InlineData(30, 2, 16)] // N N 휴 휴 반복, 마지막 이틀은 N N
+    [InlineData(30, 3, 18)]
+    [InlineData(30, 4, 18)] // 밤 근무는 3일 연속까지
+    [InlineData(31, 3, 19)]
+    public void MaxNightsPerPerson_FollowsOwnLimit(int days, int maxRun, int expected) =>
+        Assert.Equal(expected, RosterMath.MaxNightsPerPerson(days, maxRun));
 
     [Fact]
     public void PreValidate_PassesStandardRoster() =>

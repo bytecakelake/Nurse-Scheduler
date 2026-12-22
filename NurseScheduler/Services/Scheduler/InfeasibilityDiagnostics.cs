@@ -73,12 +73,12 @@ public static class InfeasibilityDiagnostics
             else if (remaining > 0)
             {
                 int nightCapacity = delegates.Sum(s => Math.Min(
-                    RosterMath.MaxNightsPerPerson(days),
+                    RosterMath.MaxNightsPerPerson(days, s.MaxConsecutiveDays),
                     Math.Min(days - minOff, days - WantedOf(s.Id).Count)));
                 if (nightCapacity < remaining)
                 {
                     issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})이 " +
-                               $"밤 근무 {remaining}회를 맡아야 하는데, 밤 근무는 3일 연속까지이고 끝나면 이틀을 쉬어야 해서 최대 {nightCapacity}회만 가능합니다. " +
+                               $"밤 근무 {remaining}회를 맡아야 하는데, 연속 근무 제한과 밤 근무 뒤 이틀 휴무를 지키면 최대 {nightCapacity}회만 가능합니다. " +
                                "추가 밤 근무자를 더 선택해 주세요.");
                 }
             }
@@ -112,7 +112,11 @@ public static class InfeasibilityDiagnostics
             }
 
             // 8. 리더의 밤 근무 2일 연속 2번을 넣을 자리
-            if (s.Role == NurseRole.Leader && !HasRoomForLeaderNights(days, wanted))
+            if (s.Role == NurseRole.Leader && s.MaxConsecutiveDays < 2)
+            {
+                issues.Add($"[리더 연속 근무일] 리더 '{s.Name}'의 최대 연속 근무일이 {s.MaxConsecutiveDays}일이라 밤 근무 2일 연속을 맡을 수 없습니다. 2일 이상으로 바꿔 주세요.");
+            }
+            else if (s.Role == NurseRole.Leader && !HasRoomForLeaderNights(days, wanted))
             {
                 issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 희망 휴무({string.Join(", ", wanted.Order())}일) 때문에 " +
                            "밤 근무 2일 연속 2번과 그 뒤 이틀 휴무를 넣을 자리가 없습니다.");

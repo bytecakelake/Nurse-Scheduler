@@ -36,12 +36,15 @@ public static class RosterMath
     /// </summary>
     public static int MaxWorkDaysByConsecutiveLimit(int days, int maxRun)
     {
-        int run = Math.Max(1, maxRun);
-        return days - days / (run + 1);
+        return days - days / (maxRun + 1);
     }
 
     /// <summary>
-    /// 밤 근무만 놓고 본 1인 최대 횟수: 3일 연속까지, 끝나면 이틀 휴무(NNNOO 반복).
+    /// 밤 근무만 놓고 본 1인 최대 횟수: 3일(연속 근무 상한이 더 짧으면 그 일수) 연속까지, 끝나면 이틀 휴무(NNNOO 반복).
     /// </summary>
-    public static int MaxNightsPerPerson(int days) => 3 * (days / 5) + Math.Min(days % 5, 3);
+    public static int MaxNightsPerPerson(int days, int maxRun)
+    {
+        int block = Math.Min(3, maxRun);
+        return block * (days / (block + 2)) + Math.Min(days % (block + 2), block);
+    }
 }

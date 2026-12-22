@@ -36,7 +36,7 @@ public class CpSatSchedulerEngine
         if (!isValid)
         {
             result.IsFeasible = false;
-            result.ErrorMessage = "근무표를 만들 수 있는 조건이 갖춰지지 않았습니다. 아래 내용을 확인해 주세요.";
+            result.ErrorMessage = "스케줄을 만들 수 있는 조건이 갖춰지지 않았습니다. 아래 내용을 확인해 주세요.";
             result.DiagnosticBottlenecks = issues;
             return result;
         }
@@ -98,20 +98,20 @@ public class CpSatSchedulerEngine
         {
             result.IsFeasible = false;
             result.StoppedByUser = true;
-            result.ErrorMessage = "근무표를 하나도 찾기 전에 생성을 멈췄습니다.";
+            result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
         }
         else if (status == CpSolverStatus.Infeasible)
         {
             result.IsFeasible = false;
             result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다. 아래 조건이 서로 부딪힙니다.";
-            result.DiagnosticBottlenecks = FindConflicts(request);
+            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
         }
         else if (status == CpSolverStatus.Unknown)
         {
             result.IsFeasible = false;
             result.ErrorMessage =
                 $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
-            result.DiagnosticBottlenecks = FindConflicts(request);
+            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
         }
         else
         {
@@ -126,7 +126,7 @@ public class CpSatSchedulerEngine
     /// 사용자가 바꿀 수 있는 조건(희망 휴무, 추가 밤 근무자, 연속 근무 등)을 하나씩 켜고 끌 수 있게 만든 모델을 풀어,
     /// 함께 지킬 수 없는 조건 묶음을 찾는다.
     /// </summary>
-    internal static List<string> FindConflicts(ScheduleRequest request)
+    private static List<string> FindConflicts(ScheduleRequest request, CancellationToken cancellationToken)
     {
         var built = RosterModel.Build(request, diagnosticMode: true);
         var assumptions = built.Groups.Keys.ToList();
@@ -136,6 +136,7 @@ public class CpSatSchedulerEngine
         {
             StringParameters = $"max_time_in_seconds:{ConflictSearchSeconds:0.0} num_workers:1 random_seed:{request.RandomSeed}"
         };
+        using var stop = cancellationToken.Register(() => solver.StopSearch());
         var status = solver.Solve(built.Model);
 
         var messages = new List<string>();
@@ -179,9 +180,8 @@ public class CpSatSchedulerEngine
     /// - 리더는 두 팀의 리더끼리 비교한다.
     /// - 밤 근무는 리더가 4회로 고정이므로 팀 안의 추가 밤 근무자끼리만 비교한다.
     /// - M 근무는 두 팀 전체의 일반·신규끼리, 리더끼리 비교한다.
-    /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|.
+    /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|. 2명 미만인 그룹은 비교할 것이 없어 뺀다.
     /// </summary>
-    /// <summary>공정성 비교 그룹(근무 형태, 구성원). 2명 미만인 그룹은 비교할 것이 없어 뺀다.</summary>
     internal static List<(string Shift, List<StaffMemberEntity> Members)> FairnessGroups(ScheduleRequest request)
     {
         var staff = request.StaffMembers;
@@ -477,7 +477,7 @@ internal sealed class RosterModel
             request.Carryover.TryGetValue(staff.Id, out var carry);
 
             // 7. 연속 근무: 직원별 최대값까지(전월에서 이어진 날 포함). 길이 max+1인 모든 구간에 휴무가 하루 이상.
-            int maxRun = Math.Max(1, staff.MaxConsecutiveDays);
+            int maxRun = staff.MaxConsecutiveDays;
             var gRun = Group($"max_run_{staff.Id}", $"'{staff.Name}'의 연속 근무 최대 {maxRun}일(전월에서 이어진 날 포함)");
             for (int d = 1; d + maxRun <= days; d++)
             {

@@ -1,0 +1,20 @@
+name: 버그 신고
+description: 기대와 다르게 동작하는 문제
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작과 실제 동작
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 버전과 실행 환경
