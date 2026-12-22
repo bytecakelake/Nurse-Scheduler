@@ -20,6 +20,25 @@ Apache-2.0 for the packages referenced by the application). The
 `AvaloniaUI.DiagnosticsSupport` package is referenced for Debug builds only and
 is excluded from Release output.
 
+## Material.Avalonia (theme)
+
+- Source: Material.Avalonia (https://github.com/AvaloniaCommunity/Material.Avalonia),
+  copyright the Material.Avalonia contributors.
+- License: MIT.
+- The package's `Material.Styles.dll` embeds the Roboto font, copyright 2011
+  Google Inc., licensed under Apache-2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). The application overrides the
+  theme font with Pretendard, so Roboto is shipped but not used for any UI text.
+
+## Material.Icons.Avalonia (icons)
+
+- Source: Material.Icons (https://github.com/SKProCH/Material.Icons).
+- License: MIT.
+- The icon shapes are SVG path data taken from the Pictogrammers Material
+  Design Icons (https://pictogrammers.com/library/mdi/) and compiled into the
+  application. The icons are licensed under Apache-2.0
+  (https://github.com/Templarian/MaterialDesign/blob/master/LICENSE).
+
 ## Velopack installer and updater
 
 - Source: Velopack, copyright Velopack Ltd.

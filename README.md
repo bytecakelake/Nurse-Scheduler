@@ -61,7 +61,7 @@ v1.0.0은 이전 설치 방식(Inno Setup, 압축 파일)으로 배포해서 자
 
 ## 개발
 
-C# / .NET 10, [Avalonia UI](https://avaloniaui.net/), [Google OR-Tools](https://developers.google.com/optimization) CP-SAT, SQLite.Framework, [MiniExcel](https://github.com/mini-software/MiniExcel), [Velopack](https://github.com/velopack/velopack)을 쓰며 NativeAOT로 게시합니다. 빌드 방법은 [docs/development.md](docs/development.md)를 참고하세요.
+C# / .NET 10, [Avalonia UI](https://avaloniaui.net/), [Material.Avalonia](https://github.com/AvaloniaCommunity/Material.Avalonia), [Google OR-Tools](https://developers.google.com/optimization) CP-SAT, SQLite.Framework, [MiniExcel](https://github.com/mini-software/MiniExcel), [Velopack](https://github.com/velopack/velopack)을 쓰며 NativeAOT로 게시합니다. 빌드 방법은 [docs/development.md](docs/development.md)를 참고하세요.
 
 | 문서 | 내용 |
 |---|---|
