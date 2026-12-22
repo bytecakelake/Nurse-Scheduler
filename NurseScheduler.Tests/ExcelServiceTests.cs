@@ -172,8 +172,12 @@ public class ExcelServiceTests : IDisposable
             .ToList();
 
         Assert.NotEmpty(cells);
+        // 색을 입혀도 원래 서식(테두리)은 서식 없는 D 칸과 같아야 한다.
+        string? plainBorder = rows[1][header.IndexOf("1일")].Style.Border;
+        Assert.NotNull(plainBorder);
         Assert.All(cells, cell =>
         {
+            Assert.Equal(plainBorder, cell.Style.Border);
             Assert.Equal(fill, cell.Style.FillArgb);
             Assert.Equal(bold, cell.Style.Bold);
             if (fontColor is not null)
@@ -210,9 +214,104 @@ public class ExcelServiceTests : IDisposable
         string[] shiftFills = ["FFFF9900", "FFFFFF00", "FF2F5597"];
         Assert.DoesNotContain(off.FillArgb, shiftFills);
         Assert.DoesNotContain(wanted.FillArgb, shiftFills);
+        Assert.Equal(day.Border, off.Border);
+        Assert.Equal(day.Border, wanted.Border);
+    }
 
-        // 이름처럼 날짜가 아닌 열은 근무 코드 색을 입히지 않는다.
-        Assert.Null(rows[1][header.IndexOf("이름")].Style.FillArgb);
+    [Fact]
+    public void Export_DoesNotColorNonDayColumnsEvenWhenTheyLookLikeShiftCodes()
+    {
+        // 이름이 근무 코드와 같은 직원: 날짜 열이 아닌 이름 칸에는 색을 입히면 안 된다.
+        List<StaffMemberEntity> staff =
+        [
+            new() { Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, Team = NurseTeam.Team1 },
+            new() { Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, Team = NurseTeam.Team1 },
+        ];
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, staff, new Dictionary<uint, Dictionary<int, string>>
+        {
+            [1] = new() { [1] = ShiftCodes.Evening },
+            [2] = new() { [1] = ShiftCodes.Off },
+        });
+
+        var rows = XlsxTestFile.ReadFirstSheetWithStyles(path);
+        int nameColumn = rows[0].FindIndex(c => c.Text == "이름");
+        int dayColumn = rows[0].FindIndex(c => c.Text == "1일");
+
+        Assert.Equal(ShiftCodes.Evening, rows[1][nameColumn].Text);
+        Assert.Equal(ShiftCodes.Off, rows[2][nameColumn].Text);
+        Assert.Null(rows[1][nameColumn].Style.FillArgb);
+        Assert.Null(rows[2][nameColumn].Style.FillArgb);
+        // 같은 행의 날짜 칸에는 색이 입혀져 있어 위 검사가 빈 파일에서 통과한 것이 아님을 보인다.
+        Assert.NotNull(rows[1][dayColumn].Style.FillArgb);
+        Assert.NotNull(rows[2][dayColumn].Style.FillArgb);
+    }
+
+    [Fact]
+    public void Export_WritesStyleCountsMatchingChildElements()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+
+        Assert.Empty(XlsxTestFile.FindStyleCountMismatches(path));
+    }
+
+    [Fact]
+    public void Export_ToDirectoryPath_ThrowsAndKeepsExistingEntryWithoutTempFile()
+    {
+        string target = Path.Combine(_directory, "target.xlsx");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, "keep.txt"), "기존");
+
+        Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+
+        Assert.Equal("기존", File.ReadAllText(Path.Combine(target, "keep.txt")));
+        Assert.Equal(["target.xlsx"], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Export_ToLockedFile_ThrowsAndKeepsOldContentWithoutTempFile()
+    {
+        // 다른 프로그램이 쓰는 파일은 Windows에서만 교체가 막힌다. 유닉스는 열려 있어도 이름 바꾸기가 되므로 건너뛴다.
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string target = NewPath();
+        File.WriteAllText(target, "기존 내용");
+
+        using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+        }
+
+        Assert.Equal("기존 내용", File.ReadAllText(target));
+        Assert.Equal([Path.GetFileName(target)], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Export_ToReadOnlyFile_ThrowsAndKeepsOldContentWithoutTempFile()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string target = NewPath();
+        File.WriteAllText(target, "기존 내용");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => _service.ExportScheduleToExcel(target, Year, Month, Staff, SampleAssignments()));
+
+            Assert.Equal("기존 내용", File.ReadAllText(target));
+            Assert.Equal([Path.GetFileName(target)], Directory.GetFileSystemEntries(_directory).Select(Path.GetFileName));
+        }
+        finally
+        {
+            File.SetAttributes(target, FileAttributes.Normal);
+        }
     }
 
     [Fact]

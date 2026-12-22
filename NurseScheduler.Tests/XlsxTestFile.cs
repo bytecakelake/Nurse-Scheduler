@@ -25,12 +25,12 @@ public static class XlsxTestFile
         Shared,
     }
 
-    /// <summary>셀에 적용된 채우기 색, 굵기, 글자 색(ARGB 대문자). 값이 없으면 null이다.</summary>
-    public sealed record CellStyle(string? FillArgb, bool Bold, string? FontArgb);
+    /// <summary>셀에 적용된 채우기 색, 굵기, 글자 색(ARGB 대문자)과 테두리 정의(XML). 값이 없으면 null이다.</summary>
+    public sealed record CellStyle(string? FillArgb, bool Bold, string? FontArgb, string? Border);
 
     public sealed record Cell(string Text, CellStyle Style);
 
-    private static readonly CellStyle PlainStyle = new(null, false, null);
+    private static readonly CellStyle PlainStyle = new(null, false, null, null);
 
     /// <summary>
     /// 첫 번째 시트를 행 목록으로 읽는다. 시트 위치는 workbook.xml의 관계를 따라 찾는다.
@@ -71,8 +71,9 @@ public static class XlsxTestFile
                     cells.Add(new Cell(string.Empty, PlainStyle));
                 }
 
-                int styleIndex = (int?)c.Attribute("s") ?? 0;
-                var style = styleIndex < styles.Count ? styles[styleIndex] : PlainStyle;
+                var style = (int?)c.Attribute("s") is { } styleIndex
+                    ? styles.ElementAtOrDefault(styleIndex) ?? throw new InvalidDataException($"셀 {c.Attribute("r")}의 스타일 번호 {styleIndex}가 cellXfs 범위({styles.Count}개)를 벗어남")
+                    : PlainStyle;
                 cells.Add(new Cell(CellText(c, sharedStrings), style));
             }
 
@@ -220,6 +221,22 @@ public static class XlsxTestFile
         return XDocument.Load(stream);
     }
 
+    /// <summary>
+    /// styles.xml에서 count 속성이 실제 자식 요소 수와 다른 목록을 "이름: count=n, 실제=m" 형태로 돌려준다.
+    /// 엑셀은 이 값이 어긋난 파일을 복구 대상으로 본다.
+    /// </summary>
+    public static List<string> FindStyleCountMismatches(string path)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        var root = Load(archive, "xl/styles.xml")?.Root ?? throw new InvalidDataException("styles.xml 없음");
+        return root.Descendants()
+            .Where(e => e.Attribute("count") is not null)
+            .Select(e => (e.Name.LocalName, Count: (int)e.Attribute("count")!, Actual: e.Elements().Count()))
+            .Where(x => x.Count != x.Actual)
+            .Select(x => $"{x.LocalName}: count={x.Count}, 실제={x.Actual}")
+            .ToList();
+    }
+
     private static List<CellStyle> ReadStyles(XDocument? styles)
     {
         if (styles?.Root is not { } root)
@@ -229,6 +246,7 @@ public static class XlsxTestFile
 
         var fonts = root.Element(Main + "fonts")?.Elements(Main + "font").ToList() ?? [];
         var fills = root.Element(Main + "fills")?.Elements(Main + "fill").ToList() ?? [];
+        var borders = root.Element(Main + "borders")?.Elements(Main + "border").ToList() ?? [];
         var result = new List<CellStyle>();
         foreach (var xf in root.Element(Main + "cellXfs")?.Elements(Main + "xf") ?? [])
         {
@@ -236,6 +254,8 @@ public static class XlsxTestFile
             int fillId = (int?)xf.Attribute("fillId") ?? 0;
             var font = fontId < fonts.Count ? fonts[fontId] : null;
             var fill = fillId < fills.Count ? fills[fillId] : null;
+            int borderId = (int?)xf.Attribute("borderId") ?? 0;
+            string? border = borderId < borders.Count ? borders[borderId].ToString(SaveOptions.DisableFormatting) : null;
 
             string? fillArgb = null;
             var pattern = fill?.Element(Main + "patternFill");
@@ -246,7 +266,7 @@ public static class XlsxTestFile
 
             bool bold = font?.Element(Main + "b") is { } b && (string?)b.Attribute("val") is null or "1" or "true";
             string? fontArgb = (string?)font?.Element(Main + "color")?.Attribute("rgb");
-            result.Add(new CellStyle(fillArgb?.ToUpperInvariant(), bold, fontArgb?.ToUpperInvariant()));
+            result.Add(new CellStyle(fillArgb?.ToUpperInvariant(), bold, fontArgb?.ToUpperInvariant(), border));
         }
 
         return result;
