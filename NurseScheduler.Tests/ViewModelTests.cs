@@ -450,7 +450,17 @@ public class ViewModelTests : IDisposable
 
     [Fact]
     public void RosterCell_WithoutRoster_DoesNotChangeShift()
+    {
+        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);
 
+        Assert.Equal("/", cell.DisplayShiftCode);
+
+        cell.DisplayShiftCode = "D";
+
+        Assert.Equal(ShiftCodes.Off, cell.ShiftCode);
+    }
+
+    [Fact]
     public void RosterViewModel_ExportFailure_ShowsMessageInsteadOfThrowing()
     {
         var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
@@ -479,18 +489,6 @@ public class ViewModelTests : IDisposable
                 Directory.Delete(blockedTarget);
             }
         }
-    }
-
-    [Fact]
-    public void RosterCellViewModel_DisplaysOffAsSlashAndStoresOffCode()
-    {
-        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);
-
-        Assert.Equal("/", cell.DisplayShiftCode);
-
-        cell.DisplayShiftCode = "D";
-
-        Assert.Equal(ShiftCodes.Off, cell.ShiftCode);
     }
 
     public void Dispose()
