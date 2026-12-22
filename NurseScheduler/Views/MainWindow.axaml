@@ -82,9 +82,9 @@
                 <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
                     <Grid ColumnDefinitions="Auto, *, Auto">
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" Width="110"
+                            <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" Width="110" IsEnabled="{Binding !IsGenerating}"
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90"
+                            <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90" IsEnabled="{Binding !IsGenerating}"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
@@ -134,15 +134,17 @@
                                 <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="4" />
                             </StackPanel>
                         </Border>
-                        <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="x:String">
-                                    <Border Classes="banner error" Margin="0,0,0,6">
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" />
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ScrollViewer MaxHeight="160">
+                            <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Border Classes="banner error" Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" />
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </StackPanel>
 
                     <Border Grid.Column="1" Classes="card" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Top" MinWidth="220">
@@ -464,7 +466,7 @@
                             <StackPanel Spacing="4">
                                 <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
-                                <TextBlock Classes="caption" Text="* 기본값은 4일이며, 이후 하루 쉽니다." />
+                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">

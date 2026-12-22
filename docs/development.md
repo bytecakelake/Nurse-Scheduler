@@ -37,6 +37,24 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
 - 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰과 `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다.
 
+## 근무표 생성
+
+`Services/Scheduler/`는 다음 순서로 동작합니다.
+
+1. `InfeasibilityDiagnostics.PreValidate`가 입력만 보고 확실히 불가능한 조건을 찾습니다. 만들 수 있는 근무표를 막지 않도록 필요조건만 검사합니다.
+2. `RosterModel.Build`가 모든 규칙을 CP-SAT 제약으로 옮기고, `CpSatSchedulerEngine`이 공정성 목적을 더해 풉니다.
+3. `RosterValidator`가 결과를 다시 검사합니다. 모델에서 빠진 규칙을 찾는 안전망이므로 모델 코드를 함께 쓰지 않습니다.
+4. 근무표를 찾지 못하면 `FindConflicts`가 사용자가 바꿀 수 있는 조건마다 켜고 끄는 변수를 붙여 다시 풀고, 함께 지킬 수 없는 조건을 직원 이름과 희망 휴무 날짜로 알려 줍니다. 이 과정에서 근무표를 찾으면 그 근무표를 씁니다. 가장 작은 묶음이라는 보장은 없습니다.
+
+공정성은 비교 그룹 안에서 근무별 횟수를 고르게 나누는 것입니다. 직원별 총 근무일 수는 휴무를 고르게 나누는 하드 제약이 이미 맞춥니다.
+
+| 근무 | 비교 그룹 |
+|---|---|
+| `D` | 팀 안의 일반·신규, 두 팀의 리더 |
+| `E` | 팀 안의 일반·신규 |
+| `N` | 팀 안의 추가 밤 근무자 |
+| `M` | 두 팀 전체의 일반·신규, 두 팀의 리더 |
+
 ## 작업 원칙
 
 - 고치기 전에 관련 코드, 모델, 뷰모델, 화면, 프로젝트 파일, 테스트를 먼저 읽습니다.

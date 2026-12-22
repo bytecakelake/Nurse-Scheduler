@@ -272,6 +272,37 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
+    public void RosterViewModel_ExportFailure_ShowsMessageInsteadOfThrowing()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        string source = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        string blockedTarget = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}_dir");
+        try
+        {
+            // 내보낸 파일을 불러와 화면에 근무표를 채운다.
+            new Services.Excel.RosterExcelService().ExportScheduleToExcel(source, 2026, 5, vm.StaffList, new Dictionary<uint, Dictionary<int, string>>());
+            vm.ImportFromExcelCommand.Execute(source);
+            Assert.NotEmpty(vm.RosterRows);
+
+            // 폴더가 이미 있는 경로로는 저장할 수 없다.
+            Directory.CreateDirectory(blockedTarget);
+            vm.ExportScheduleToExcel(blockedTarget);
+
+            Assert.StartsWith("스케줄 파일을 저장하지 못했습니다.", vm.StatusMessage);
+            Assert.Empty(Directory.GetFileSystemEntries(blockedTarget));
+            Assert.Empty(Directory.GetFiles(Path.GetTempPath(), $".{Path.GetFileName(blockedTarget)}.*.tmp"));
+        }
+        finally
+        {
+            File.Delete(source);
+            if (Directory.Exists(blockedTarget))
+            {
+                Directory.Delete(blockedTarget);
+            }
+        }
+    }
+
+    [Fact]
     public void RosterCellViewModel_DisplaysOffAsSlashAndStoresOffCode()
     {
         var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);

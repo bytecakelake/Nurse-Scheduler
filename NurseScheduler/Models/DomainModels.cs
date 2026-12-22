@@ -74,7 +74,17 @@ public class StaffMemberEntity
     [Required]
     public NurseTeam Team { get; set; } = NurseTeam.Team1;
 
-    public int MaxConsecutiveDays { get; set; } = 4;
+    /// <summary>모든 직원에게 적용되는 연속 근무 상한(일).</summary>
+    public const int ConsecutiveDaysLimit = 4;
+
+    /// <summary>
+    /// 이 직원의 최대 연속 근무일. 상한보다 짧게만 정할 수 있으며, 범위를 벗어난 값(예전 버전이 저장한 5~7일)은 범위 안으로 맞춘다.
+    /// </summary>
+    public int MaxConsecutiveDays
+    {
+        get;
+        set => field = Math.Clamp(value, 1, ConsecutiveDaysLimit);
+    } = ConsecutiveDaysLimit;
 
     public string RoleDisplayName => Role switch
     {
@@ -204,6 +214,11 @@ public class ScheduleResult
     /// 솔버가 공정성 목표의 최적임을 증명했는지(또는 공정성 보장 허용치 안에서 종료했는지).
     /// </summary>
     public bool IsOptimal { get; set; }
+
+    /// <summary>
+    /// 규칙만 지키고 근무 횟수는 고르게 맞추지 못한 근무표인지(시간 한도 안에 원인 찾기에서만 근무표가 나온 경우).
+    /// </summary>
+    public bool IsFairnessSkipped { get; set; }
 
     /// <summary>
     /// 사용자가 생성을 멈춰 그 시점의 최선해를 돌려받았는지.

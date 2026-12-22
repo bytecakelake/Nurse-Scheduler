@@ -5,139 +5,144 @@ using NurseScheduler.Models;
 
 namespace NurseScheduler.Services.Scheduler;
 
-public class InfeasibilityDiagnostics
+/// <summary>
+/// 솔버를 돌리기 전에, 입력만 보고도 확실히 불가능한 조건을 찾아 사람이 읽을 수 있게 알려 준다.
+/// 여기의 점검은 모두 "필요조건"이다. 통과하지 못하면 어떤 근무표도 만들 수 없고,
+/// 통과해도 불가능할 수 있다(그 경우 엔진이 솔버로 부딪히는 조건을 찾는다).
+/// </summary>
+public static class InfeasibilityDiagnostics
 {
     public static (bool IsValid, List<string> Issues) PreValidate(ScheduleRequest request)
     {
         var issues = new List<string>();
-        int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        var staff = request.StaffMembers;
+        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count);
 
-        var team1Staff = request.StaffMembers.Where(s => s.Team == NurseTeam.Team1).ToList();
-        var team2Staff = request.StaffMembers.Where(s => s.Team == NurseTeam.Team2).ToList();
+        var wantedByStaff = request.WantedRequests
+            .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
+            .GroupBy(w => w.StaffMemberId)
+            .ToDictionary(g => g.Key, g => g.Select(w => w.Day).ToHashSet());
+        HashSet<int> WantedOf(uint id) => wantedByStaff.TryGetValue(id, out var set) ? set : [];
 
-        // 1. Staff capacity checks
-        if (team1Staff.Count < 3)
+        foreach (var team in new[] { NurseTeam.Team1, NurseTeam.Team2 })
         {
-            issues.Add($"[1팀 인력 부족] 1팀에는 간호사가 3명 이상 있어야 합니다(현재 {team1Staff.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
-        }
-        if (team2Staff.Count < 3)
-        {
-            issues.Add($"[2팀 인력 부족] 2팀에는 간호사가 3명 이상 있어야 합니다(현재 {team2Staff.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
-        }
+            string teamName = TeamName(team);
+            var members = staff.Where(s => s.Team == team).ToList();
+            var leaders = members.Where(s => s.Role == NurseRole.Leader).ToList();
+            var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
-        var team1Leaders = team1Staff.Where(s => s.Role == NurseRole.Leader).ToList();
-        var team2Leaders = team2Staff.Where(s => s.Role == NurseRole.Leader).ToList();
-
-        // 2. Leader constraints check: Leaders cannot work E. If all members in a team are Leaders, E cannot be covered.
-        var team1NonLeaders = team1Staff.Where(s => s.Role != NurseRole.Leader).ToList();
-        var team2NonLeaders = team2Staff.Where(s => s.Role != NurseRole.Leader).ToList();
-
-        if (team1NonLeaders.Count == 0 && team1Staff.Count > 0)
-        {
-            issues.Add("[1팀 역할 구성] 1팀에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
-        }
-        if (team2NonLeaders.Count == 0 && team2Staff.Count > 0)
-        {
-            issues.Add("[2팀 역할 구성] 2팀에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
-        }
-
-        // 3. Night shifts capacity check
-        // Total night shifts required in month = 2 * daysInMonth (1 per team per day)
-        // Leaders must do exactly 4 nights each.
-        int totalNightRequired = 2 * daysInMonth;
-        int leaderNightCapacity = (team1Leaders.Count + team2Leaders.Count) * 4;
-        int delegateNightNeeded = totalNightRequired - leaderNightCapacity;
-
-        var delegates = request.StaffMembers.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
-        var nonLeaderDelegates = delegates.Where(s => s.Role != NurseRole.Leader).ToList();
-
-        if (delegateNightNeeded > 0 && nonLeaderDelegates.Count == 0)
-        {
-            issues.Add($"[추가 밤 근무자 미지정] 이번 달 밤 근무 {totalNightRequired}회 중 리더가 4회씩 맡는 {leaderNightCapacity}회를 빼면 {delegateNightNeeded}회가 남습니다. 남은 밤 근무를 맡을 일반·신규 간호사를 추가 밤 근무자로 선택해 주세요.");
-        }
-
-        // 4. Daily wanted-off density check
-        var wantedByDayTeam = new Dictionary<(int Day, NurseTeam Team), int>();
-        foreach (var w in request.WantedRequests)
-        {
-            if (w.Year == request.Year && w.Month == request.Month)
+            // 1. 팀 인원: 매일 낮·저녁·밤에 1명씩
+            if (members.Count < 3)
             {
-                var staff = request.StaffMembers.FirstOrDefault(s => s.Id == w.StaffMemberId);
-                if (staff != null)
+                issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
+                continue;
+            }
+
+            // 2. 리더는 저녁 근무를 하지 않는다
+            if (nonLeaders.Count == 0)
+            {
+                issues.Add($"[{teamName} 역할 구성] {teamName}에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
+            }
+
+            // 3. 팀 근무 용량: 휴무를 전 직원에게 고르게 나누면 1인당 근무 상한이 정해진다.
+            int needed = 3 * days;
+            int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, s.MaxConsecutiveDays)));
+            if (capacity < needed)
+            {
+                issues.Add($"[{teamName} 근무 인원 부족] {teamName}은 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
+                           $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
+                           $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.");
+            }
+
+            // 4. 팀 밤 근무: 리더가 4회씩, 나머지는 이 팀의 추가 밤 근무자만 맡는다.
+            int leaderNights = leaders.Count * 4;
+            if (leaderNights > days)
+            {
+                issues.Add($"[{teamName} 리더 수] {teamName} 리더 {leaders.Count}명이 4회씩 밤 근무를 하면 {leaderNights}회로, 한 달 밤 근무 {days}회보다 많습니다.");
+                continue;
+            }
+
+            int remaining = days - leaderNights;
+            var delegates = nonLeaders.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+            if (remaining > 0 && delegates.Count == 0)
+            {
+                issues.Add($"[{teamName} 추가 밤 근무자 없음] {teamName} 밤 근무 {days}회 중 리더가 맡는 {leaderNights}회를 빼면 {remaining}회가 남습니다. " +
+                           $"{teamName}의 일반·신규 간호사 중에서 추가 밤 근무자를 선택해 주세요(다른 팀 사람은 이 팀 밤 근무를 맡을 수 없습니다).");
+            }
+            else if (remaining > 0)
+            {
+                int nightCapacity = delegates.Sum(s => Math.Min(
+                    RosterMath.MaxNightsPerPerson(days, s.MaxConsecutiveDays),
+                    Math.Min(days - minOff, days - WantedOf(s.Id).Count)));
+                if (nightCapacity < remaining)
                 {
-                    var key = (w.Day, staff.Team);
-                    wantedByDayTeam[key] = wantedByDayTeam.GetValueOrDefault(key, 0) + 1;
+                    issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})이 " +
+                               $"밤 근무 {remaining}회를 맡아야 하는데, 연속 근무 제한과 밤 근무 뒤 이틀 휴무를 지키면 최대 {nightCapacity}회만 가능합니다. " +
+                               "추가 밤 근무자를 더 선택해 주세요.");
+                }
+            }
+
+            // 5. 날짜별 희망 휴무 겹침: 그날 근무할 사람이 3명 미만
+            for (int d = 1; d <= days; d++)
+            {
+                int off = members.Count(s => WantedOf(s.Id).Contains(d));
+                if (off > 0 && members.Count - off < 3)
+                {
+                    issues.Add($"[희망 휴무 겹침] {d}일 {teamName} 희망 휴무가 {off}명이라 근무할 수 있는 사람이 {members.Count - off}명뿐입니다. 낮·저녁·밤에 1명씩, 최소 3명이 필요합니다.");
                 }
             }
         }
 
-        foreach (var (key, count) in wantedByDayTeam)
+        foreach (var s in staff)
         {
-            var totalInTeam = key.Team == NurseTeam.Team1 ? team1Staff.Count : team2Staff.Count;
-            int available = totalInTeam - count;
-            // Needs at least 3 workers for D, E, N (and potentially +1 for M on Mon/Fri)
-            if (available < 3)
-            {
-                issues.Add($"[희망 휴무 겹침] {key.Day}일 {TeamName(key.Team)} 희망 휴무가 {count}명이라 근무할 수 있는 사람이 {available}명입니다. 낮·저녁·밤에 1명씩, 최소 3명이 필요합니다.");
-            }
-        }
+            var wanted = WantedOf(s.Id);
 
-        // 5. Carryover 4-consecutive work day check for Day 1
-        foreach (var staff in request.StaffMembers)
-        {
-            if (request.Carryover.TryGetValue(staff.Id, out var carry))
+            // 6. 희망 휴무가 월 휴무 상한보다 많다
+            if (wanted.Count > maxOff)
             {
-                if (carry.ConsecutiveWorkDaysAtMonthEnd >= 4)
-                {
-                    // Staff MUST have OFF on Day 1
-                    // Check if staff has wanted off or if team still has enough workers
-                }
+                issues.Add($"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 휴무를 전 직원에게 고르게 나누면 한 사람당 최대 {maxOff}일입니다.");
+            }
+
+            // 7. 전월 마지막 날 밤 근무 뒤 1일 희망 휴무
+            if (wanted.Contains(1) && request.Carryover.TryGetValue(s.Id, out var carry) &&
+                carry.Last4DaysShifts.LastOrDefault() == ShiftCodes.Night)
+            {
+                issues.Add($"[희망 휴무 전날 밤 근무] '{s.Name}'의 전월 마지막 근무가 밤 근무라 1일을 희망 휴무로 둘 수 없습니다(희망 휴무 전날 밤 근무 금지).");
+            }
+
+            // 8. 리더의 밤 근무 2일 연속 2번을 넣을 자리
+            if (s.Role == NurseRole.Leader && s.MaxConsecutiveDays < 2)
+            {
+                issues.Add($"[리더 연속 근무일] 리더 '{s.Name}'의 최대 연속 근무일이 {s.MaxConsecutiveDays}일이라 밤 근무 2일 연속을 맡을 수 없습니다. 2일 이상으로 바꿔 주세요.");
+            }
+            else if (s.Role == NurseRole.Leader && !HasRoomForLeaderNights(days, wanted))
+            {
+                issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 희망 휴무({string.Join(", ", wanted.Order())}일) 때문에 " +
+                           "밤 근무 2일 연속 2번과 그 뒤 이틀 휴무를 넣을 자리가 없습니다.");
             }
         }
 
         return (issues.Count == 0, issues);
     }
 
-    public static List<string> DiagnoseSolverFailure(ScheduleRequest request)
+    /// <summary>
+    /// 희망 휴무만 보고 리더의 밤 근무 블록(NN, 뒤로 이틀 휴무) 두 개를 겹치지 않게 넣을 수 있는지 확인한다.
+    /// 블록은 희망 휴무 날에 둘 수 없고, 블록 바로 다음 날도 희망 휴무이면 안 된다(희망 휴무 전날 밤 근무 금지).
+    /// </summary>
+    internal static bool HasRoomForLeaderNights(int days, IReadOnlySet<int> wanted)
     {
-        var diagnostics = new List<string>();
-        int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
-
-        diagnostics.Add("원인일 수 있는 항목:");
-
-        // Check leader night block feasibility
-        var leaders = request.StaffMembers.Where(s => s.Role == NurseRole.Leader).ToList();
-        foreach (var leader in leaders)
+        var starts = new List<int>();
+        for (int d = 1; d < days; d++)
         {
-            var leaderWanted = request.WantedRequests
-                .Where(w => w.StaffMemberId == leader.Id && w.Year == request.Year && w.Month == request.Month)
-                .Select(w => w.Day)
-                .ToHashSet();
-
-            if (leaderWanted.Count > (daysInMonth - 8))
+            if (!wanted.Contains(d) && !wanted.Contains(d + 1) && !wanted.Contains(d + 2))
             {
-                diagnostics.Add($"- 리더 '{leader.Name}'의 희망 휴무가 {leaderWanted.Count}일이라, 밤 근무 2일 연속 2번(총 4회)과 그 뒤 이틀 휴무를 넣을 자리가 부족합니다.");
+                starts.Add(d);
             }
         }
 
-        // Check night delegate count vs required nights
-        int totalNightRequired = 2 * daysInMonth;
-        int leaderNightCapacity = leaders.Count * 4;
-        int delegateNightNeeded = Math.Max(0, totalNightRequired - leaderNightCapacity);
-        var delegates = request.StaffMembers.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
-
-        if (delegates.Count > 0)
-        {
-            double nightsPerDelegate = (double)delegateNightNeeded / delegates.Count;
-            if (nightsPerDelegate > 15)
-            {
-                diagnostics.Add($"- 추가 밤 근무자 {delegates.Count}명이 밤 근무 {delegateNightNeeded}회를 나눠 맡아야 합니다(1인당 평균 {nightsPerDelegate:F1}회). 밤 근무는 3일 연속까지만 할 수 있고 끝나면 이틀을 쉬어야 하므로, 추가 밤 근무자를 더 선택해 주세요.");
-            }
-        }
-
-        diagnostics.Add("- 희망 휴무(W) 날짜를 일부 조정하거나 추가 밤 근무자를 더 선택한 뒤 다시 만들어 주세요.");
-
-        return diagnostics;
+        // 두 블록 사이에는 이틀 휴무가 필요하다: 두 번째 블록 시작 >= 첫 블록 시작 + 4
+        return starts.Count > 0 && starts.Any(p => starts.Any(q => q >= p + 4));
     }
 
     private static string TeamName(NurseTeam team) => team == NurseTeam.Team1 ? "1팀" : "2팀";
