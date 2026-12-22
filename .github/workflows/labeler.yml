@@ -22,6 +22,6 @@ jobs:
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v7
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         # sync-labels는 쓰지 않는다. 켜면 사람이 붙인 chore·ci 같은 라벨이
         # 규칙과 맞지 않을 때 제거된다. 대신 한 번 붙은 라벨은 자동으로 떼지 않는다.
