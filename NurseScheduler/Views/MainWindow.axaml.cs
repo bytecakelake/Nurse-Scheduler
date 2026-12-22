@@ -1,8 +1,10 @@
 using System;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using NurseScheduler.ViewModels;
 
 namespace NurseScheduler.Views;
@@ -18,12 +20,20 @@ public partial class MainWindow : Window
         AddHandler(LostFocusEvent, CellLostFocus);
     }
 
-    // Enter로도 입력을 마칠 수 있게 다음 칸으로 포커스를 옮긴다.
+    // Enter로 입력을 반영하고 같은 행의 다음 날 칸으로 옮긴다. 마지막 날이면 포커스는 그대로 둔다.
+    // 포커스 이동을 화면 탐색에 맡기면 경고 목록이나 탭 버튼으로 가 버려 다음 Enter가 근무표를 잃게 한다.
     private void CellKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && e.Source is TextBox { DataContext: RosterCellViewModel })
+        if (e.Key == Key.Enter && e.Source is TextBox { DataContext: RosterCellViewModel cell } box)
         {
-            FocusManager?.TryMoveFocus(NavigationDirection.Next);
+            BindingOperations.GetBindingExpressionBase(box, TextBox.TextProperty)?.UpdateSource();
+            box.Text = cell.DisplayShiftCode;
+            if (box.FindAncestorOfType<ItemsControl>() is { } cells &&
+                cells.ContainerFromIndex(cells.IndexFromContainer(cells.ContainerFromItem(cell)!) + 1) is { } next)
+            {
+                next.FindDescendantOfType<TextBox>()?.Focus(NavigationMethod.Tab);
+            }
+
             e.Handled = true;
         }
     }
