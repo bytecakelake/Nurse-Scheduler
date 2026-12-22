@@ -684,18 +684,94 @@ public partial class RosterViewModel : ViewModelBase
         ExportToExcel(targetPath);
     }
 
+    public void ImportScheduleFromExcel(string sourcePath)
+    {
+        ImportFromExcel(sourcePath);
+    }
+
+    // 불러온 근무표는 확정본이 아니라 후보다. 쓸 만한 내용이 없으면 화면의 근무표를 그대로 둔다.
     [RelayCommand]
     private void ImportFromExcel(string filePath)
     {
-        if (!System.IO.File.Exists(filePath))
+        if (IsGenerating)
         {
-            StatusMessage = "지정한 파일이 존재하지 않습니다.";
+            SetStatus("스케줄을 계산하는 중에는 파일을 불러올 수 없습니다.", isError: true);
             return;
         }
 
-        var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
-        DisplaySchedule(assignments);
+        if (!System.IO.File.Exists(filePath))
+        {
+            SetStatus("지정한 파일이 존재하지 않습니다.", isError: true);
+            return;
+        }
+
+        RosterImportResult result;
+        try
+        {
+            result = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
+        }
+        catch (RosterImportException e)
+        {
+            SetStatus($"{e.Message} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {filePath} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
+
+        // 희망 휴무로 신청하지 않은 날의 W는 직접 고칠 때와 같이 받아들이지 않고 휴무로 둔다.
+        var wantedDays = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth)
+            .Select(item => (item.StaffMemberId, item.Day))
+            .ToHashSet();
+        var unrequestedWanted = new List<string>();
+        foreach (var (staffId, dayMap) in result.Assignments)
+        {
+            foreach (var day in dayMap.Where(pair => pair.Value == ShiftCodes.WantedOff && !wantedDays.Contains((staffId, pair.Key))).Select(pair => pair.Key).ToList())
+            {
+                dayMap[day] = ShiftCodes.Off;
+                unrequestedWanted.Add($"{StaffList.First(s => s.Id == staffId).Name} {day}일");
+            }
+        }
+
+        DisplaySchedule(result.Assignments);
         HasCandidate = true;
-        StatusMessage = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}";
+        HasConfirmedSchedule = false;
+        DiagnosticBottlenecks.Clear();
+
+        var notes = new List<string>();
+        AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
+        AddNote(notes, "같은 직원이 또 나와 건너뛴 행", result.DuplicateRows);
+        AddNote(notes, "파일에 없어 휴무로 채운 직원", result.MissingStaff.Select(s => s.Name).ToList());
+        AddNote(notes, "알 수 없는 근무 코드라 휴무로 읽은 칸", result.UnknownCodes);
+        AddNote(notes, "희망 휴무로 신청하지 않아 휴무로 읽은 W", unrequestedWanted);
+
+        string message = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}. 확정 전의 후보이니 확인 후 '스케줄 확정'을 누르세요.";
+        if (notes.Count > 0)
+        {
+            message += " " + string.Join(" ", notes);
+        }
+
+        if (ValidationWarnings.Count > 0)
+        {
+            message += $" 확인할 내용 {ValidationWarnings.Count}건이 있습니다.";
+        }
+
+        SetStatus(message, isError: notes.Count > 0);
+    }
+
+    // 건너뛴 항목을 모두 늘어놓으면 배너가 길어지므로 앞의 3개만 보이고 나머지는 개수로 알린다.
+    private static void AddNote(List<string> notes, string title, IReadOnlyList<string> items)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        string shown = string.Join(", ", items.Take(3));
+        notes.Add(items.Count > 3
+            ? $"{title}: {shown} 외 {items.Count - 3}건."
+            : $"{title}: {shown}.");
     }
 }

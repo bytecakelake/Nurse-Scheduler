@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
 using NurseScheduler.ViewModels;
 using Xunit;
 
@@ -491,9 +492,352 @@ public class ViewModelTests : IDisposable
         }
     }
 
+    private readonly List<string> _files = [];
+
+    private string NewXlsx()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        _files.Add(path);
+        return path;
+    }
+
+    // 직원 행(ID, 이름, 1일~N일)을 담은 엑셀 파일을 만든다. 근무를 따로 적지 않은 날은 OFF다.
+    private string WriteRosterFile(int days, params (string Id, string Name, string[] Shifts)[] rows)
+    {
+        string path = NewXlsx();
+        List<string?> header = ["ID", "이름", .. Enumerable.Range(1, days).Select(d => $"{d}일")];
+        var lines = new List<IReadOnlyList<string?>> { header };
+        lines.AddRange(rows.Select(row => (IReadOnlyList<string?>)(List<string?>)
+            [row.Id, row.Name, .. Enumerable.Range(1, days).Select(d => d <= row.Shifts.Length ? row.Shifts[d - 1] : ShiftCodes.Off)]));
+        XlsxTestFile.WriteSimpleSheet(path, lines);
+        return path;
+    }
+
+    private static List<(uint StaffId, int Day, string Code, bool Manual)> Snapshot(RosterViewModel vm) =>
+        vm.RosterRows.SelectMany(row => row.Cells.Select(c => (c.StaffId, c.Day, c.ShiftCode, c.IsManualEdit))).ToList();
+
+    private List<string> StaffSnapshot() =>
+        _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.Team}|{s.MaxConsecutiveDays}").ToList();
+
+    [Fact]
+    public async Task Import_ShowsFileAsUnconfirmedCandidate_AndRefreshesWarningsTotalsAndSummary()
+    {
+        var vm = await GenerateAsync(5);
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+        Assert.Empty(vm.ValidationWarnings);
+        var confirmedInDb = _dbService.GetConfirmedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
+        var first = vm.StaffList[0];
+        string[] shifts = ["D", "D", "N"];
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(31, (first.Id.ToString(), first.Name, shifts)));
+
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.True(vm.HasCandidate);
+        Assert.True(vm.IsUnconfirmedCandidate);
+        Assert.NotEmpty(vm.ValidationWarnings); // 거의 모두 OFF인 근무표라 일별 인원 위반이 나온다.
+        var row = vm.RosterRows.First(r => r.Staff.Id == first.Id);
+        Assert.Equal((2, 1, 3), (row.DCount, row.NCount, row.TotalWorkCount));
+        Assert.Equal([1, 1, 0], vm.SummaryRows[0].DailyCounts.Take(3));
+        Assert.Equal(1, vm.SummaryRows[2].DailyCounts[2]); // 3일 N
+        Assert.Contains($"확인할 내용 {vm.ValidationWarnings.Count}건", vm.StatusMessage);
+        // 저장된 확정본은 건드리지 않는다.
+        Assert.Equal(confirmedInDb, _dbService.GetConfirmedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)));
+    }
+
+    [Fact]
+    public async Task Import_ClearsEarlierDiagnosticsAndError()
+    {
+        var vm = await GenerateAsync(5);
+        vm.DiagnosticBottlenecks.Add("이전 진단");
+        vm.HasError = true;
+        var first = vm.StaffList[0];
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"])));
+
+        Assert.Empty(vm.DiagnosticBottlenecks);
+        Assert.Contains("불러왔습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_IsRefusedWhileGenerating_AndKeepsRoster()
+    {
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
+
+        vm.IsGenerating = true;
+        vm.ImportFromExcelCommand.Execute(path);
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Contains("계산하는 중", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_MissingFile_KeepsRosterAndShowsError()
+    {
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+
+        vm.ImportFromExcelCommand.Execute(NewXlsx());
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Contains("존재하지 않습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_LockedFile_KeepsRosterAndShowsError()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // 유닉스는 공유 모드로 읽기를 막지 않는다.
+        }
+
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            vm.ImportFromExcelCommand.Execute(path);
+        }
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Contains("읽지 못했습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_ReadOnlyOrUnreadableFile_KeepsRosterAndShowsError()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // 권한 비트는 유닉스에서만 쓴다.
+        }
+
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        if (Environment.UserName == "root")
+        {
+            return; // 루트는 권한과 관계없이 읽을 수 있다.
+        }
+
+        vm.ImportFromExcelCommand.Execute(path);
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Contains("읽지 못했습니다", vm.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData("text")]
+    [InlineData("truncated")]
+    [InlineData("columns")]
+    [InlineData("otherMonth")]
+    [InlineData("noStaff")]
+    public async Task Import_UnusableFile_KeepsRosterAndShowsReasonInKorean(string kind)
+    {
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+        var first = vm.StaffList[0];
+        string path = NewXlsx();
+        switch (kind)
+        {
+            case "text":
+                File.WriteAllText(path, "이름,ID\n");
+                break;
+            case "truncated":
+                new RosterExcelService().ExportScheduleToExcel(path, 2026, 5, vm.StaffList, new Dictionary<uint, Dictionary<int, string>>());
+                byte[] bytes = File.ReadAllBytes(path);
+                File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+                break;
+            case "columns":
+                XlsxTestFile.WriteSimpleSheet(path, [["직원", "메모"], ["김수간", "x"]]);
+                break;
+            case "otherMonth":
+                path = WriteRosterFile(30, (first.Id.ToString(), first.Name, ["D"]));
+                break;
+            default:
+                path = WriteRosterFile(31, ("9999", "모르는사람", ["D"]));
+                break;
+        }
+
+        vm.ImportFromExcelCommand.Execute(path);
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.True(vm.HasCandidate);
+        Assert.EndsWith("화면의 스케줄은 그대로 두었습니다.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_UnusableFile_KeepsConfirmedState()
+    {
+        var vm = await GenerateAsync(5);
+        vm.ConfirmScheduleCommand.Execute(null);
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(30));
+
+        Assert.True(vm.HasConfirmedSchedule);
+    }
+
+    [Fact]
+    public void Import_WithoutRoster_AndUnusableFile_LeavesScreenEmpty()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        vm.CheckAndLoadConfirmedSchedule();
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(30));
+
+        Assert.Empty(vm.RosterRows);
+        Assert.False(vm.HasCandidate);
+        Assert.True(vm.HasError);
+    }
+
+    [Fact]
+    public void Import_PartialFile_ImportsAndTellsWhatWasSkipped()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var (a, b) = (vm.StaffList[0], vm.StaffList[1]);
+        string path = WriteRosterFile(31,
+            (a.Id.ToString(), a.Name, ["D", "X"]),
+            ("9999", "모르는사람", ["N"]),
+            (a.Id.ToString(), a.Name, ["E"]));
+
+        vm.ImportFromExcelCommand.Execute(path);
+
+        Assert.True(vm.HasCandidate);
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.Equal([ShiftCodes.Day, ShiftCodes.Off], vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells.Take(2).Select(c => c.ShiftCode));
+        Assert.Contains("일치하는 직원이 없어 건너뛴 행: 모르는사람", vm.StatusMessage);
+        Assert.Contains("같은 직원이 또 나와 건너뛴 행: " + a.Name, vm.StatusMessage);
+        Assert.Contains($"알 수 없는 근무 코드라 휴무로 읽은 칸: {a.Name} 2일 'X'", vm.StatusMessage);
+        Assert.Contains("파일에 없어 휴무로 채운 직원: ", vm.StatusMessage);
+        Assert.Contains(b.Name, vm.StatusMessage);
+        Assert.True(vm.HasError); // 일부를 건너뛰었다는 알림도 오류 색으로 눈에 띄게 한다.
+        Assert.All(vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells, c => Assert.Equal(ShiftCodes.Off, c.ShiftCode));
+    }
+
+    [Fact]
+    public void Import_ManyMissingStaff_ListsFirstThreeAndCount()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var a = vm.StaffList[0];
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D"])));
+
+        Assert.Contains($"외 {vm.StaffList.Count - 1 - 3}건", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void Import_W_IsKeptOnRequestedDayAndReadAsOffOtherwise()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var a = vm.StaffList[0];
+        _dbService.SetWantedOff(a.Id, 2026, 5, 2);
+        string path = WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "W", "W"]));
+
+        vm.ImportFromExcelCommand.Execute(path);
+
+        var cells = vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells;
+        Assert.Equal([ShiftCodes.Day, ShiftCodes.WantedOff, ShiftCodes.Off], cells.Take(3).Select(c => c.ShiftCode));
+        Assert.Contains($"희망 휴무로 신청하지 않아 휴무로 읽은 W: {a.Name} 3일", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void Import_OffOnRequestedDay_IsShownAsW()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var a = vm.StaffList[0];
+        _dbService.SetWantedOff(a.Id, 2026, 5, 2);
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "OFF"])));
+
+        Assert.Equal(ShiftCodes.WantedOff, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[1].ShiftCode);
+    }
+
+    [Fact]
+    public async Task Import_NeverCreatesOrChangesStaff()
+    {
+        var vm = await GenerateAsync(5);
+        var before = StaffSnapshot();
+        var a = vm.StaffList[0];
+
+        vm.ImportFromExcelCommand.Execute(WriteRosterFile(31,
+            (a.Id.ToString(), "다른이름", ["D"]),
+            ("9999", "새직원", ["N"]),
+            ("", "또새직원", ["E"])));
+        new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }
+            .ImportFromExcelCommand.Execute(WriteRosterFile(30));
+
+        Assert.Equal(before, StaffSnapshot());
+        Assert.Equal(before.Count, vm.StaffList.Count);
+        Assert.Equal(before.Count, vm.RosterRows.Count);
+        Assert.Equal(a.Name, vm.RosterRows.First(r => r.Staff.Id == a.Id).Staff.Name);
+    }
+
+    [Fact]
+    public async Task ExportThenImport_RoundTripsShiftsIncludingWOffAndManualEdits()
+    {
+        _dbService.SetWantedOff(_dbService.GetAllStaff()[0].Id, 2026, 5, 10);
+        var source = await GenerateAsync(5);
+        var leader = source.RosterRows.First(r => r.Staff.Role == NurseRole.Leader);
+        // 직접 고친 칸은 값으로 파일에 담긴다(고쳤다는 표시는 파일에 담기지 않는다).
+        var edited = leader.Cells.First(c => c.ShiftCode == ShiftCodes.Day);
+        edited.DisplayShiftCode = "/";
+        var other = source.RosterRows.First(r => r.Staff.Role == NurseRole.General).Cells.First(c => c.ShiftCode == ShiftCodes.Off);
+        other.DisplayShiftCode = "m";
+        var expected = Snapshot(source).Select(c => (c.StaffId, c.Day, c.Code)).ToList();
+        Assert.Contains(expected, c => c.Code == ShiftCodes.WantedOff);
+        Assert.Contains(expected, c => c.Code == ShiftCodes.Off);
+        Assert.Equal(2, Snapshot(source).Count(c => c.Manual));
+        string path = NewXlsx();
+
+        source.ExportScheduleToExcel(path);
+        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        target.ImportScheduleFromExcel(path);
+
+        Assert.Equal(expected, Snapshot(target).Select(c => (c.StaffId, c.Day, c.Code)).ToList());
+        Assert.False(target.HasConfirmedSchedule);
+        Assert.True(target.IsUnconfirmedCandidate);
+        Assert.Equal(source.ValidationWarnings.Select(w => (w.StaffMemberId, w.Day, w.IsHardViolation)), target.ValidationWarnings.Select(w => (w.StaffMemberId, w.Day, w.IsHardViolation)));
+        Assert.Equal(source.SummaryRows.Select(r => r.DailyCounts.ToList()), target.SummaryRows.Select(r => r.DailyCounts.ToList()));
+        Assert.Equal(source.RosterRows.Select(r => (r.DCount, r.ECount, r.NCount, r.MCount, r.OffCount)), target.RosterRows.Select(r => (r.DCount, r.ECount, r.NCount, r.MCount, r.OffCount)));
+        Assert.DoesNotContain("건너뛴", target.StatusMessage);
+        Assert.False(target.HasError);
+    }
+
+    [Fact]
+    public async Task ImportedCandidate_CanBeConfirmedAfterwards()
+    {
+        var source = await GenerateAsync(5);
+        string path = NewXlsx();
+        source.ExportScheduleToExcel(path);
+        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+
+        target.ImportScheduleFromExcel(path);
+        Assert.False(target.HasConfirmedSchedule);
+        target.ConfirmScheduleCommand.Execute(null);
+
+        Assert.True(target.HasConfirmedSchedule);
+        Assert.Equal(source.StaffList.Count * 31, _dbService.GetConfirmedSchedule(2026, 5).Count);
+    }
+
     public void Dispose()
     {
         _dbService.Dispose();
+        foreach (var file in _files)
+        {
+            File.Delete(file);
+        }
+
         if (File.Exists(_testDbPath))
         {
             try { File.Delete(_testDbPath); } catch { }

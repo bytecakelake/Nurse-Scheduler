@@ -111,6 +111,13 @@
                                     <TextBlock Text="스케줄 확정" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
+                            <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding !IsGenerating}"
+                                    ToolTip.Tip="엑셀 파일의 근무표를 후보로 불러옵니다" AutomationProperties.Name="파일에서 불러오기">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileImportOutline}" Width="18" Height="18" />
+                                    <TextBlock Text="불러오기" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasCandidate}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileExcelOutline}" Width="18" Height="18" />
