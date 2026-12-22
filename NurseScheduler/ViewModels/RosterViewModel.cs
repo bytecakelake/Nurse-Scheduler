@@ -161,6 +161,10 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsUnconfirmedCandidate))]
     private bool _hasConfirmedSchedule;
 
+    // 실패 안내를 오류 색으로 보이기 위한 값. 진단 목록이 없는 실패도 포함한다.
+    [ObservableProperty]
+    private bool _hasError;
+
     // 화면의 "후보" 표시용. 확정 저장하기 전의 근무표다.
     public bool IsUnconfirmedCandidate => HasCandidate && !HasConfirmedSchedule;
 
@@ -276,6 +280,8 @@ public partial class RosterViewModel : ViewModelBase
             DisplaySchedule(assignments, manualEdits);
             HasConfirmedSchedule = true;
             HasCandidate = true;
+            HasError = false;
+            DiagnosticBottlenecks.Clear();
             StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.";
         }
         else
@@ -286,6 +292,7 @@ public partial class RosterViewModel : ViewModelBase
             SummaryRows.Clear();
             ValidationWarnings.Clear();
             DiagnosticBottlenecks.Clear();
+            HasError = false;
             StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.";
         }
     }
@@ -295,13 +302,16 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (StaffList.Count < 6)
         {
+            HasError = true;
             StatusMessage = "최소 6명 이상의 간호사가 필요합니다.";
             return;
         }
 
         IsGenerating = true;
-        // 생성 중에는 화면의 중간 결과를 확정·내보내기하지 못하게 한다.
+        // 생성 중에는 화면의 중간 결과를 확정·내보내기하지 못하고, 이전 확정본으로 보이지도 않게 한다.
         HasCandidate = false;
+        HasConfirmedSchedule = false;
+        HasError = false;
         RandomSeed = CreateSeed();
         StatusMessage = "스케줄을 계산하는 중입니다...";
         ValidationWarnings.Clear();
@@ -364,8 +374,12 @@ public partial class RosterViewModel : ViewModelBase
         }
         else
         {
-            HasCandidate = false;
-            StatusMessage = result.ErrorMessage ?? "스케줄 생성 실패";
+            // 실패해도 저장된 확정본은 그대로이므로 다시 불러와 화면과 저장 상태를 맞춘다.
+            CheckAndLoadConfirmedSchedule();
+            HasError = true;
+            StatusMessage = HasConfirmedSchedule
+                ? $"{result.ErrorMessage ?? "스케줄 생성 실패"} 저장된 확정 스케줄을 그대로 보여 줍니다."
+                : result.ErrorMessage ?? "스케줄 생성 실패";
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
