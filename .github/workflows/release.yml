@@ -22,7 +22,8 @@ env:
 
 jobs:
   # 워크플로는 항상 실행한다(on: paths 필터를 쓰면 필수 상태 검사가 보고되지 않아 PR이 막힌다).
-  # 대신 PR의 변경 파일을 먼저 확인해, 빌드·테스트·패키징과 무관한 변경이면 무거운 job을 건너뛴다.
+  # 대신 변경 파일을 먼저 확인해, 빌드·테스트·패키징과 무관한 변경이면 무거운 job을 건너뛴다.
+  # PR은 PR의 변경 파일, master 푸시는 푸시된 범위 전체(before..after)를 본다.
   # 건너뛰기는 build가 정확히 'false'일 때만 한다. 변경 확인이 실패해 값이 비면 전부 실행한다.
   # 조건으로 건너뛴 job은 GitHub에서 성공으로 보고되므로 필수 상태 검사를 막지 않는다.
   changes:
@@ -31,6 +32,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       build: ${{ steps.detect.outputs.build }}
     steps:
@@ -41,30 +43,68 @@ jobs:
           EVENT: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
-          # master 푸시와 수동 실행은 릴리즈로 이어질 수 있으므로 항상 전부 실행한다.
-          if [ "$EVENT" != "pull_request" ]; then
+          # 판단할 수 없으면 건너뛰지 않고 전부 실행한다.
+          run_all() {
+            echo "$1"
             echo "build=true" >> "$GITHUB_OUTPUT"
             exit 0
-          fi
+          }
 
-          # 파일 목록 API는 최대 3000개까지만 돌려준다. 목록이 잘렸을 수 있으면 분류하지 않고 전부 실행한다.
-          changed=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
-          case "$changed" in
-            ''|*[!0-9]*)
-              echo "변경 파일 수를 알 수 없어($changed) 전부 실행합니다."
-              echo "build=true" >> "$GITHUB_OUTPUT"
-              exit 0 ;;
+          case "$EVENT" in
+            pull_request)
+              # 파일 목록 API는 최대 3000개까지만 돌려준다. 목록이 잘렸을 수 있으면 분류하지 않고 전부 실행한다.
+              changed=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
+              case "$changed" in
+                ''|*[!0-9]*) run_all "변경 파일 수를 알 수 없어($changed) 전부 실행합니다." ;;
+              esac
+              [ "$changed" -lt 3000 ] || run_all "변경 파일 $changed개: 목록이 잘릴 수 있어 전부 실행합니다."
+
+              # 이름을 바꾼 파일은 옛 경로(previous_filename)도 함께 본다. 빌드 파일을 docs/로 옮겨도 빌드한다.
+              files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+                --jq '.[] | .filename, (.previous_filename // empty)') ;;
+
+            push)
+              # 릴리즈를 건너뛰면 안 된다. 푸시 범위를 모르면 전부 실행한다. 새 브랜치(before가 0),
+              # 강제 푸시(before가 after의 조상이 아님), API 오류, 파일 목록 한도 초과가 여기에 든다.
+              [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ && "$AFTER" =~ ^[0-9a-f]{40}$ ]] \
+                || run_all "푸시 범위($BEFORE..$AFTER)를 알 수 없어 전부 실행합니다."
+
+              # 직전 푸시(before)의 CI가 성공했을 때만 그 위의 차이로 판단한다. 실패, 취소(대기 중 교체 포함),
+              # 실행 없음([skip ci])이면 before까지의 코드가 검증되지 않았으므로 전부 실행한다.
+              prev=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?head_sha=$BEFORE&event=push&per_page=1" \
+                --jq '.workflow_runs[0].conclusion // ""') || run_all "직전 푸시의 CI 결과를 확인하지 못해 전부 실행합니다."
+              [ "$prev" = success ] || run_all "직전 푸시($BEFORE)의 CI가 성공하지 않아(${prev:-실행 없음}) 전부 실행합니다."
+
+              # 현재 <Version>의 태그가 아직 없으면 이 푸시(또는 앞선 푸시)가 릴리즈가 된다. 전부 실행한다.
+              # <Version>이 바뀐 푸시는 csproj가 바뀌므로 아래 분류에서도 빌드 대상이 된다.
+              csproj=$(gh api "repos/$REPO/contents/NurseScheduler/NurseScheduler.csproj?ref=$AFTER" \
+                -H 'Accept: application/vnd.github.raw+json') || run_all "csproj를 읽지 못해 전부 실행합니다."
+              base=$(grep -oPm1 '(?<=<Version>)[0-9][^<]*' <<<"$csproj" || true)
+              [[ "$base" =~ ^[0-9A-Za-z.+-]+$ ]] || run_all "<Version>을 읽지 못해 전부 실행합니다."
+              gh api "repos/$REPO/git/ref/tags/v$base" >/dev/null 2>&1 \
+                || run_all "v$base 태그가 없거나 확인하지 못해 릴리즈일 수 있으므로 전부 실행합니다."
+
+              # 비교 API는 파일을 300개까지만 돌려준다. 그 이상이면 목록이 잘렸을 수 있다.
+              compare=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER") \
+                || run_all "푸시 범위를 비교하지 못해 전부 실행합니다."
+              info=$(jq -r '[.status, (.files | if type == "array" then length else "?" end)] | @tsv' <<<"$compare") \
+                || run_all "비교 결과를 읽지 못해 전부 실행합니다."
+              status=${info%%$'\t'*}
+              count=${info##*$'\t'}
+              [ "$status" = ahead ] || run_all "푸시 범위의 상태가 '$status'라 전부 실행합니다."
+              case "$count" in
+                ''|*[!0-9]*) run_all "변경 파일 수를 알 수 없어($count) 전부 실행합니다." ;;
+              esac
+              [ "$count" -lt 300 ] || run_all "변경 파일 $count개: 목록이 잘릴 수 있어 전부 실행합니다."
+              files=$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$compare") ;;
+
+            # 수동 실행은 릴리즈로 이어질 수 있으므로 항상 전부 실행한다.
+            *) run_all "$EVENT: 전부 실행합니다." ;;
           esac
-          if [ "$changed" -ge 3000 ]; then
-            echo "변경 파일 $changed개: 목록이 잘릴 수 있어 전부 실행합니다."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
 
-          # 이름을 바꾼 파일은 옛 경로(previous_filename)도 함께 본다. 빌드 파일을 docs/로 옮겨도 빌드한다.
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)')
           build=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
@@ -92,8 +132,8 @@ jobs:
       release: ${{ steps.version.outputs.release }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -152,8 +192,8 @@ jobs:
           - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
           - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -183,7 +223,7 @@ jobs:
           -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
           -OutDir "NurseScheduler/native/${{ matrix.rid }}"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ortools-sat-${{ matrix.rid }}
           path: NurseScheduler/native/${{ matrix.rid }}
@@ -219,14 +259,14 @@ jobs:
       # 업데이트 채널: 안정판은 <rid>, 시험판은 <rid>-beta. 앱의 VelopackAppUpdater.BetaChannelSuffix와 맞춘다.
       CHANNEL: ${{ matrix.rid }}${{ needs.test.outputs.prerelease == 'true' && '-beta' || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.build != 'false'
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: needs.changes.outputs.build != 'false'
         with:
           global-json-file: global.json
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.changes.outputs.build != 'false' && matrix.sat
         with:
           name: ortools-sat-${{ matrix.rid }}
@@ -328,7 +368,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changes.outputs.build != 'false'
         with:
           name: velopack-${{ matrix.rid }}
@@ -340,21 +380,25 @@ jobs:
     if: needs.test.outputs.release == 'true'
     needs: [test, package]
     runs-on: ubuntu-latest
+    # 빌드 출처 증명(attestation)은 이 job의 마지막 단계에서만 만든다. 서명용 OIDC 토큰과 증명 저장 권한은
+    # 릴리즈 job에만 주고, 릴리즈가 아닌 빌드(PR 포함)는 이 job에 오지 않는다.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: v${{ needs.test.outputs.version }}
       PRERELEASE: ${{ needs.test.outputs.prerelease }}
     steps:
       # 릴리즈 노트에 직전 태그 이후의 커밋을 적으려고 태그까지 모두 받는다.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: velopack-*
@@ -412,6 +456,37 @@ jobs:
               --channel "$channel" --outputDir "$dir" \
               --tag "$TAG" --releaseName "NurseScheduler $TAG" --merge
           done
+
+      # 사용자가 내려받는 바이트 그대로 증명한다. 방금 빌드한 아티팩트가 아니라 릴리즈에 올라간 파일을
+      # 다시 받아서 증명하므로, 다시 실행해 건너뛴 채널(이전 실행이 올린 파일)도 실제 배포본과 일치한다.
+      # 공개하기 전에 만들어 두어, 증명 없이 공개된 릴리즈가 생기지 않게 한다. 실패하면 초안이 남고,
+      # 다시 실행하면 이미 올라간 채널은 건너뛰고 이 단계만 다시 한다(같은 파일의 증명이 겹쳐도 무해하다).
+      # 업데이트 목록(releases.<채널>.json, RELEASES-<채널>)은 내려받는 파일이 아니라 제외한다.
+      # 파일 종류는 위 "Upload Velopack channels"의 이름 목록과 같이 유지한다.
+      - name: Collect release files to attest
+        run: |
+          rm -rf attest-files
+          mkdir attest-files
+          gh release download "$TAG" --dir attest-files \
+            --pattern '*-full.nupkg' --pattern '*-delta.nupkg' \
+            --pattern '*-Setup.exe' --pattern '*-Setup.pkg' \
+            --pattern '*-Portable.zip' --pattern '*.AppImage'
+          files=$(ls attest-files)
+          # RID(채널)마다 설치 파일이 하나는 있어야 한다. 빠졌다면 증명하지 않고 멈춘다.
+          for dir in artifacts/velopack-*; do
+            channel=${dir#artifacts/velopack-}
+            [ "$PRERELEASE" = true ] && channel=$channel-beta
+            if ! grep -Eq -- "-$channel(-Setup\.(exe|pkg)|\.AppImage)\$" <<<"$files"; then
+              echo "::error::$channel: 릴리즈에 설치 파일이 없어 증명할 수 없습니다."
+              exit 1
+            fi
+          done
+          echo "증명할 파일 $(wc -l <<<"$files")개"
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: attest-files/*
 
       - name: Publish release
         # 시험판은 Pre-release로 공개하고 Latest로 표시하지 않는다.
