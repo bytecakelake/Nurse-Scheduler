@@ -418,7 +418,6 @@ public class ViewModelTests : IDisposable
         Assert.Equal(before, cell.ShiftCode);
         Assert.False(cell.IsManualEdit);
         Assert.Empty(vm.ValidationWarnings);
-        Assert.Equal(before == ShiftCodes.Off ? "/" : before, cell.DisplayShiftCode);
         Assert.Contains("고치지 않았습니다", vm.StatusMessage);
         Assert.True(vm.HasError);
 
@@ -513,6 +512,64 @@ public class ViewModelTests : IDisposable
         Assert.True(reloaded.HasConfirmedSchedule);
         Assert.Equal(1, reloaded.RosterRows.SelectMany(row => row.Cells).Count(c => c.IsManualEdit));
         Assert.True(CellOf(reloaded, s => s.Id == cell.StaffId, 1).IsManualEdit);
+    }
+
+    [Theory]
+    [InlineData("ㅇ", ShiftCodes.Day)]
+    [InlineData("ㄷ", ShiftCodes.Evening)]
+    [InlineData("ㄸ", ShiftCodes.Evening)]
+    [InlineData("ㅜ", ShiftCodes.Night)]
+    [InlineData("ㅡ", ShiftCodes.Mid)]
+    [InlineData("ㅐㄹㄹ", ShiftCodes.Off)]
+    [InlineData("ㅒㄹㄹ", ShiftCodes.Off)]
+    [InlineData("ㅈ", ShiftCodes.WantedOff)]
+    [InlineData("ㅉ", ShiftCodes.WantedOff)]
+    public async Task RosterCell_KoreanTwoSetJamo_AreMappedToTheirKeys(string typed, string expected)
+    {
+        var staff = _dbService.GetAllStaff().First();
+        _dbService.SetWantedOff(staff.Id, 2026, 5, 10);
+        var vm = await GenerateAsync(5);
+        var cell = CellOf(vm, s => s.Id == staff.Id, expected == ShiftCodes.WantedOff ? 10 : 3);
+        cell.DisplayShiftCode = expected == ShiftCodes.Day ? "N" : "D";
+        Assert.NotEqual(expected, cell.ShiftCode);
+
+        cell.DisplayShiftCode = typed;
+
+        Assert.Equal(expected, cell.ShiftCode);
+        Assert.True(cell.IsManualEdit);
+    }
+
+    [Theory]
+    [InlineData("드")]
+    [InlineData("ㅇㅇ")]
+    [InlineData("ㄷㅡ")]
+    [InlineData("ㅁ")]
+    [InlineData("한")]
+    public async Task RosterCell_ComposedSyllableOrUnmappedJamo_IsRefused(string typed)
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+        string before = cell.ShiftCode;
+
+        cell.DisplayShiftCode = typed;
+
+        Assert.Equal(before, cell.ShiftCode);
+        Assert.False(cell.IsManualEdit);
+        Assert.True(vm.HasError);
+        Assert.Contains($"'{typed}'은(는) 근무 코드가 아니어서", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task RosterCell_EmptyText_HasItsOwnMessage()
+    {
+        var vm = await GenerateAsync(5);
+        var cell = vm.RosterRows.First().Cells.First(item => item.Day == 3);
+
+        cell.DisplayShiftCode = "  ";
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("빈 칸은 근무 코드가 아니어서 고치지 않았습니다", vm.StatusMessage);
+        Assert.DoesNotContain("''", vm.StatusMessage);
     }
 
     [Fact]

@@ -455,6 +455,19 @@ public partial class RosterViewModel : ViewModelBase
         RunRealTimeValidation(wanted);
     }
 
+    // 두벌식 자판에서 근무 코드 키에 해당하는 자모. 한글 입력 상태로 쳐도 같은 코드로 받는다.
+    private static char KeyOf(char c) => c switch
+    {
+        'ㅇ' => 'D',
+        'ㄷ' or 'ㄸ' => 'E',
+        'ㅜ' => 'N',
+        'ㅡ' => 'M',
+        'ㅈ' or 'ㅉ' => 'W',
+        'ㅐ' or 'ㅒ' => 'O',
+        'ㄹ' => 'F',
+        _ => c,
+    };
+
     // 사용자가 셀에 입력한 글자를 받는 유일한 경로다. 받아들이면 수동 수정 표시, 행 합계, 일별 집계, 규칙 검사를 갱신한다.
     // 받아들이지 못한 글자는 근무표에 넣지 않고 상태 메시지로 이유를 알린다(칸의 글자는 화면이 저장된 값으로 되돌린다).
     public bool TryEditCell(RosterCellViewModel cell, string text)
@@ -471,11 +484,18 @@ public partial class RosterViewModel : ViewModelBase
             return false;
         }
 
-        string input = text.Trim().ToUpperInvariant();
+        string trimmed = text.Trim();
+        string input = new string(trimmed.Select(KeyOf).ToArray()).ToUpperInvariant();
         string code = input == "/" ? ShiftCodes.Off : input;
+        if (trimmed.Length == 0)
+        {
+            SetStatus("빈 칸은 근무 코드가 아니어서 고치지 않았습니다. 휴무는 OFF 또는 /를 입력해 주세요.", isError: true);
+            return false;
+        }
+
         if (!ShiftCodes.AllShifts.Contains(code) && code != ShiftCodes.WantedOff)
         {
-            SetStatus($"'{text.Trim()}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.", isError: true);
+            SetStatus($"'{trimmed}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.", isError: true);
             return false;
         }
 
