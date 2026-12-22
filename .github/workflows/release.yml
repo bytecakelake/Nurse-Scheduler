@@ -71,7 +71,7 @@ jobs:
             case "$f" in
               # 앱 빌드·테스트·패키지에 들어가지 않는 파일. 목록에 없는 파일은 모두 빌드 대상으로 본다.
               # LICENSE, NOTICE, THIRD_PARTY_NOTICES.md는 설치 파일에 포함되므로 여기 넣지 않는다.
-              docs/*|.agents/*|README.md|AGENTS.md|.coderabbit.yaml|.gitignore) ;;
+              docs/*|README.md|AGENTS.md|SECURITY.md|.coderabbit.yaml|.gitignore) ;;
               .github/labeler.yml|.github/dependabot.yml) ;;
               .github/workflows/labeler.yml|.github/workflows/dependabot-auto-merge.yml) ;;
               *) echo "빌드 대상 변경: $f"; build=true ;;
@@ -134,7 +134,7 @@ jobs:
     # CP-SAT만 담은 OR-Tools native(google-ortools-native)를 RID별로 빌드한다.
     # 처음부터 빌드하면 오래 걸리므로(4코어 기준 약 1시간, Windows는 더 김) 결과를 캐시하고,
     # OR-Tools 태그나 native/ortools-sat/의 빌드 스크립트가 바뀔 때만 다시 빌드한다.
-    # 자세한 내용은 docs/ortools-sat-only.md 참고.
+    # 자세한 내용은 docs/development.md의 "OR-Tools native" 참고.
     name: OR-Tools CP-SAT native (${{ matrix.rid }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
@@ -253,7 +253,7 @@ jobs:
 
       # 배포 파일은 Velopack(vpk)이 만든다. RID마다(시험판은 <rid>-beta) 채널을 나눠 서로의 업데이트를 받지 않게 한다.
       # 결과: 설치 파일(Windows Setup.exe, macOS .pkg, Linux AppImage), 이동식 zip, 업데이트 패키지(full/delta nupkg),
-      # 업데이트 목록(releases.<채널>.json). README의 "설치 프로그램 배포" 참고.
+      # 업데이트 목록(releases.<채널>.json). 파일 이름은 README의 "설치", 채널은 docs/releasing.md 참고.
       - name: Velopack prerequisites
         if: needs.changes.outputs.build != 'false' && matrix.kind != 'windows'
         run: |
@@ -346,7 +346,10 @@ jobs:
       TAG: v${{ needs.test.outputs.version }}
       PRERELEASE: ${{ needs.test.outputs.prerelease }}
     steps:
+      # 릴리즈 노트에 직전 태그 이후의 커밋을 적으려고 태그까지 모두 받는다.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
@@ -372,8 +375,19 @@ jobs:
           fi
           pre=()
           [ "$PRERELEASE" = true ] && pre=(--prerelease)
+          # 변경은 대부분 PR 없이 master에 바로 들어오므로, PR 목록 대신 직전 태그 이후의 커밋 제목으로 노트를 만든다.
+          # 안정판은 직전 안정판부터(시험판 태그 제외), 시험판은 직전 릴리즈(시험판 포함)부터 모은다.
+          git rev-parse -q --verify "$GITHUB_SHA^" >/dev/null || echo "::warning::직전 커밋이 없습니다(얕은 체크아웃?). 릴리즈 노트가 짧을 수 있습니다."
+          exclude=()
+          [ "$PRERELEASE" = true ] || exclude=(--exclude 'v*-*')
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "${exclude[@]}" "$GITHUB_SHA^" 2>/dev/null || true)
+          {
+            echo "## 변경 사항"
+            echo
+            git log --no-merges --format='- %s (%h)' "${prev:+$prev..}$GITHUB_SHA"
+          } > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --draft --target "$GITHUB_SHA" "${pre[@]}" \
-            --title "NurseScheduler $TAG" --generate-notes
+            --title "NurseScheduler $TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
       - name: Upload Velopack channels
         run: |

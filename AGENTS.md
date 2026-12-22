@@ -1,10 +1,17 @@
-# Repository Agent Instructions
+# Agent Instructions
 
-This repository contains the NurseScheduler desktop application. Before inspecting, planning, editing, testing, or reviewing any codebase file, you MUST read and apply:
+NurseScheduler is an Avalonia/.NET 10 desktop app that builds three-shift nurse rosters with OR-Tools CP-SAT and ships as NativeAOT builds via Velopack.
 
-- `.agents/skills/nurse-scheduler-requirements/SKILL.md`
-- `.agents/skills/nurse-scheduler-development/SKILL.md`
+Before planning, editing, testing, or reviewing code, read:
 
-The requirements skill is the authoritative domain specification. The development skill is the authoritative implementation workflow. Treat both skills' architecture boundaries, scheduling constraints, NativeAOT requirements, Excel/SQLite separation, decision points, and validation checklist as mandatory. When a task conflicts with those requirements or with the current project configuration, identify the conflict explicitly and preserve the stricter domain rule unless the user directs otherwise.
+- `docs/requirements.md`: the domain specification (roles, shifts, hard constraints, Excel format). It is authoritative; if code disagrees with it, the document wins.
+- `docs/development.md`: architecture boundaries, working rules, validation, OR-Tools native build.
+- `docs/releasing.md`: only when touching versions, packaging, or `.github/workflows/release.yml`.
 
-Do not modify generated `bin/` or `obj/` output as a solution. Keep changes focused, preserve unrelated user work, and run the narrowest relevant executable validation after each substantive edit.
+Non-negotiable rules:
+
+- Never relax a hard constraint into a soft preference to make a roster solvable; improve pre-checks and diagnostics instead.
+- Keep code and dependencies NativeAOT-compatible.
+- Staff data lives in SQLite only; MiniExcel is for monthly roster import/export only.
+- Keep changes focused, preserve unrelated changes in the working tree, follow local conventions, never edit `bin/` or `obj/`, and run the narrowest relevant build/test after each substantive edit.
+- Project documents are written in Korean.

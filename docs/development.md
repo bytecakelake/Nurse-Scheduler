@@ -1,0 +1,83 @@
+# 개발 안내
+
+코드를 고치거나 리뷰할 때 따르는 구조와 절차입니다. 도메인 규칙은 [requirements.md](requirements.md)를 따릅니다.
+
+## 빌드와 테스트
+
+.NET SDK 10.0.405 이상(10.0.x)이 필요합니다(`global.json`).
+
+```sh
+dotnet build NurseScheduler.slnx -c Release
+dotnet test NurseScheduler.slnx -c Release
+dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r <RID>   # NativeAOT
+```
+
+## 구조
+
+```text
+NurseScheduler/
+  Models/                  도메인 모델
+  Services/
+    DatabaseService.cs     SQLite 저장소
+    Excel/                 월간 근무표 엑셀 입출력
+    Scheduler/             CP-SAT 엔진, 규칙 검증, 불가능 조건 진단
+    Update/                Velopack 자동 업데이트(Velopack으로 패키징하지 않은 `dotnet run` 실행에서는 확인하지 않음)
+  ViewModels/              화면 로직
+  Views/                   Avalonia 화면
+NurseScheduler.Tests/      xUnit 테스트
+native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
+```
+
+계층 경계는 다음과 같습니다.
+
+- 스케줄링 규칙은 Avalonia 화면과 저장 코드에 두지 않습니다. 화면은 상태와 명령만 보여 주고 솔버·저장 규칙을 다시 구현하지 않습니다.
+- 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
+- 근무표 후보와 확정 근무표를 섞지 않습니다. 확정본만 저장하고, 직접 고칠 때도 규칙 검사를 거칩니다.
+- 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 후보, 확정, 검증 경고 상태를 모두 보여 줍니다.
+- 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다.
+
+## 작업 원칙
+
+- 고치기 전에 관련 코드, 모델, 뷰모델, 화면, 프로젝트 파일, 테스트를 먼저 읽습니다.
+- 변경은 해당 동작을 맡은 계층에서 가장 작게 합니다. 공용 계약을 바꾸면 모든 호출부와 테스트를 함께 고칩니다. 작업과 관계없는 변경은 건드리지 않고 주변 코드의 관례를 따릅니다.
+- 패키지나 프레임워크 버전을 가정하지 말고 프로젝트 파일을 확인합니다. 기존 의존성을 몰래 낮추거나 바꾸지 않습니다.
+- NativeAOT와 호환되게 씁니다. 리플렉션 중심 API, 런타임 코드 생성, 동적 어셈블리 로딩, 소스 생성이 아닌 직렬화기는 피하고, 꼭 필요하면 작은 어댑터 뒤에 두고 AOT에서 확인합니다.
+- 제약 때문에 근무표가 나오지 않으면 제약을 약하게 만들지 않습니다. 사전 검사와 진단을 개선해 충돌하는 입력을 알려 줍니다.
+- 요구사항에 적힌 기술·버전과 프로젝트 설정(csproj, `global.json`)이 다르면 프로젝트 설정을 기준으로 삼고 차이를 알립니다. 도메인 규칙은 코드가 아니라 [requirements.md](requirements.md)가 기준입니다.
+- `bin/`, `obj/` 출력은 고치지 않습니다.
+
+## 검증
+
+바꾼 부분에 가장 가까운 검사부터 실행하고 필요한 만큼 넓힙니다.
+
+- 빌드와 테스트: 위 명령. 빌드 경고 0을 유지합니다.
+- 솔버를 바꾸면: 역할 제한, 일별 인원, 희망 휴무 우선, 희망 휴무 전날 밤 근무 금지, 월 휴무 균등, 이월, 밤 근무 후 휴무, 근무 전환, 신규 직원 짝, 추가 밤 근무자, 시드 변화, 불가능 진단 테스트
+- 화면을 바꾸면: 직접 수정 시 실시간 검증과 확정 저장 테스트
+- 엑셀을 바꾸면: 값, 색상, 집계 행 왕복 테스트
+- 게시나 트리밍에 영향이 있으면: 해당 RID의 NativeAOT 게시. 확인하지 못한 AOT·플랫폼 가정은 따로 알립니다.
+
+## OR-Tools native
+
+배포 파일에는 공식 runtime 패키지(SCIP, HiGHS 등 포함, RID당 약 55~76MB) 대신, OR-Tools를 같은 버전으로 다시 빌드해 CP-SAT에 필요한 부분만 담은 `google-ortools-native`(약 7~11MB)가 들어갑니다. 공식 패키지가 없는 win-arm64도 이 방식으로 지원합니다.
+
+- 빌드: `native/ortools-sat/build.sh`(Linux, macOS), `build.ps1`(Windows). CI의 `ortools-sat` job이 RID별로 빌드해 캐시합니다. 처음부터 빌드하면 Linux 4코어 기준 약 1시간, Windows는 더 걸리고, `native/ortools-sat/` 안의 파일을 하나라도 바꾸면 캐시가 무효가 되어 5개 RID를 모두 다시 빌드합니다.
+- 로컬 확인: `native/ortools-sat/build.sh`(Windows는 `build.ps1`)로 만든 뒤 `dotnet test NurseScheduler.slnx -p:OrToolsSatOnly=true`.
+- 사용: `-p:OrToolsSatOnly=true`로 빌드하면 `NurseScheduler/OrToolsSatOnly.targets`가 공식 runtime 자산 대신 `NurseScheduler/native/<RID>/`의 파일을 씁니다. 기본값은 `false`(공식 패키지)입니다.
+- `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 씁니다.
+- `Google.OrTools`를 올릴 때는 csproj, `OrToolsSatOnly.targets`의 `OrToolsVersion`, `release.yml`의 `ORTOOLS_TAG`, `build.sh`·`build.ps1`의 기본 태그, 커밋 확인 조건의 태그, 커밋 고정값을 함께 바꿉니다.
+- Windows native는 MSVC 동적 런타임(`/MD`)을 써서 VC++ 2015–2022 재배포 패키지(`VCRUNTIME140`, `MSVCP140`)가 필요합니다. 공식 패키지와 같은 조건입니다.
+- 지원 CPU 하한은 x86-64-v2(SSE4.2, POPCNT)이고, 현재 빌드는 컴파일러 기본값(x86-64-v1)입니다. v3(AVX2) 이상을 요구하도록 올리지 않습니다. 병원 사무용 저가 CPU에는 AVX2가 없는 경우가 많아 앱이 시작하자마자 종료됩니다.
+
+## 릴리즈
+
+버전 규칙과 릴리즈 절차는 [releasing.md](releasing.md)를 참고하세요.
+
+## 기여
+
+외부 기여는 PR로 받습니다.
+
+- 외부 기여자의 변경은 PR로만 반영되며, 승인 1명과 필수 검사(`Build and test`, `Package <rid>` 6개)를 통과해야 병합됩니다.
+- 저장소 관리자는 규칙을 우회해 `master`에 직접 푸시합니다. 이때 검사는 푸시 뒤에 실행되고, 실패하면 릴리즈를 만들지 않습니다.
+- PR은 CodeRabbit이 자동으로 리뷰합니다(`.coderabbit.yaml`). 초안, 제목에 `WIP`가 있는 PR, Dependabot PR은 리뷰하지 않습니다. 병합을 막지 않는 의견이며, PR 댓글에서 `@coderabbitai`로 질문할 수 있습니다.
+- 문서나 저장소 설정만 바꾼 PR은 CI가 빌드와 패키징을 건너뜁니다.
+- 의존성은 Dependabot이 매주 확인합니다. 패치·마이너 업데이트는 승인 후 자동 병합되고, 메이저 업데이트는 직접 확인합니다.

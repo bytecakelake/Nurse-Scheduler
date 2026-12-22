@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit 자동 리뷰 설정. 이 저장소의 리뷰는 CodeRabbit이 맡는다.
-# 적용 방법과 운영 규칙은 docs/repository-settings.md를 참고한다.
+# CodeRabbit 자동 리뷰 설정. 외부 기여 PR을 리뷰한다(docs/development.md의 "기여").
 language: ko-KR
 
 reviews:
@@ -14,8 +13,7 @@ reviews:
 
   auto_review:
     enabled: true
-    # 이 저장소는 초안 PR로 먼저 올리는 흐름이라 초안도 리뷰한다.
-    drafts: true
+    drafts: false
     # base_branches를 지정하지 않아 기본 브랜치(master)가 대상인 PR만 리뷰한다.
     ignore_usernames:
       - dependabot[bot]
@@ -31,12 +29,12 @@ reviews:
   path_instructions:
     - path: 'NurseScheduler/Services/Scheduler/**'
       instructions: |
-        CP-SAT 근무표 생성 로직이다. .agents/skills/nurse-scheduler-requirements/SKILL.md의 제약을 기준으로 리뷰한다.
+        CP-SAT 근무표 생성 로직이다. docs/requirements.md의 제약을 기준으로 리뷰한다.
         - 필수 제약은 하드 제약으로 유지한다. 풀리지 않는다는 이유로 소프트 제약으로 완화하면 지적한다.
         - Leader에게 E 근무가 배정되지 않는지 확인한다.
         - 이전 달 이월(최소 마지막 4일의 근무 이력과 야간 연속 맥락)이 명시적으로 전달되는지 확인한다.
         - 불가능한 입력은 일반 오류가 아니라 병목·충돌 정보가 담긴 구조화된 진단으로 보고해야 한다.
-        - 시드가 입력으로 주어져 같은 입력이면 재현되는지 확인한다.
+        - 시드가 입력으로 주어져 같은 입력과 시드면 같은 근무표가 나오는지 확인한다.
     - path: 'NurseScheduler/**/*.cs'
       instructions: |
         NativeAOT 호환과 계층 경계를 확인한다.
@@ -55,7 +53,7 @@ reviews:
         - 엑셀 변경이면 값, 색상, 일별 요약 행의 왕복 테스트가 있는지 확인한다.
     - path: '.github/workflows/**'
       instructions: |
-        - docs/repository-settings.md에 기록된 필수 상태 검사 이름과 job 이름이 일치하는지 확인한다.
+        - job 이름이나 RID 목록이 바뀌면 master 규칙의 필수 상태 검사(Build and test, Package <rid>)와 맞는지 확인한다.
         - 외부 액션은 신뢰할 수 있는 출처인지, pull_request_target에서 PR 코드를 체크아웃하거나 실행하지 않는지 확인한다.
     - path: '{installer/**,native/**,**/*.csproj,**/*.targets,global.json}'
       instructions: |

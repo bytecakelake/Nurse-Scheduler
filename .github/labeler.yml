@@ -20,7 +20,7 @@ build:
 
 agents:
   - changed-files:
-      - any-glob-to-any-file: ['.agents/**', 'AGENTS.md']
+      - any-glob-to-any-file: ['AGENTS.md']
 
 scheduler:
   - changed-files:
