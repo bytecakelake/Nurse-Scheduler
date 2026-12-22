@@ -115,11 +115,13 @@ public class ViewModelTests : IDisposable
         await vm.GenerateScheduleCommand.ExecuteAsync(null);
 
         Assert.True(vm.HasCandidate);
+        Assert.True(vm.IsUnconfirmedCandidate);
         Assert.Empty(vm.ValidationWarnings);
 
         vm.ConfirmScheduleCommand.Execute(null);
 
         Assert.True(vm.HasConfirmedSchedule);
+        Assert.False(vm.IsUnconfirmedCandidate);
         Assert.NotEmpty(_dbService.GetConfirmedSchedule(2026, 6));
     }
 
@@ -189,6 +191,31 @@ public class ViewModelTests : IDisposable
 
         Assert.True(vm.HasCandidate);
         Assert.Equal(ShiftCodes.WantedOff, cell.ShiftCode);
+    }
+
+    [Theory]
+    [InlineData(ShiftCodes.Day, nameof(RosterCellViewModel.IsDay))]
+    [InlineData(ShiftCodes.Evening, nameof(RosterCellViewModel.IsEvening))]
+    [InlineData(ShiftCodes.Night, nameof(RosterCellViewModel.IsNight))]
+    [InlineData(ShiftCodes.Mid, nameof(RosterCellViewModel.IsMid))]
+    [InlineData(ShiftCodes.WantedOff, nameof(RosterCellViewModel.IsWantedOff))]
+    public void RosterCellViewModel_ShiftCode_SelectsExactlyOneStyleFlag(string code, string expectedFlag)
+    {
+        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Off);
+        var changed = new List<string?>();
+        cell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        cell.ShiftCode = code;
+
+        var flags = new[]
+        {
+            nameof(RosterCellViewModel.IsDay), nameof(RosterCellViewModel.IsEvening), nameof(RosterCellViewModel.IsNight),
+            nameof(RosterCellViewModel.IsMid), nameof(RosterCellViewModel.IsWantedOff)
+        };
+        var active = flags.Where(flag => (bool)typeof(RosterCellViewModel).GetProperty(flag)!.GetValue(cell)!).ToList();
+
+        Assert.Equal([expectedFlag], active);
+        Assert.Contains(expectedFlag, changed);
     }
 
     [Fact]
