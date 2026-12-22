@@ -30,7 +30,7 @@
 2. `.github/workflows/release.yml`이 테스트와 6개 RID 패키징을 마친 뒤 `v<Version>` 초안 릴리즈를 만들고, 채널마다 `vpk upload github`으로 파일과 업데이트 목록(`releases.<채널>.json`)을 올린 다음 공개합니다.
 3. 버전을 올리지 않은 변경은 릴리즈를 만들지 않고, 배포 파일은 RID별 Actions 아티팩트(`velopack-<rid>`)로만 올라갑니다. 이미 있는 태그(`v<Version>`)로는 다시 릴리즈하지 않습니다.
 
-릴리즈 job은 공개하기 전에, 릴리즈에 올라간 설치 파일·Portable zip·업데이트 패키지(nupkg)를 다시 내려받아 빌드 출처 증명(`actions/attest`)을 만듭니다. 이 단계를 하는 `release` job만 `id-token: write`와 `attestations: write`를 갖습니다. 사용자는 `gh attestation verify <파일> --repo bytecakelake/Nurse-Scheduler`로 확인합니다([README](../README.md#설치)). 증명은 파일의 해시에 묶이므로 이름을 바꿔도 됩니다. 업데이트 목록(`releases.<채널>.json`)은 증명하지 않습니다.
+릴리즈 job은 공개하기 전에, 릴리즈에 올라간 설치 파일·Portable zip·업데이트 패키지(nupkg)를 다시 내려받아 빌드 출처 증명(`actions/attest`)을 만듭니다. 이 단계를 하는 `release` job만 `id-token: write`와 `attestations: write`를 갖습니다. 사용자가 확인하는 방법은 [README](../README.md#설치)에 있습니다. `--signer-workflow`를 빼면 이 저장소의 다른 워크플로가 만든 증명도 통과합니다. 증명은 파일의 해시에 묶이므로 이름을 바꿔도 됩니다. 업데이트 목록(`releases.<채널>.json`)은 증명하지 않습니다.
 
 릴리즈 빌드는 같은 채널의 직전 릴리즈를 내려받아, 바뀐 부분만 담은 차분(delta) 패키지를 함께 만듭니다.
 
