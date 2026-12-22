@@ -149,6 +149,7 @@ public partial class RosterViewModel : ViewModelBase
     private int _randomSeed = CreateSeed();
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     private bool _isGenerating;
 
     private CancellationTokenSource? _generationCts;
@@ -222,6 +223,12 @@ public partial class RosterViewModel : ViewModelBase
 
     public void LoadStaffAndSetupMonth()
     {
+        // 계산 중에 다른 탭에 다녀와도 진행 중인 화면을 유지한다.
+        if (IsGenerating)
+        {
+            return;
+        }
+
         var staff = _databaseService.GetAllStaff();
         StaffList = new ObservableCollection<StaffMemberEntity>(staff);
 
@@ -243,7 +250,10 @@ public partial class RosterViewModel : ViewModelBase
         CheckAndLoadConfirmedSchedule();
     }
 
-    [RelayCommand]
+    // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 확정본이 섞인다.
+    private bool CanRefreshMonth => !IsGenerating;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
     {
         int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
@@ -302,8 +312,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (StaffList.Count < 6)
         {
-            HasError = true;
-            StatusMessage = "최소 6명 이상의 간호사가 필요합니다.";
+            SetStatus("최소 6명 이상의 간호사가 필요합니다.", isError: true);
             return;
         }
 
@@ -451,6 +460,16 @@ public partial class RosterViewModel : ViewModelBase
         RunRealTimeValidation();
     }
 
+    private void SetStatus(string message, bool isError = false)
+    {
+        StatusMessage = message;
+        HasError = isError;
+        if (!isError)
+        {
+            DiagnosticBottlenecks.Clear();
+        }
+    }
+
     private void UpdateSummaryRows()
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
@@ -546,7 +565,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (!HasCandidate || RosterRows.Count == 0)
         {
-            StatusMessage = "저장할 스케줄이 없습니다.";
+            SetStatus("저장할 스케줄이 없습니다.", isError: true);
             return;
         }
 
@@ -583,13 +602,13 @@ public partial class RosterViewModel : ViewModelBase
         {
             ValidationWarnings = new ObservableCollection<ValidationWarning>(hardViolations);
             HasConfirmedSchedule = false;
-            StatusMessage = $"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.";
+            SetStatus($"근무 규칙을 어긴 곳이 {hardViolations.Count}건 있어 확정 저장할 수 없습니다.", isError: true);
             return;
         }
 
         _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
         HasConfirmedSchedule = true;
-        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.";
+        SetStatus($"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.");
     }
 
     [RelayCommand]
@@ -597,7 +616,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (RosterRows.Count == 0)
         {
-            StatusMessage = "저장할 스케줄이 없습니다.";
+            SetStatus("저장할 스케줄이 없습니다.", isError: true);
             return;
         }
 
@@ -619,11 +638,11 @@ public partial class RosterViewModel : ViewModelBase
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
-            StatusMessage = $"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {path}";
+            SetStatus($"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {path}", isError: true);
             return;
         }
 
-        StatusMessage = $"스케줄 파일을 저장했습니다: {path}";
+        SetStatus($"스케줄 파일을 저장했습니다: {path}");
     }
 
     public void ExportScheduleToExcel(string targetPath)

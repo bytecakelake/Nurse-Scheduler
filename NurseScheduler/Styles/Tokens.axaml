@@ -49,6 +49,7 @@
     -->
     <BoxShadows x:Key="ShiftWarningShadow">inset 0 0 0 3 #FFFFFF</BoxShadows>
     <BoxShadows x:Key="ShiftWarningManualShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #1B1C22</BoxShadows>
+    <BoxShadows x:Key="ShiftMidWarningManualShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #FFFF00</BoxShadows>
 
     <!-- 모양 -->
     <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>

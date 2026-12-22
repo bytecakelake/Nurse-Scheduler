@@ -153,6 +153,42 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.HasCandidate);
         Assert.NotEmpty(vm.RosterRows);
         Assert.Contains("저장된 확정 스케줄을 그대로 보여 줍니다", vm.StatusMessage);
+        Assert.NotEmpty(vm.DiagnosticBottlenecks);
+
+        // 이어서 내보내기에 성공하면 지난 실패의 오류 표시는 남지 않는다.
+        string target = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            vm.ExportScheduleToExcel(target);
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+
+        Assert.StartsWith("스케줄 파일을 저장했습니다", vm.StatusMessage);
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_WhileGenerating_DoesNotReloadConfirmedSchedule()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 6 };
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.IsGenerating);
+        Assert.False(vm.RefreshMonthCommand.CanExecute(null));
+        vm.LoadStaffAndSetupMonth(); // 다른 탭에 다녀올 때 불린다
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.False(vm.HasCandidate);
+
+        await generation;
+        Assert.True(vm.IsUnconfirmedCandidate);
+        Assert.True(vm.RefreshMonthCommand.CanExecute(null));
     }
 
     [Fact]
