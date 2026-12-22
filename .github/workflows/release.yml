@@ -343,15 +343,15 @@ jobs:
       - name: Create draft release
         run: |
           # 실패한 실행이 남긴 초안이 다른 커밋을 가리키면 지우고 이 커밋으로 다시 만든다.
-          # 조회가 "없음" 말고 다른 이유(네트워크 등)로 실패하면 같은 태그의 초안이 둘 생기지 않게 멈춘다.
-          if info=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>err.txt); then
+          # 초안까지 돌려주는 릴리즈 목록(REST)에서 찾는다. 조회가 실패하면 bash -e로 멈추므로
+          # 같은 태그의 초안이 둘 생기지 않는다. 빈 값이면 아직 릴리즈가 없다.
+          info=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'map(select(.tag_name == env.TAG)) | first | if . then "\(.draft) \(.target_commitish)" else "" end')
+          if [ -n "$info" ]; then
             if [ "$info" = "true $GITHUB_SHA" ] || [ "${info%% *}" = false ]; then
               exit 0
             fi
             gh release delete "$TAG" -y
-          elif ! grep -q "release not found" err.txt; then
-            cat err.txt >&2
-            exit 1
           fi
           gh release create "$TAG" --draft --target "$GITHUB_SHA" \
             --title "NurseScheduler $TAG" --generate-notes
