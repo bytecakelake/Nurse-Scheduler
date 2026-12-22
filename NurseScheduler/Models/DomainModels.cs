@@ -216,6 +216,11 @@ public class ScheduleResult
     public bool IsOptimal { get; set; }
 
     /// <summary>
+    /// 규칙만 지키고 근무 횟수는 고르게 맞추지 못한 근무표인지(시간 한도 안에 원인 찾기에서만 근무표가 나온 경우).
+    /// </summary>
+    public bool IsFairnessSkipped { get; set; }
+
+    /// <summary>
     /// 사용자가 생성을 멈춰 그 시점의 최선해를 돌려받았는지.
     /// </summary>
     public bool StoppedByUser { get; set; }

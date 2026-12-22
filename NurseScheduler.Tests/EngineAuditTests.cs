@@ -1,6 +1,8 @@
+using System.Globalization;
 using Google.OrTools.Sat;
 using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -314,6 +316,34 @@ public class EngineAuditTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Generate_WhenTimeRunsOut_ReturnsConflictSearchRosterAndSaysItIsNotBalanced()
+    {
+        var result = new CpSatSchedulerEngine { MaxTimeInSeconds = 0.001 }.GenerateSchedule(StandardRequest(6));
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Empty(result.Warnings);
+        Assert.False(result.IsOptimal);
+        Assert.True(result.IsFairnessSkipped);
+        Assert.StartsWith("규칙은 모두 지키지만", RosterViewModel.DescribeOutcome(result));
+    }
+
+    [Fact]
+    public void ConflictSearch_WorksWithDecimalCommaCulture()
+    {
+        // 솔버 설정에 "10,0"처럼 쓰면 솔버가 프로세스를 끝낸다.
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            Assert.NotNull(CpSatSchedulerEngine.FindConflicts(StandardRequest(6), CancellationToken.None).Assignments);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
     public void ConflictSearch_DoesNotStartWhenAlreadyCancelled()
     {
         var (messages, assignments) = CpSatSchedulerEngine.FindConflicts(StandardRequest(6), new CancellationToken(canceled: true));
@@ -411,9 +441,9 @@ public class EngineAuditTests(ITestOutputHelper output)
     [Fact]
     public void Fairness_OptimalScheduleBalancesSameGroupWithinOne()
     {
-        // 최적 증명까지 간 결과에서만 확인한다. CI처럼 코어가 적거나 병렬 테스트로 바쁘면 15초 한도 안에
-        // 최적에 못 미칠 수 있어, 그때 결과로 공정성을 단언하면 테스트가 흔들린다.
-        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        // 최적 증명까지 간 결과에서만 확인한다. CI처럼 코어가 적거나 병렬 테스트로 바쁠 때도 증명할 수 있게
+        // 시간 한도를 늘리고, 그래도 못 미치면 단언하지 않는다.
+        var result = new CpSatSchedulerEngine { MaxTimeInSeconds = 60 }.GenerateSchedule(new ScheduleRequest
         {
             Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, RandomSeed = 300,
         });

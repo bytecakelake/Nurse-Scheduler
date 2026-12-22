@@ -10,7 +10,10 @@ namespace NurseScheduler.Services.Scheduler;
 public class CpSatSchedulerEngine
 {
     /// <summary>생성이 불가능할 때 원인 조건을 찾는 추가 탐색의 시간 한도(초).</summary>
-    private const double ConflictSearchSeconds = 10.0;
+    private const int ConflictSearchSeconds = 10;
+
+    /// <summary>공정한 근무표를 찾는 시간 한도(초).</summary>
+    internal double MaxTimeInSeconds { get; init; } = CpSatSolverSettings.MaxTimeInSeconds;
 
     public ScheduleResult GenerateSchedule(ScheduleRequest request) =>
         GenerateSchedule(request, onProgress: null, CancellationToken.None);
@@ -53,7 +56,8 @@ public class CpSatSchedulerEngine
         solver.StringParameters = CpSatSolverSettings.Build(
             request.RandomSeed,
             CpSatSolverSettings.ResolveWorkerCount(Environment.ProcessorCount),
-            fairnessSafeGap);
+            fairnessSafeGap,
+            MaxTimeInSeconds);
 
         SolutionProgressCallback? callback = onProgress is null
             ? null
@@ -76,7 +80,7 @@ public class CpSatSchedulerEngine
         }
         else if (status == CpSolverStatus.Infeasible)
         {
-            result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다. 아래 조건이 서로 부딪힙니다.";
+            result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다.";
             result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken).Messages;
         }
         else if (status == CpSolverStatus.Unknown)
@@ -85,6 +89,7 @@ public class CpSatSchedulerEngine
             if (assignments is not null)
             {
                 SetRoster(result, request, assignments);
+                result.IsFairnessSkipped = true;
             }
             else if (cancellationToken.IsCancellationRequested)
             {
@@ -94,7 +99,7 @@ public class CpSatSchedulerEngine
             else
             {
                 result.ErrorMessage =
-                    $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
+                    $"시간 한도({MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
                 result.DiagnosticBottlenecks = conflicts;
             }
         }
@@ -143,7 +148,7 @@ public class CpSatSchedulerEngine
 
         var solver = new CpSolver
         {
-            StringParameters = $"max_time_in_seconds:{ConflictSearchSeconds:0.0} num_workers:1 random_seed:{request.RandomSeed}"
+            StringParameters = $"max_time_in_seconds:{ConflictSearchSeconds} num_workers:1 random_seed:{request.RandomSeed}"
         };
         var status = Solve(solver, built.Model, callback: null, cancellationToken);
 

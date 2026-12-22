@@ -357,11 +357,7 @@ public partial class RosterViewModel : ViewModelBase
             HasCandidate = true;
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
-            string outcome = result.IsOptimal
-                ? "가장 공정한 스케줄을 만들었습니다."
-                : result.StoppedByUser
-                    ? "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다."
-                    : $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.";
+            string outcome = DescribeOutcome(result);
             StatusMessage = result.Warnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월: {outcome}"
                 : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.";
@@ -373,6 +369,14 @@ public partial class RosterViewModel : ViewModelBase
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
+
+    internal static string DescribeOutcome(ScheduleResult result) => result switch
+    {
+        { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄입니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
+        { IsOptimal: true } => "가장 공정한 스케줄을 만들었습니다.",
+        { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.",
+        _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.",
+    };
 
     [RelayCommand]
     private void StopGeneration()
