@@ -86,7 +86,7 @@
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" Padding="8" VerticalAlignment="Center">
+                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
                             </Button>
                         </StackPanel>
@@ -310,7 +310,7 @@
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" Padding="8" VerticalAlignment="Center">
+                            <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
                             </Button>
                         </StackPanel>
@@ -398,7 +398,10 @@
                                                                      Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                                                 </Border>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Classes="caption" Text="{Binding Id, StringFormat='[#{0}]'}" VerticalAlignment="Center" />
+                                                    </StackPanel>
                                                     <TextBlock Classes="caption" Text="{Binding MaxConsecutiveDays, StringFormat='최대 연속 근무 {0}일'}" />
                                                 </StackPanel>
                                                 <Border Grid.Column="2" Classes="chip primary" Margin="8,0,6,0">
@@ -409,11 +412,13 @@
                                                 </Border>
                                                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2">
                                                     <Button Classes="flat" Padding="8" ToolTip.Tip="수정"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 수정'}"
                                                             Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).StartEditCommand}"
                                                             CommandParameter="{Binding}">
                                                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.PencilOutline}" Width="20" Height="20" />
                                                     </Button>
                                                     <Button Classes="danger-text" Padding="8" ToolTip.Tip="삭제"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 삭제'}"
                                                             Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).DeleteStaffCommand}"
                                                             CommandParameter="{Binding}">
                                                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.DeleteOutline}" Width="20" Height="20" />
@@ -433,7 +438,7 @@
                         <StackPanel Spacing="16">
                             <TextBlock Classes="title" Text="간호사 등록 / 수정" />
 
-                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline"
+                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                      assists:TextFieldAssist.Label="이름" />
 
                             <StackPanel Spacing="4">
@@ -446,7 +451,7 @@
                                       Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀" />
 
                             <StackPanel Spacing="4">
-                                <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline"
+                                <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
                                 <TextBlock Classes="caption" Text="* 기본값은 4일이며, 이후 하루 쉽니다." />
                             </StackPanel>
