@@ -153,6 +153,42 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.HasCandidate);
         Assert.NotEmpty(vm.RosterRows);
         Assert.Contains("저장된 확정 스케줄을 그대로 보여 줍니다", vm.StatusMessage);
+        Assert.NotEmpty(vm.DiagnosticBottlenecks);
+
+        // 이어서 내보내기에 성공하면 지난 실패의 오류 표시는 남지 않는다.
+        string target = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            vm.ExportScheduleToExcel(target);
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+
+        Assert.StartsWith("스케줄 파일을 저장했습니다", vm.StatusMessage);
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_WhileGenerating_DoesNotReloadConfirmedSchedule()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 6 };
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.ConfirmScheduleCommand.Execute(null);
+        Assert.True(vm.HasConfirmedSchedule);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.IsGenerating);
+        Assert.False(vm.RefreshMonthCommand.CanExecute(null));
+        vm.LoadStaffAndSetupMonth(); // 다른 탭에 다녀올 때 불린다
+        Assert.False(vm.HasConfirmedSchedule);
+        Assert.False(vm.HasCandidate);
+
+        await generation;
+        Assert.True(vm.IsUnconfirmedCandidate);
+        Assert.True(vm.RefreshMonthCommand.CanExecute(null));
     }
 
     [Fact]
@@ -286,6 +322,37 @@ public class ViewModelTests : IDisposable
 
     private static RosterCellViewModel CellOf(RosterViewModel vm, Func<StaffMemberEntity, bool> staff, int day) =>
         vm.RosterRows.First(row => staff(row.Staff)).Cells.First(cell => cell.Day == day);
+
+    [Fact]
+    public void RosterViewModel_ExportFailure_ShowsMessageInsteadOfThrowing()
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        string source = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
+        string blockedTarget = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}_dir");
+        try
+        {
+            // 내보낸 파일을 불러와 화면에 근무표를 채운다.
+            new Services.Excel.RosterExcelService().ExportScheduleToExcel(source, 2026, 5, vm.StaffList, new Dictionary<uint, Dictionary<int, string>>());
+            vm.ImportFromExcelCommand.Execute(source);
+            Assert.NotEmpty(vm.RosterRows);
+
+            // 폴더가 이미 있는 경로로는 저장할 수 없다.
+            Directory.CreateDirectory(blockedTarget);
+            vm.ExportScheduleToExcel(blockedTarget);
+
+            Assert.StartsWith("스케줄 파일을 저장하지 못했습니다.", vm.StatusMessage);
+            Assert.Empty(Directory.GetFileSystemEntries(blockedTarget));
+            Assert.Empty(Directory.GetFiles(Path.GetTempPath(), $".{Path.GetFileName(blockedTarget)}.*.tmp"));
+        }
+        finally
+        {
+            File.Delete(source);
+            if (Directory.Exists(blockedTarget))
+            {
+                Directory.Delete(blockedTarget);
+            }
+        }
+    }
 
     [Fact]
     public async Task RosterCell_TypedEdit_UpdatesMarkTotalsSummaryAndWarnings()

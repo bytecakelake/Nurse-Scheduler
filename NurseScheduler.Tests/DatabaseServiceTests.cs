@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using SQLite.Framework;
 using Xunit;
 
 namespace NurseScheduler.Tests;
@@ -17,6 +18,20 @@ public class DatabaseServiceTests : IDisposable
     {
         _testDbPath = Path.Combine(Path.GetTempPath(), $"test_nurse_scheduler_{Guid.NewGuid()}.db");
         _dbService = new DatabaseService(_testDbPath);
+    }
+
+    [Fact]
+    public void GetAllStaff_LimitsConsecutiveDaysSavedByOlderVersions()
+    {
+        // 예전 화면은 7일까지 저장할 수 있었다.
+        using (var db = new SQLiteDatabase(new SQLiteOptionsBuilder(_testDbPath).Build()))
+        {
+            db.OpenConnection();
+            db.Execute("UPDATE StaffMemberEntity SET MaxConsecutiveDays = 7");
+            Assert.Equal(7, db.ExecuteScalar<int>("SELECT MIN(MaxConsecutiveDays) FROM StaffMemberEntity"));
+        }
+
+        Assert.All(_dbService.GetAllStaff(), s => Assert.Equal(4, s.MaxConsecutiveDays));
     }
 
     [Fact]

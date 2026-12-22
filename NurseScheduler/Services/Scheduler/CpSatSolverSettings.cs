@@ -63,8 +63,8 @@ public static class CpSatSolverSettings
         return gap > 0 ? (int)gap : 0;
     }
 
-    public static string Build(int randomSeed, int workers, int absoluteGapLimit) =>
+    public static string Build(int randomSeed, int workers, int absoluteGapLimit, double maxTimeInSeconds = MaxTimeInSeconds) =>
         string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"random_seed:{randomSeed} max_time_in_seconds:{MaxTimeInSeconds:0.0} num_workers:{workers} absolute_gap_limit:{absoluteGapLimit} relative_gap_limit:0");
+            $"random_seed:{randomSeed} max_time_in_seconds:{maxTimeInSeconds:0.0##} num_workers:{workers} absolute_gap_limit:{absoluteGapLimit} relative_gap_limit:0");
 }

@@ -158,6 +158,7 @@ public partial class RosterViewModel : ViewModelBase
     private int _randomSeed = CreateSeed();
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     private bool _isGenerating;
 
     private CancellationTokenSource? _generationCts;
@@ -231,6 +232,12 @@ public partial class RosterViewModel : ViewModelBase
 
     public void LoadStaffAndSetupMonth()
     {
+        // 계산 중에 다른 탭에 다녀와도 진행 중인 화면을 유지한다.
+        if (IsGenerating)
+        {
+            return;
+        }
+
         var staff = _databaseService.GetAllStaff();
         StaffList = new ObservableCollection<StaffMemberEntity>(staff);
 
@@ -252,7 +259,10 @@ public partial class RosterViewModel : ViewModelBase
         CheckAndLoadConfirmedSchedule();
     }
 
-    [RelayCommand]
+    // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 확정본이 섞인다.
+    private bool CanRefreshMonth => !IsGenerating;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
     {
         int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
@@ -311,8 +321,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (StaffList.Count < 6)
         {
-            HasError = true;
-            StatusMessage = "최소 6명 이상의 간호사가 필요합니다.";
+            SetStatus("최소 6명 이상의 간호사가 필요합니다.", isError: true);
             return;
         }
 
@@ -372,11 +381,7 @@ public partial class RosterViewModel : ViewModelBase
             HasCandidate = true;
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
-            string outcome = result.IsOptimal
-                ? "가장 공정한 스케줄을 만들었습니다."
-                : result.StoppedByUser
-                    ? "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다."
-                    : $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.";
+            string outcome = DescribeOutcome(result);
             StatusMessage = result.Warnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월: {outcome}"
                 : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.";
@@ -392,6 +397,14 @@ public partial class RosterViewModel : ViewModelBase
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
+
+    internal static string DescribeOutcome(ScheduleResult result) => result switch
+    {
+        { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄입니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
+        { IsOptimal: true } => "가장 공정한 스케줄을 만들었습니다.",
+        { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.",
+        _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.",
+    };
 
     [RelayCommand]
     private void StopGeneration()
@@ -503,6 +516,10 @@ public partial class RosterViewModel : ViewModelBase
     {
         StatusMessage = message;
         HasError = isError;
+        if (!isError)
+        {
+            DiagnosticBottlenecks.Clear();
+        }
     }
 
     private void UpdateSummaryRows()
@@ -650,7 +667,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (RosterRows.Count == 0)
         {
-            StatusMessage = "저장할 스케줄이 없습니다.";
+            SetStatus("저장할 스케줄이 없습니다.", isError: true);
             return;
         }
 
@@ -666,8 +683,17 @@ public partial class RosterViewModel : ViewModelBase
             }
         }
 
-        _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
-        StatusMessage = $"스케줄 파일을 저장했습니다: {path}";
+        try
+        {
+            _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {path}", isError: true);
+            return;
+        }
+
+        SetStatus($"스케줄 파일을 저장했습니다: {path}");
     }
 
     public void ExportScheduleToExcel(string targetPath)
