@@ -76,7 +76,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 외부 기여는 PR로 받습니다.
 
-- 외부 기여자의 변경은 PR로만 반영되며, 승인 1명과 필수 검사(`Build and test`, `Package <rid>` 6개)를 통과해야 병합됩니다.
+- 외부 기여자의 변경은 PR로만 반영되며, 필수 검사(`Build and test`, `Package <rid>` 6개)를 통과한 뒤 저장소 소유자가 병합합니다.
 - 저장소 관리자는 규칙을 우회해 `master`에 직접 푸시합니다. 이때 검사는 푸시 뒤에 실행되고, 실패하면 릴리즈를 만들지 않습니다.
 - PR은 CodeRabbit이 자동으로 리뷰합니다(`.coderabbit.yaml`). 초안, 제목에 `WIP`가 있는 PR, Dependabot PR은 리뷰하지 않습니다. 병합을 막지 않는 의견이며, PR 댓글에서 `@coderabbitai`로 질문할 수 있습니다.
 - 문서나 저장소 설정만 바꾼 PR은 CI가 빌드와 패키징을 건너뜁니다.

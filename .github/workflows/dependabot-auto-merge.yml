@@ -1,7 +1,7 @@
 name: Dependabot auto-merge
 
 # Dependabot의 패치·마이너 업데이트 PR을 승인하고 자동 병합을 켠다.
-# 실제 병합은 master 규칙(필수 상태 검사: 빌드·테스트와 RID별 패키징, 승인 1명)을 모두 만족한 뒤에 일어난다.
+# 실제 병합은 master 규칙(필수 상태 검사: 빌드·테스트와 RID별 패키징)을 만족한 뒤에 일어난다.
 # 승인은 GITHUB_TOKEN으로 한다(저장소 설정 "Allow GitHub Actions to create and approve pull requests" 필요).
 # 마지막 푸시가 Dependabot이 아니면(사람이 브랜치에 푸시한 경우) 승인하지 않는다.
 # 메이저 업데이트는 API 변경 가능성이 있으므로 사람이 확인하고 병합한다.

@@ -73,6 +73,7 @@ jobs:
               # LICENSE, NOTICE, THIRD_PARTY_NOTICES.md는 설치 파일에 포함되므로 여기 넣지 않는다.
               docs/*|README.md|AGENTS.md|SECURITY.md|.coderabbit.yaml|.gitignore) ;;
               .github/labeler.yml|.github/dependabot.yml) ;;
+              .github/ISSUE_TEMPLATE/*|.github/pull_request_template.md) ;;
               .github/workflows/labeler.yml|.github/workflows/dependabot-auto-merge.yml) ;;
               *) echo "빌드 대상 변경: $f"; build=true ;;
             esac

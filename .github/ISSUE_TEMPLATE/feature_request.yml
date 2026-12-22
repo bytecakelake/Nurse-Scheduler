@@ -1,0 +1,20 @@
+name: 작업·기능 요청
+description: 계획하고 추적할 새 작업
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 목표 또는 문제
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 참고 사항
