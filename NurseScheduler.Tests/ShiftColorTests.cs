@@ -359,15 +359,24 @@ public class ShiftColorTests : IDisposable
         var vm = main.ColorsVm;
         var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
 
-        // 현재 색을 그대로 다시 입력한 경우
-        TypeHex(row, "x");
-        Assert.NotEmpty(vm.HexError);
-        row.CommitHexInput();
-        Assert.Empty(vm.HexError);
-
         // 다시 입력하기 시작한 경우
         TypeHex(row, "x");
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
         row.HexInput = "#1";
+        Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
+
+        // 그 행의 색을 견본이나 되돌리기로 바꾼 경우
+        TypeHex(row, "x");
+        row.ChooseSwatchCommand.Execute("#123456");
+        Assert.Empty(vm.HexError);
+        TypeHex(row, "x");
+        row.ResetCommand.Execute(null);
+        Assert.Empty(vm.HexError);
+
+        // 모두 기본색으로 되돌린 경우
+        TypeHex(row, "x");
+        vm.ResetAllCommand.Execute(null);
         Assert.Empty(vm.HexError);
 
         // 다른 탭에 다녀온 경우
@@ -375,6 +384,48 @@ public class ShiftColorTests : IDisposable
         main.SwitchToRosterTabCommand.Execute(null);
         main.SwitchToColorsTabCommand.Execute(null);
         Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
+    }
+
+    [Fact]
+    public void HexError_StaysWhenAnotherRowChangesOrIsLeft()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var night = vm.Rows.First(r => r.Code == ShiftCodes.Night);
+        var evening = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
+        TypeHex(night, "x");
+        string error = vm.HexError;
+        Assert.StartsWith("N: 'x'", error);
+
+        // 오류가 난 칸에서 Tab으로 나가며 다시 한 번 반영되는 경우
+        night.CommitHexInput();
+        Assert.Equal(error, vm.HexError);
+
+        // 다른 행의 견본이나 되돌리기를 누른 경우
+        evening.ChooseSwatchCommand.Execute("#123456");
+        Assert.Equal(error, vm.HexError);
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
+        evening.ResetCommand.Execute(null);
+        Assert.Equal(error, vm.HexError);
+
+        // 다른 행을 거쳐 지나가는 경우: 바꾸지 않고 나가거나 그 행에서 입력을 시작해도 N의 오류는 그대로다.
+        evening.CommitHexInput();
+        evening.HexInput = "#abcdef";
+        evening.CommitHexInput();
+        Assert.Equal(error, vm.HexError);
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
+
+        // 다른 행의 입력이 잘못되면 가장 최근 오류로 바뀌고, 그 오류도 그 행이 정한다.
+        TypeHex(evening, "빨강");
+        Assert.StartsWith("E: '빨강'", vm.HexError);
+        Assert.Equal(ShiftCodes.Evening, vm.HexErrorCode);
+        night.ChooseSwatchCommand.Execute("#654321");
+        Assert.StartsWith("E: '빨강'", vm.HexError);
+
+        // 오류가 난 행을 바꾸면 지워진다.
+        evening.ChooseSwatchCommand.Execute("#123456");
+        Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
     }
 
     [Fact]
