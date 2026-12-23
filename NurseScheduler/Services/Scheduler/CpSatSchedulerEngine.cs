@@ -15,7 +15,7 @@ public class CpSatSchedulerEngine
     /// <summary>
     /// 근무표를 생성한다. 두 단계로 푼다.
     /// 1단계는 목적함수 없이 규칙을 모두 지키는 첫 근무표를 찾는다. 시간·계산량 한도가 없고 멈춤으로만 멈춘다.
-    /// 2단계는 그 근무표에서 출발해 공정성을 다듬고, 공정성 단계(<see cref="GenerationOptions.FairnessEffort"/>)에 정한
+    /// 2단계는 공정성 목적을 더해 처음부터 다시 풀고, 공정성 단계(<see cref="GenerationOptions.FairnessEffort"/>)에 정한
     /// PC 속도와 상관없는 기준(최적 증명, 모든 비교 그룹 차이 1회 이하, 계산량)으로 끝난다.
     /// 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가 솔버 스레드에서 호출된다.
     /// <paramref name="cancellationToken"/>이 취소되면 탐색을 멈추고 그 시점의 최선해를 돌려준다(해가 아직 없으면 실패 결과).
@@ -85,10 +85,10 @@ public class CpSatSchedulerEngine
 
         var first = feasibility.ExtractAssignments(v => firstSolver.BooleanValue(v));
 
-        // 3. 공정성: 첫 근무표에서 출발해 공정성 단계의 기준으로 끝난다.
+        // 3. 공정성: 공정성 단계의 기준으로 끝난다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 덜 공정해서(실측) 처음부터 풀고,
+        // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
         var built = RosterModel.Build(request, diagnosticMode: false);
         AddFairnessObjective(built, request);
-        built.AddHint(first);
 
         var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
         int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
@@ -365,16 +365,6 @@ internal sealed class RosterModel
         }
 
         return assignments;
-    }
-
-    /// <summary>근무표를 솔버 힌트로 넣는다. 힌트가 완전하고 규칙을 지키므로 솔버는 이 근무표에서 바로 출발한다.</summary>
-    public void AddHint(Dictionary<uint, Dictionary<int, string>> assignments)
-    {
-        foreach (var ((staffId, day, shift), variable) in X)
-        {
-            string code = assignments[staffId][day];
-            Model.AddHint(variable, code == shift || (shift == ShiftCodes.Off && code == ShiftCodes.WantedOff));
-        }
     }
 
     public static RosterModel Build(ScheduleRequest request, bool diagnosticMode)
