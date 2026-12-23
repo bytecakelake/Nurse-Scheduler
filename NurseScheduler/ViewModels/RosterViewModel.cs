@@ -156,6 +156,7 @@ public partial class RosterViewModel : ViewModelBase
                 OnPropertyChanged(nameof(CanImport));
                 OnPropertyChanged(nameof(CanChooseNightDelegates));
                 RefreshMonthCommand.NotifyCanExecuteChanged();
+                ReloadDeferred();
             }
         };
         Colors = new ShiftColorsViewModel(databaseService);
@@ -306,7 +307,7 @@ public partial class RosterViewModel : ViewModelBase
         OnPropertyChanged(nameof(AdditionalStaffMessage));
     }
 
-    public int[] AvailableYears { get; } = [2025, 2026, 2027, 2028, 2029, 2030];
+    public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
     public void LoadStaffAndSetupMonth()
@@ -337,6 +338,22 @@ public partial class RosterViewModel : ViewModelBase
         UpdateAdditionalStaffCount();
 
         LoadSavedSchedule();
+        ShowFailureAgain();
+    }
+
+    // 만들기나 불러오기가 실패한 이유. 다른 탭에서 고치고 돌아와도 보이도록, 다시 만들거나 불러오거나 새로 고칠 때까지 남긴다.
+    private (int Year, int Month, string Message, string[] Causes)? _lastFailure;
+
+    private void RememberFailure() =>
+        _lastFailure = HasError ? (ShownYear, ShownMonth, StatusMessage, [.. DiagnosticBottlenecks]) : null;
+
+    private void ShowFailureAgain()
+    {
+        if (_lastFailure is { } failure && failure.Year == ShownYear && failure.Month == ShownMonth)
+        {
+            SetStatus(failure.Message, isError: true);
+            DiagnosticBottlenecks = new ObservableCollection<string>(failure.Causes);
+        }
     }
 
     // 바쁜 동안 미뤄 둔 다시 불러오기. 직원이 그대로면 화면의 결과와 안내를 덮어쓰지 않도록 건너뛴다.
@@ -364,6 +381,7 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
     {
+        _lastFailure = null;
         UpdateAdditionalStaffCount();
         LoadSavedSchedule();
     }
@@ -458,6 +476,7 @@ public partial class RosterViewModel : ViewModelBase
         }
         finally
         {
+            RememberFailure();
             ReloadDeferred();
         }
     }
@@ -571,6 +590,11 @@ public partial class RosterViewModel : ViewModelBase
             else
             {
                 LoadStaffAndSetupMonth();
+                if (_reloadPending)
+                {
+                    // 다른 질문이 떠 있어 미뤄졌다. 저장하지 않은 중간 결과가 저장본처럼 남지 않게 근무표는 바로 되돌린다.
+                    LoadSavedSchedule();
+                }
             }
 
             string josa = changed[^1] == "추가 밤 근무자 선택" ? "이" : "가";
@@ -621,7 +645,12 @@ public partial class RosterViewModel : ViewModelBase
 
         if (missingPrevious)
         {
-            lines.Add($"{(replaces ? "또 " : string.Empty)}{previous.Year}년 {previous.Month}월 근무표가 저장되어 있지 않습니다.");
+            if (replaces)
+            {
+                lines.Add(string.Empty);
+            }
+
+            lines.Add($"{previous.Year}년 {previous.Month}월 근무표가 저장되어 있지 않습니다.");
             lines.Add("전월 근무를 몰라 모두 쉬었다고 보고 만듭니다.");
             lines.Add("월초의 연속 근무 일수와 밤 근무 뒤 휴무가");
             lines.Add("실제와 어긋날 수 있습니다.");
@@ -843,6 +872,7 @@ public partial class RosterViewModel : ViewModelBase
         }
         finally
         {
+            RememberFailure();
             ReloadDeferred();
         }
     }
@@ -920,6 +950,12 @@ public partial class RosterViewModel : ViewModelBase
         // 파일을 정상적으로 읽은 뒤에 묻는다. 읽을 수 없는 파일이면 위에서 이미 끝났다.
         if (_databaseService.HasSavedSchedule(year, month))
         {
+            if (Prompt.IsOpen)
+            {
+                SetStatus("다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요.", isError: true);
+                return;
+            }
+
             if (!await Prompt.AskAsync("기존 근무표를 삭제할까요?", ReplaceByImportQuestion(year, month, result), "삭제하고 불러오기"))
             {
                 return;

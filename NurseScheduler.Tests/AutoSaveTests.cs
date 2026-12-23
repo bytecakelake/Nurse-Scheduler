@@ -23,7 +23,7 @@ public class AutoSaveTests : IDisposable
     private const string MissingPreviousFacts = "2026년 4월 근무표가 저장되어 있지 않습니다.\n전월 근무를 몰라 모두 쉬었다고 보고 만듭니다.\n월초의 연속 근무 일수와 밤 근무 뒤 휴무가\n실제와 어긋날 수 있습니다.\n전월을 고른 뒤 '파일에서 불러오기'로\n엑셀 파일의 근무표를 가져올 수 있습니다.";
 
     // 5월 근무표가 있고 4월 근무표는 없는 흔한 경우: 두 가지를 한 번에 묻는다.
-    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n또 " + MissingPreviousFacts + "\n계속할까요?";
+    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n\n" + MissingPreviousFacts + "\n계속할까요?";
     private const string ImportQuestion = "2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?";
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"auto_save_{Guid.NewGuid():N}");
@@ -615,6 +615,95 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_DiscardedWhileAnotherQuestionIsOpen_ShowsTheSavedRosterAndReloadsAfterTheAnswer()
+    {
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        gen.LastProgress!(new ScheduleProgress { SolutionCount = 1, Assignments = Alternative().Assignments });
+        await TestRosters.WaitUntil(() => Shown(vm).SequenceEqual(Cells(Alternative())));
+        var edited = _db.GetAllStaff().First(s => s.Role == NurseRole.General);
+        edited.MaxConsecutiveDays = 1;
+        _db.UpdateStaff(edited);
+        var question = vm.Prompt.AskAsync("직원 삭제", "삭제할까요?", "삭제"); // 직원 탭의 질문
+
+        gen.Let();
+        await Within(generation);
+
+        Assert.Contains("직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(old, Shown(vm)); // 저장하지 않은 중간 결과가 남지 않는다.
+        Assert.Equal(old, Saved());
+
+        vm.Prompt.CancelCommand.Execute(null);
+        await Within(question);
+
+        Assert.Equal(1, vm.StaffList.First(s => s.Id == edited.Id).MaxConsecutiveDays);
+        Assert.Contains("직원 정보가 바뀌어", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_FinishedWhileAnotherQuestionIsOpen_TellsTheUserAndKeepsTheRoster()
+    {
+        var (saved, _, old) = await WithSavedRosterAsync();
+        string path = Path.Combine(Path.GetTempPath(), $"test_nested_{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            saved.ExportScheduleToExcel(path);
+            var excel = new HeldExcelService();
+            var vm = new RosterViewModel(_db, new ControlledGenerator().Generate, excel) { SelectedYear = Year, SelectedMonth = Month };
+            vm.LoadStaffAndSetupMonth();
+            var import = vm.ImportFromExcelCommand.ExecuteAsync(path);
+            var question = vm.Prompt.AskAsync("직원 삭제", "삭제할까요?", "삭제");
+
+            excel.Let();
+            await Within(import);
+
+            Assert.True(vm.HasError);
+            Assert.Contains("질문에 답한 뒤 다시 불러와 주세요", vm.StatusMessage);
+            Assert.True(vm.Prompt.IsOpen);
+            Assert.Equal("직원 삭제", vm.Prompt.Title);
+            Assert.Equal(old, Saved());
+            vm.Prompt.CancelCommand.Execute(null);
+            await Within(question);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Failure_IsStillShownAfterReturningFromAnotherTab_UntilRefreshed()
+    {
+        var generator = new ControlledGenerator
+        {
+            Result = new ScheduleResult { Year = Year, Month = Month, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] },
+        };
+        var vm = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = Month };
+        await Within(TestRosters.GenerateAsync(vm));
+        string message = vm.StatusMessage;
+        Assert.StartsWith("만들 수 없습니다.", message);
+
+        for (int visit = 0; visit < 2; visit++)
+        {
+            _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 10 + visit); // 희망 휴무 탭에서 고치고
+            vm.LoadStaffAndSetupMonth(); // 근무표 탭으로 돌아온 경우
+
+            Assert.Equal(message, vm.StatusMessage);
+            Assert.True(vm.HasError);
+            Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+        }
+
+        // 다른 달에는 보이지 않고, 새로 고치면 사라진다.
+        vm.SelectedMonth = Month + 1;
+        vm.LoadStaffAndSetupMonth();
+        Assert.False(vm.HasError);
+        vm.SelectedMonth = Month;
+        vm.RefreshMonthCommand.Execute(null);
+        vm.LoadStaffAndSetupMonth();
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
     public async Task Generate_NightWorkersChangedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
@@ -1052,7 +1141,8 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
-        var april = new RosterViewModel(_db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = 4 };
+        var generator = new ControlledGenerator { Result = TestRosters.SolvedWithNextMonth(4) };
+        var april = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = 4 };
         await Within(TestRosters.GenerateAsync(april));
         var staff = _db.GetAllStaff();
         var carryover = _db.GetCarryover(Year, Month, staff);

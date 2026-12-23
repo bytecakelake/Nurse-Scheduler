@@ -460,7 +460,7 @@
                         <StackPanel Spacing="16">
                             <TextBlock Classes="title" Text="간호사 등록 / 수정" />
 
-                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
+                            <TextBox x:Name="StaffNameBox" Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                      assists:TextFieldAssist.Label="이름" />
 
                             <StackPanel Spacing="4">
@@ -487,7 +487,7 @@
                             <StackPanel Spacing="4">
                                 <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
-                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
+                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다.&#10;이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
