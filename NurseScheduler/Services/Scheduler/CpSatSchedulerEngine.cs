@@ -575,7 +575,7 @@ internal sealed class RosterModel
                 // 묶음의 짝이 미리 보는 날 밖에 있을 수 있어 마지막 날은 짝을 요구하지 않고, 1일의 짝은 2일뿐이다(전월 마지막 날과는 묶이지 않는다).
                 if (lookaheadDays > 0)
                 {
-                    // 아래 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 10일 이상일 때부터 4회를 넘을 수 있으므로, 이 한도는 그때부터 의미가 있다.
+                    // 아래 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 9일 이상일 때부터 4회를 넘을 수 있으므로, 이 한도는 그때부터 의미가 있다.
                     Add(LinearExpr.Sum(Enumerable.Range(days + 1, lookaheadDays).Select(d => x[(staff.Id, d, ShiftCodes.Night)])) <= 4, g);
                     for (int d = days + 1; d < horizon; d++)
                     {
