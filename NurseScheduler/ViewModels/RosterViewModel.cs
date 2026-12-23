@@ -188,7 +188,15 @@ public partial class RosterViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyPropertyChangedFor(nameof(CanImport))]
     private bool _isGenerating;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanImport))]
+    private bool _isImporting;
+
+    // 계산하는 중이거나 이미 파일을 읽는 중에는 새로 불러오지 않는다.
+    public bool CanImport => !IsGenerating && !IsImporting;
 
     private CancellationTokenSource? _generationCts;
 
@@ -759,18 +767,16 @@ public partial class RosterViewModel : ViewModelBase
         ExportToExcel(targetPath);
     }
 
-    public void ImportScheduleFromExcel(string sourcePath)
-    {
-        ImportFromExcel(sourcePath);
-    }
+    public Task ImportScheduleFromExcel(string sourcePath) => ImportFromExcelCommand.ExecuteAsync(sourcePath);
 
     // 불러온 근무표는 확정본이 아니라 후보다. 쓸 만한 내용이 없으면 화면의 근무표를 그대로 둔다.
+    // 파일은 화면이 멈추지 않게 다른 스레드에서 읽고, 읽는 동안에는 다시 불러올 수 없다.
     [RelayCommand]
-    private void ImportFromExcel(string filePath)
+    private async Task ImportFromExcelAsync(string filePath)
     {
-        if (IsGenerating)
+        if (!CanImport)
         {
-            SetStatus("스케줄을 계산하는 중에는 파일을 불러올 수 없습니다.", isError: true);
+            SetStatus("스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.", isError: true);
             return;
         }
 
@@ -780,10 +786,16 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
+        // 읽는 동안 고른 달이나 직원이 바뀌면 읽은 내용이 지금 화면과 맞지 않는다.
+        int year = SelectedYear;
+        int month = SelectedMonth;
+        var staff = StaffList.ToList();
+
         RosterImportResult result;
+        IsImporting = true;
         try
         {
-            result = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
+            result = await Task.Run(() => _excelService.ImportScheduleFromExcel(filePath, year, month, staff));
         }
         catch (RosterImportException e)
         {
@@ -795,9 +807,19 @@ public partial class RosterViewModel : ViewModelBase
             SetStatus($"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {filePath} 화면의 스케줄은 그대로 두었습니다.", isError: true);
             return;
         }
+        finally
+        {
+            IsImporting = false;
+        }
+
+        if (IsGenerating || year != SelectedYear || month != SelectedMonth || !IsSameStaff(staff, StaffList))
+        {
+            SetStatus("파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다. 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
 
         // 희망 휴무로 신청하지 않은 날의 W는 직접 고칠 때와 같이 받아들이지 않고 휴무로 둔다.
-        var wantedDays = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth)
+        var wantedDays = _databaseService.GetWantedOffs(year, month)
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var unrequestedWanted = new List<string>();
@@ -817,6 +839,9 @@ public partial class RosterViewModel : ViewModelBase
 
         var notes = new List<string>();
         AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
+        AddNote(notes, "ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
+        AddNote(notes, "같은 이름의 직원이 여럿이라 구분할 수 없어 건너뛴 행", result.AmbiguousRows);
+        AddNote(notes, "이름이 달라도 ID가 같아 그 직원으로 읽은 행", result.RenamedRows);
         AddNote(notes, "같은 직원이 또 나와 건너뛴 행", result.DuplicateRows);
         AddNote(notes, "파일에 없어 휴무로 채운 직원", result.MissingStaff.Select(s => s.Name).ToList());
         AddNote(notes, "알 수 없는 근무 코드라 휴무로 읽은 칸", result.UnknownCodes);

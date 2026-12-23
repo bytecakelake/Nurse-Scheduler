@@ -79,7 +79,7 @@ public partial class MainWindow : Window
     private async void ImportFromExcelClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainViewModel mainViewModel ||
-            mainViewModel.RosterVm.IsGenerating)
+            !mainViewModel.RosterVm.CanImport)
         {
             return;
         }
@@ -99,7 +99,7 @@ public partial class MainWindow : Window
 
         if (files.Count == 1)
         {
-            mainViewModel.RosterVm.ImportScheduleFromExcel(files[0].Path.LocalPath);
+            await mainViewModel.RosterVm.ImportFromExcelCommand.ExecuteAsync(files[0].Path.LocalPath);
         }
     }
 }

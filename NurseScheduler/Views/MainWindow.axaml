@@ -91,7 +91,7 @@
                             </Button>
                         </StackPanel>
 
-                        <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" ItemSpacing="8" LineSpacing="8">
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" VerticalAlignment="Center" ItemSpacing="8" LineSpacing="8">
                             <Button Command="{Binding GenerateScheduleCommand}" IsEnabled="{Binding !IsGenerating}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AutoFix}" Width="18" Height="18" />
@@ -111,7 +111,7 @@
                                     <TextBlock Text="스케줄 확정" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding !IsGenerating}"
+                            <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding CanImport}"
                                     ToolTip.Tip="엑셀 파일의 근무표를 후보로 불러옵니다" AutomationProperties.Name="파일에서 불러오기">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileImportOutline}" Width="18" Height="18" />
@@ -135,7 +135,7 @@
                         <Border Classes="banner info" Classes.error="{Binding HasError}">
                             <StackPanel Spacing="6">
                                 <Grid ColumnDefinitions="Auto, *" ColumnSpacing="8">
-                                    <mi:MaterialIcon Classes="state" Kind="{x:Static icons:MaterialIconKind.InformationOutline}" Width="18" Height="18" VerticalAlignment="Center" />
+                                    <mi:MaterialIcon Classes="state" Kind="{x:Static icons:MaterialIconKind.InformationOutline}" Width="18" Height="18" VerticalAlignment="Top" />
                                     <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 </Grid>
                                 <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="4" />
