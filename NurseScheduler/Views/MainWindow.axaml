@@ -501,7 +501,10 @@
                     <Grid ColumnDefinitions="*, Auto">
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Classes="section" Text="근무 색상" />
-                            <TextBlock Classes="caption" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다." />
+                            <TextBlock Classes="caption" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
+                                       IsVisible="{Binding !HexError.Length}" />
+                            <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->
+                            <TextBlock Classes="field-error" Text="{Binding HexError}" IsVisible="{Binding HexError.Length}" AutomationProperties.LiveSetting="Assertive" />
                         </StackPanel>
                         <Button Grid.Column="1" Classes="outline" Margin="12,0,0,0" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}">
                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -537,7 +540,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
                                         <Border Classes="table-row" Padding="4,4">
-                                            <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90" RowDefinitions="Auto, Auto">
+                                            <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90">
                                                 <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Meaning}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
@@ -545,7 +548,7 @@
                                                     <TextBlock Text="{Binding Code}" />
                                                 </Border>
                                                 <TextBox Grid.Column="3" Classes="outline dense" Margin="8,0" VerticalAlignment="Center"
-                                                         Text="{Binding HexInput, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                                         Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
                                                          AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
                                                 <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="8,6,0,0">
                                                     <ItemsControl.ItemsPanel>
@@ -570,9 +573,6 @@
                                                         ToolTip.Tip="기본색으로 되돌리기" AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 기본색으로 되돌리기'}">
                                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="20" Height="20" />
                                                 </Button>
-                                                <!-- 오류 문구 자리는 늘 비워 두어 문구가 나타나도 줄과 견본이 움직이지 않는다. -->
-                                                <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Classes="field-error" MinHeight="16" Margin="8,0,0,0"
-                                                           Text="{Binding HexErrorMessage}" TextWrapping="Wrap" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>

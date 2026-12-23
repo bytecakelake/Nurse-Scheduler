@@ -52,24 +52,23 @@ public partial class MainWindow : Window
 
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row } hexBox)
+        else if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
         {
-            BindingOperations.GetBindingExpressionBase(hexBox, TextBox.TextProperty)?.UpdateSource();
-            hexBox.Text = row.HexInput;
+            row.CommitHexInput();
             e.Handled = true;
         }
     }
 
-    // 뷰모델이 입력을 받아들이지 않았거나 대소문자만 다르게 받아들여도(색 입력칸은 #RRGGBB로 맞춰) 저장된 값을 다시 보여 준다.
+    // 뷰모델이 입력을 받아들이지 않았거나 대소문자만 다르게 받아들여도 저장된 값을 다시 보여 준다.
     private void CellLostFocus(object? sender, RoutedEventArgs e)
     {
         if (e.Source is TextBox { DataContext: RosterCellViewModel cell } box)
         {
             box.Text = cell.DisplayShiftCode;
         }
-        else if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row } hexBox)
+        else if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
         {
-            hexBox.Text = row.HexInput;
+            row.CommitHexInput();
         }
     }
 

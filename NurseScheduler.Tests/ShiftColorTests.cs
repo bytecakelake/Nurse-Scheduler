@@ -243,7 +243,7 @@ public class ShiftColorTests : IDisposable
         var vm = new ShiftColorsViewModel(_db);
         Assert.Empty(_db.GetShiftColors());
 
-        vm.Rows.First(r => r.Code == ShiftCodes.Evening).HexInput = "#123abc";
+        TypeHex(vm.Rows.First(r => r.Code == ShiftCodes.Evening), "#123abc");
         vm.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
         _db.Dispose();
 
@@ -314,20 +314,80 @@ public class ShiftColorTests : IDisposable
         var vm = new ShiftColorsViewModel(_db);
         var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
 
-        row.HexInput = "#12";
+        TypeHex(row, "#12");
 
-        Assert.True(row.HasHexError);
-        Assert.NotEmpty(row.HexErrorMessage);
+        Assert.StartsWith("N: '#12'", vm.HexError);
         Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night).Hex, row.HexInput);
         Assert.False(row.IsCustom);
         Assert.Empty(_db.GetShiftColors());
         Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night), vm.Palette.Screen(ShiftCodes.Night));
 
-        row.HexInput = "#abcdef";
-        Assert.False(row.HasHexError);
-        Assert.Empty(row.HexErrorMessage);
+        TypeHex(row, "#abcdef");
+        Assert.Empty(vm.HexError);
         Assert.Equal("#ABCDEF", row.HexInput);
         Assert.True(row.IsCustom);
+    }
+
+    /// <summary>입력칸에 쓰고 마친다(포커스를 잃거나 Enter).</summary>
+    private static void TypeHex(ShiftColorRowViewModel row, string text)
+    {
+        row.HexInput = text;
+        row.CommitHexInput();
+    }
+
+    [Fact]
+    public void HexInput_IsNotAppliedOrCheckedUntilCommitted()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
+
+        foreach (string text in new[] { "#", "#1", "#123456" })
+        {
+            row.HexInput = text;
+            Assert.Empty(vm.HexError);
+            Assert.False(vm.Palette.IsCustom(ShiftCodes.Night));
+        }
+
+        row.CommitHexInput();
+        Assert.Equal(Rgb("#123456"), vm.Palette.Screen(ShiftCodes.Night));
+    }
+
+    [Fact]
+    public void HexError_GoesAwayWhenItNoLongerApplies()
+    {
+        var main = new MainViewModel(() => { }, _db);
+        var vm = main.ColorsVm;
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
+
+        // 현재 색을 그대로 다시 입력한 경우
+        TypeHex(row, "x");
+        Assert.NotEmpty(vm.HexError);
+        row.CommitHexInput();
+        Assert.Empty(vm.HexError);
+
+        // 다시 입력하기 시작한 경우
+        TypeHex(row, "x");
+        row.HexInput = "#1";
+        Assert.Empty(vm.HexError);
+
+        // 다른 탭에 다녀온 경우
+        TypeHex(row, "x");
+        main.SwitchToRosterTabCommand.Execute(null);
+        main.SwitchToColorsTabCommand.Execute(null);
+        Assert.Empty(vm.HexError);
+    }
+
+    [Fact]
+    public void HexInput_SameColorInOtherCase_IsNotSavedAsCustom()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.WantedOff);
+
+        TypeHex(row, "#ffcdd2");
+
+        Assert.Equal("#FFCDD2", row.HexInput);
+        Assert.False(row.IsCustom);
+        Assert.Empty(_db.GetShiftColors());
     }
 
     [Fact]
@@ -335,11 +395,11 @@ public class ShiftColorTests : IDisposable
     {
         var vm = new ShiftColorsViewModel(_db);
         var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-        row.HexInput = "#123456";
+        TypeHex(row, "#123456");
 
-        row.HexInput = "빨강";
+        TypeHex(row, "빨강");
 
-        Assert.True(row.HasHexError);
+        Assert.StartsWith("N: '빨강'", vm.HexError);
         Assert.Equal("#123456", row.HexInput);
         Assert.Equal(Rgb("#123456"), vm.Palette.Screen(ShiftCodes.Night));
     }
@@ -375,7 +435,7 @@ public class ShiftColorTests : IDisposable
 
         // OFF의 화면 기본색은 견본에 없고, 직접 입력한 색이 견본과 같으면 그 견본이 현재 색이다.
         var row = vm.Rows.First(r => r.Code == ShiftCodes.Off);
-        row.HexInput = "#d9d9d9";
+        TypeHex(row, "#d9d9d9");
 
         Assert.Equal("#D9D9D9", Assert.Single(row.Swatches, s => s.IsSelected).Hex);
     }
@@ -467,7 +527,7 @@ public class ShiftColorTests : IDisposable
         Assert.NotEmpty(rows);
 
         main.SwitchToColorsTabCommand.Execute(null);
-        main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night).HexInput = "#101010";
+        TypeHex(main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night), "#101010");
         main.SwitchToRosterTabCommand.Execute(null);
 
         Assert.True(main.IsRosterTab);
@@ -526,7 +586,7 @@ public class ShiftColorTests : IDisposable
         int notifications = 0;
         vm.Colors.PaletteChanged += () => notifications++;
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Mid).ChooseSwatchCommand.Execute("#FDD835");
-        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day).HexInput = "#101010";
+        TypeHex(vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day), "#101010");
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day).ResetCommand.Execute(null);
         vm.Colors.ResetAllCommand.Execute(null);
 

@@ -43,6 +43,10 @@ public partial class ShiftColorsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _hasCustomColor;
 
+    /// <summary>마지막으로 입력한 색을 읽지 못한 이유. 없으면 빈 문자열이다.</summary>
+    [ObservableProperty]
+    private string _hexError = string.Empty;
+
     internal void SetColor(string code, RgbColor color)
     {
         _databaseService.SetShiftColor(code, color);
@@ -72,6 +76,7 @@ public partial class ShiftColorsViewModel : ViewModelBase
             row.Refresh(Palette);
         }
 
+        HexError = string.Empty;
         var pairs = Palette.SameColorPairs();
         HasSameColorWarning = pairs.Count > 0;
         SameColorWarning = pairs.Count == 0
@@ -160,32 +165,41 @@ public partial class ShiftColorRowViewModel : ObservableObject
     [ObservableProperty]
     private string _hexInput = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HexErrorMessage))]
-    private bool _hasHexError;
-
-    // 오류 문구가 줄을 밀지 않도록 화면은 이 자리를 늘 비워 둔다.
-    public string HexErrorMessage => HasHexError ? "#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." : string.Empty;
-
-    // 입력칸은 포커스를 잃거나 Enter를 누를 때만 이 값을 바꾼다. 잘못된 입력이면 오류를 알리고 현재 색으로 되돌린다.
+    // 다시 입력하기 시작하면 지난 오류는 지운다. 입력하는 동안에는 검사하지 않는다.
     partial void OnHexInputChanged(string value)
     {
-        if (_refreshing)
+        if (!_refreshing)
         {
-            return;
+            _owner.HexError = string.Empty;
         }
+    }
 
-        if (RgbColor.TryParse(value, out var color))
+    /// <summary>입력을 마쳤을 때(포커스를 잃거나 Enter) 반영한다. 색으로 읽을 수 없으면 알리고 현재 색으로 되돌린다.</summary>
+    public void CommitHexInput()
+    {
+        var current = _owner.Palette.Screen(Code);
+        string text = HexInput;
+        if (!RgbColor.TryParse(text, out var color))
         {
-            _owner.SetColor(Code, color);
+            Show(current);
+            _owner.HexError = $"{Code}: '{text.Trim()}'은(는) 색으로 읽을 수 없어 {current.Hex}(으)로 되돌렸습니다. #FF9900처럼 입력해 주세요.";
+        }
+        else if (color == current)
+        {
+            Show(current);
+            _owner.HexError = string.Empty;
         }
         else
         {
-            _refreshing = true;
-            HexInput = _owner.Palette.Screen(Code).Hex;
-            _refreshing = false;
-            HasHexError = true;
+            _owner.SetColor(Code, color);
         }
+    }
+
+    private void Show(RgbColor color)
+    {
+        _refreshing = true;
+        HexInput = color.Hex;
+        _refreshing = false;
     }
 
     [RelayCommand]
@@ -202,18 +216,14 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
     internal void Refresh(ShiftPalette palette)
     {
-        _refreshing = true;
         var color = palette.Screen(Code);
         Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
         UsesLightText = palette.ScreenPrefersLightText(Code);
         IsCustom = palette.IsCustom(Code);
-        HexInput = color.Hex;
-        HasHexError = false;
+        Show(color);
         foreach (var swatch in Swatches)
         {
             swatch.IsSelected = swatch.Color == color;
         }
-
-        _refreshing = false;
     }
 }
