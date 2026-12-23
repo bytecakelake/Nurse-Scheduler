@@ -86,8 +86,8 @@ public class SchedulerProgressTests
     public void Normal_StopsAtFirstRosterWithEveryGroupWithinOne()
     {
         // 작업 하나로 풀면 탐색 순서가 정해져 결과가 PC와 상관없다.
-        // 2026년 9월, 시드 2는 작업 하나로 풀 때 계산량 약 4에서 고른 근무표에 닿고, 증명에는 이르지 않는다.
-        var request = CreateRequest(2, budget: 15);
+        // 2026년 9월, 시드 16은 작업 하나로 풀 때 계산량 15 안에 고른 근무표에 닿고, 증명에는 이르지 않는다.
+        var request = CreateRequest(16, budget: 15);
         request.Month = 9;
         request.Options.Workers = 1;
         var spreads = new List<int>();
@@ -106,7 +106,7 @@ public class SchedulerProgressTests
     public void Thorough_DoesNotStopAtBalancedRoster()
     {
         // 같은 입력과 탐색 순서에서 보통 단계는 고른 근무표에서 멈추지만, 꼼꼼하게 단계는 그 뒤로도 계속한다.
-        var request = CreateRequest(2, FairnessEffort.Thorough, budget: 15);
+        var request = CreateRequest(16, FairnessEffort.Thorough, budget: 15);
         request.Month = 9;
         request.Options.Workers = 1;
         var spreads = new List<int>();
