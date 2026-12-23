@@ -539,6 +539,21 @@ public class EngineAuditTests
     }
 
     [Fact]
+    public void Generate_ChecksFinalRosterAgainstRulesAtTheEnd()
+    {
+        // 풀이 도중 추가 밤 근무자를 모두 빼면, 솔버 모델은 옛 조건대로 풀었으므로 결과가 지금 조건을 어긴다.
+        // 엔진이 마지막에 규칙 검사기를 거치면 이 근무표를 돌려주지 않는다.
+        var request = StandardRequest(6);
+        request.Options = new GenerationOptions { FairnessEffort = FairnessEffort.Fast };
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request, _ => request.LeaderNightDelegates = [], CancellationToken.None);
+
+        Assert.False(result.IsFeasible);
+        Assert.Empty(result.Assignments);
+        Assert.StartsWith("근무표를 만들었지만 규칙 검사에서 위반이 나와", result.ErrorMessage);
+    }
+
+    [Fact]
     public void Verify_KeepsValidRosterAndItsReason()
     {
         var request = StandardRequest(6);
