@@ -189,17 +189,22 @@ public partial class RosterViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
     [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
     [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private bool _isGenerating;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
     private bool _isImporting;
 
     // 계산하는 중이거나 이미 파일을 읽는 중에는 새로 불러오지 않는다.
-    public bool CanImport => !IsGenerating && !IsImporting;
+    // 계산하거나 파일을 읽는 동안에는 다른 근무표를 불러오거나 만들지 못하게 한다.
+    public bool IsBusy => IsGenerating || IsImporting;
+
+    public bool CanImport => !IsBusy;
 
     private CancellationTokenSource? _generationCts;
 
@@ -296,7 +301,7 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 확정본이 섞인다.
-    private bool CanRefreshMonth => !IsGenerating;
+    private bool CanRefreshMonth => !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
@@ -350,6 +355,11 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand]
     private async Task GenerateScheduleAsync()
     {
+        if (IsBusy)
+        {
+            return;
+        }
+
         if (StaffList.Count < 6)
         {
             SetStatus("최소 6명 이상의 간호사가 필요합니다.", isError: true);
@@ -842,7 +852,7 @@ public partial class RosterViewModel : ViewModelBase
 
         var notes = new List<string>();
         AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
-        AddNote(notes, "ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
+        AddNote(notes, "ID와 이름이 맞지 않아 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
         AddNote(notes, "같은 이름의 직원이 여럿이라 구분할 수 없어 건너뛴 행", result.AmbiguousRows);
         AddNote(notes, "이름이 달라도 ID가 같아 그 직원으로 읽은 행", result.RenamedRows);
         AddNote(notes, "같은 직원이 또 나와 건너뛴 행", result.DuplicateRows);

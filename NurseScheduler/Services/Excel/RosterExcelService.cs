@@ -182,6 +182,7 @@ public class RosterExcelService
         var duplicateRows = new List<string>();
         var unknownCodes = new List<string>();
 
+        var staffRows = new List<(int ExcelRow, IDictionary<string, object?> Row, string? IdText, string Name)>();
         for (int index = 1; index < rows.Count; index++)
         {
             var row = rows[index];
@@ -208,19 +209,32 @@ public class RosterExcelService
                 continue;
             }
 
-            StaffMemberEntity? staff = null;
-            if (uint.TryParse(idText, out uint id) && staffById.TryGetValue(id, out var byId))
+            staffRows.Add((excelRow, row, idText, name));
+        }
+
+        StaffMemberEntity? StaffWithId(string? idText) =>
+            uint.TryParse(idText, out uint id) ? staffById.GetValueOrDefault(id) : null;
+
+        // ID와 이름이 서로 다른 직원을 가리키는 행이 하나라도 있으면 다른 PC에서 만든 파일로 보고 ID만으로는 맞추지 않는다.
+        bool idsAreForeign = staffRows.Any(r =>
+            StaffWithId(r.IdText) is { } byId && staffByName[r.Name].Any() && !staffByName[r.Name].Contains(byId));
+        var namesInFile = staffRows.Select(r => r.Name).ToHashSet();
+
+        foreach (var (excelRow, row, idText, name) in staffRows)
+        {
+            StaffMemberEntity? staff;
+            if (StaffWithId(idText) is { } byId)
             {
-                var sameName = staffByName[name].ToList();
-                if (name.Length > 0 && sameName.Count > 0 && !sameName.Contains(byId))
+                if (name != byId.Name &&
+                    (staffByName[name].Any() || idsAreForeign || namesInFile.Contains(byId.Name)))
                 {
-                    // 같은 ID가 다른 사람의 것이다. 어느 쪽이 맞는지 알 수 없으므로 아무도 건드리지 않는다.
-                    conflictRows.Add($"엑셀 {excelRow}행 {name}(ID {id}는 {byId.Name})");
+                    // ID의 직원이 이 행의 사람이라고 믿을 수 없다. 어느 쪽이 맞는지 알 수 없으므로 아무도 건드리지 않는다.
+                    conflictRows.Add($"엑셀 {excelRow}행{(name.Length > 0 ? " " + name : string.Empty)}(ID {byId.Id}: {byId.Name})");
                     continue;
                 }
 
                 staff = byId;
-                if (name.Length > 0 && sameName.Count == 0)
+                if (name.Length > 0 && name != byId.Name)
                 {
                     renamedRows.Add($"엑셀 {excelRow}행 {name}→{byId.Name}");
                 }

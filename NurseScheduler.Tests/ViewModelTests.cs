@@ -1190,7 +1190,6 @@ public class ViewModelTests : IDisposable
 
         await vm.ImportFromExcelCommand.ExecuteAsync(WriteRosterFile(31,
             (a.Id.ToString(), "다른이름", ["D"]),
-            (b.Id.ToString(), a.Name, ["E"]),
             ("9999", "새직원", ["N"]),
             ("", "또새직원", ["E"])));
         await new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }
@@ -1200,11 +1199,19 @@ public class ViewModelTests : IDisposable
         Assert.Equal(before.Count, vm.StaffList.Count);
         Assert.Equal(before.Count, vm.RosterRows.Count);
         Assert.Equal(a.Name, vm.RosterRows.First(r => r.Staff.Id == a.Id).Staff.Name);
-        // 이름이 다른 직원을 가리키는 행은 아무에게도 주지 않고, 이름만 바뀐 행은 ID의 직원이 받는다.
+        // 이름만 바뀐 행은 ID의 직원이 받는다.
         Assert.Equal(ShiftCodes.Day, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[0].ShiftCode);
-        Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells[0].ShiftCode);
         Assert.Contains($"이름이 달라도 ID가 같아 그 직원으로 읽은 행: 엑셀 2행 다른이름→{a.Name}", vm.StatusMessage);
-        Assert.Contains($"ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행", vm.StatusMessage);
+
+        // 이름이 다른 직원을 가리키는 행은 아무에게도 주지 않는다.
+        await vm.ImportFromExcelCommand.ExecuteAsync(WriteRosterFile(31,
+            (vm.StaffList[2].Id.ToString(), vm.StaffList[2].Name, ["D"]),
+            (b.Id.ToString(), a.Name, ["E"])));
+
+        Assert.Equal(before, StaffSnapshot());
+        Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[0].ShiftCode);
+        Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells[0].ShiftCode);
+        Assert.Contains("ID와 이름이 맞지 않아 건너뛴 행", vm.StatusMessage);
     }
 
     [Fact]
@@ -1265,6 +1272,77 @@ public class ViewModelTests : IDisposable
         CellOf(vm, s => s.Id == staff.Id, 1).DisplayShiftCode = "D";
 
         Assert.Contains(vm.ValidationWarnings, w => w.RuleName == "전월 말 저녁 다음 날 낮 근무 금지" && w.StaffMemberId == staff.Id);
+    }
+
+    /// <summary>화면 스레드처럼 await 뒤의 코드를 모아 두었다가, 꺼내 실행할 때만 이어 간다.</summary>
+    private sealed class QueuedContext : System.Threading.SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = [];
+
+        public override void Post(System.Threading.SendOrPostCallback d, object? state) => _queue.Add(() => d(state));
+
+        public void RunUntil(Task task)
+        {
+            while (!task.IsCompleted)
+            {
+                Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
+                next!();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Import_WhenMonthOrStaffChangesWhileReading_IsDiscarded(bool changeMonth)
+    {
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        string path = WriteRosterFile(31, (vm.StaffList[0].Id.ToString(), vm.StaffList[0].Name, ["D"]));
+        var previous = System.Threading.SynchronizationContext.Current;
+        var ui = new QueuedContext();
+        System.Threading.SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
+            Assert.True(vm.IsBusy);
+            Assert.False(vm.RefreshMonthCommand.CanExecute(null));
+            vm.GenerateScheduleCommand.Execute(null);
+            Assert.False(vm.IsGenerating);
+
+            if (changeMonth)
+            {
+                vm.SelectedMonth = 7;
+            }
+            else
+            {
+                _dbService.DeleteStaff(vm.StaffList[^1].Id);
+                vm.LoadStaffAndSetupMonth(); // 직원 탭에서 지우고 돌아온 경우
+            }
+
+            ui.RunUntil(running);
+        }
+        finally
+        {
+            System.Threading.SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        Assert.Empty(vm.RosterRows);
+        Assert.False(vm.HasCandidate);
+        Assert.True(vm.HasError);
+        Assert.Contains("불러오지 않았습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task MonthMismatchHint_IsHiddenWhileGenerating()
+    {
+        var vm = await GenerateAsync(5);
+        vm.SelectedMonth = 6;
+        Assert.True(vm.IsMonthMismatch);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.False(vm.IsMonthMismatch);
+        vm.StopGenerationCommand.Execute(null);
+        await generation;
     }
 
     public void Dispose()

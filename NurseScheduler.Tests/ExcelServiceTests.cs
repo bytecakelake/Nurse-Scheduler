@@ -408,8 +408,49 @@ public class ExcelServiceTests : IDisposable
             StaffRow("3", "이간호", Days, "N"));
 
         Assert.Equal([1u], result.Assignments.Keys);
-        Assert.Equal(["엑셀 3행 이간호(ID 3는 박신입)"], result.ConflictRows);
+        Assert.Equal(["엑셀 3행 이간호(ID 3: 박신입)"], result.ConflictRows);
         Assert.Empty(result.RenamedRows);
+    }
+
+    [Fact]
+    public void Import_StrangerOnLocalId_NeverGetsAnotherNursesRow()
+    {
+        // 다른 PC의 파일: 여기 없는 사람이 이간호의 ID를 쓰고, 이간호는 박신입의 ID를 쓴다.
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            StaffRow("2", "외부인", Days, "N"),
+            StaffRow("3", "이간호", Days, "E"));
+
+        Assert.Equal([1u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 3행 외부인(ID 2: 이간호)", "엑셀 4행 이간호(ID 3: 박신입)"], result.ConflictRows);
+        Assert.Empty(result.RenamedRows);
+    }
+
+    [Fact]
+    public void Import_StrangerOnLocalId_WhenOwnerIsElsewhereInFile_UsesOwnersRow()
+    {
+        // 이간호의 행은 여기에 없는 ID를 쓴다. 이름으로 맞추고, 이간호의 ID를 쓴 외부인의 행은 쓰지 않는다.
+        var result = ImportRows(Days,
+            StaffRow("2", "외부인", Days, "N"),
+            StaffRow("77", "이간호", Days, "E"));
+
+        Assert.Equal([2u], result.Assignments.Keys);
+        Assert.Equal(ShiftCodes.Evening, result.Assignments[2][1]);
+        Assert.Equal(["엑셀 2행 외부인(ID 2: 이간호)"], result.ConflictRows);
+        Assert.Empty(result.DuplicateRows);
+    }
+
+    [Fact]
+    public void Import_FileWithForeignIds_DoesNotTrustIdAloneOnOtherRows()
+    {
+        var result = ImportRows(Days,
+            StaffRow("1", "외부인", Days, "N"),
+            StaffRow("2", "", Days, "D"),
+            StaffRow("3", "이간호", Days, "E"),
+            StaffRow("", "박신입", Days, "E"));
+
+        Assert.Equal([3u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 2행 외부인(ID 1: 김수간)", "엑셀 3행(ID 2: 이간호)", "엑셀 4행 이간호(ID 3: 박신입)"], result.ConflictRows);
     }
 
     [Fact]
