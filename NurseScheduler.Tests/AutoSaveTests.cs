@@ -378,9 +378,8 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
         Assert.True(vm.HasError);
-        Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
+        Assert.StartsWith("근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 이전에 저장된 근무표를 그대로 보여 줍니다. (원인: ", vm.StatusMessage);
         Assert.Contains("저장 실패 시험", vm.StatusMessage);
-        Assert.DoesNotContain("저장했습니다", vm.StatusMessage);
     }
 
     [Fact]

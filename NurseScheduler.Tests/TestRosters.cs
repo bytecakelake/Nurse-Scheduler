@@ -219,6 +219,13 @@ internal sealed class HeldExcelService : RosterExcelService
     }
 }
 
+/// <summary>다른 프로그램이 잠근 파일을 흉내 낸다. 실제 잠금은 운영체제마다 다르게 동작한다.</summary>
+internal sealed class LockedExcelService : RosterExcelService
+{
+    public override RosterImportResult ImportScheduleFromExcel(string filePath, int year, int month, IReadOnlyList<StaffMemberEntity> staffMembers) =>
+        throw new IOException("잠긴 파일 시험");
+}
+
 /// <summary>솔버를 대신해 정해 둔 결과를 돌려주고, 필요하면 멈춰 세워 계산 중 상태를 만든다.</summary>
 internal sealed class ControlledGenerator
 {

@@ -600,11 +600,32 @@ public class ViewModelTests : IDisposable
         string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
 
         vm.IsGenerating = true;
+        vm.DiagnosticBottlenecks.Add("- 이전 실패의 원인");
         await vm.ImportFromExcelCommand.ExecuteAsync(path);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
         Assert.Contains("계산하는 중", vm.StatusMessage);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public async Task Import_UnreadableFile_NamesTheWholePathAndKeepsRoster()
+    {
+        var generated = await GenerateAsync(5);
+        var first = generated.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
+        var vm = new RosterViewModel(_dbService, new ControlledGenerator().Generate, new LockedExcelService()) { SelectedYear = 2026, SelectedMonth = 5 };
+        vm.LoadStaffAndSetupMonth();
+        var before = Snapshot(vm);
+
+        await vm.ImportFromExcelCommand.ExecuteAsync(path);
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Equal(
+            $"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {path} 화면의 스케줄은 그대로 두었습니다.",
+            vm.StatusMessage);
     }
 
     [Fact]

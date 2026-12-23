@@ -902,7 +902,7 @@ public partial class RosterViewModel : ViewModelBase
 
         if (!System.IO.File.Exists(filePath))
         {
-            ShowError(FileErrors.ImportNotFound(filePath));
+            ShowError(FileErrors.ImportNotFound());
             return;
         }
 

@@ -27,7 +27,7 @@ public class ErrorObjectTests
         { "file.export-write-failed", FileErrors.ExportWriteFailed(@"C:\근무표\5월.xlsx", Cause),
             @"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: C:\근무표\5월.xlsx" },
         { "file.import-busy", FileErrors.ImportBusy(), "스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다." },
-        { "file.import-not-found", FileErrors.ImportNotFound("a.xlsx"), "지정한 파일이 존재하지 않습니다." },
+        { "file.import-not-found", FileErrors.ImportNotFound(), "지정한 파일이 존재하지 않습니다." },
         { "file.import-read-failed", FileErrors.ImportReadFailed("a.xlsx", Cause),
             "스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: a.xlsx" + Kept },
         { "file.import-not-xlsx", FileErrors.ImportNotXlsx(Cause), "엑셀(.xlsx) 파일이 아니거나 손상되어 읽을 수 없습니다." + Kept },
@@ -82,6 +82,18 @@ public class ErrorObjectTests
         Assert.DoesNotContain("김수간", error.Log.Values.Select(v => v.ToString()));
         Assert.Equal("김수간", error.Screen["staffName"]);
         Assert.Same(Cause, error.Cause);
+    }
+
+    [Fact]
+    public void FileErrors_LogTheirNumbersButNeverAPath()
+    {
+        Assert.Equal(31, FileErrors.ImportWrongMonth(31, 30).Log["fileDays"]);
+        Assert.Equal(30, FileErrors.ImportWrongMonth(31, 30).Log["daysInMonth"]);
+        Assert.Equal(5, FileErrors.ImportDuplicateDayColumn(5).Log["day"]);
+        Assert.Equal(3, FileErrors.ImportNoMatchingStaff(3).Log["skippedRows"]);
+        Assert.Equal(1000, FileErrors.ImportTooManyRows(1000).Log["maxRows"]);
+        Assert.Empty(FileErrors.ExportWriteFailed("a.xlsx", Cause).Log);
+        Assert.Empty(FileErrors.ImportReadFailed("a.xlsx", Cause).Log);
     }
 
     [Fact]

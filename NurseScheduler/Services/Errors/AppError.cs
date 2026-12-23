@@ -26,10 +26,10 @@ public sealed class AppError
     /// <summary>화면에 보일 값(직원 이름, 날짜, 건수, 경로).</summary>
     public IReadOnlyDictionary<string, object> Screen { get; }
 
-    /// <summary>로그에 남길 값. 직원은 이름 대신 ID만 담는다.</summary>
+    /// <summary>로그에 남길 값. 직원은 이름 대신 ID만 담고, 파일 경로는 담지 않는다.</summary>
     public IReadOnlyDictionary<string, object> Log { get; }
 
-    /// <summary>원인이 된 예외 원본. 문구에 쓰고, 로그에는 예외 그대로 남긴다.</summary>
+    /// <summary>원인이 된 예외 원본. 메시지에는 파일 경로처럼 사용자를 알 수 있는 값이 들어갈 수 있으므로, 로그에는 메시지를 빼고 종류와 HResult, 호출 위치만 남긴다.</summary>
     public Exception? Cause { get; }
 
     /// <summary>값 목록을 만드는 짧은 길. 오류를 만드는 곳에서 쓴다.</summary>

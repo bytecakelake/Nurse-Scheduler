@@ -2,7 +2,7 @@ using System;
 
 namespace NurseScheduler.Services.Errors;
 
-/// <summary>엑셀 근무표를 내보내고 불러오다 난 오류의 코드와 값. 문구는 <c>ViewModels/Errors/FileErrorTexts.cs</c>가 만든다.</summary>
+/// <summary>엑셀 근무표를 내보내고 불러오다 난 오류의 코드와 값. 문구는 <c>ViewModels/Errors/FileErrorTexts.cs</c>가 만든다. 경로에는 사용자 이름이 들어갈 수 있어 로그용 값에 담지 않는다.</summary>
 public static class FileErrors
 {
     public const string ExportEmptyCode = "file.export-empty";
@@ -30,8 +30,7 @@ public static class FileErrors
 
     public static AppError ImportBusy() => new(ImportBusyCode);
 
-    public static AppError ImportNotFound(string path) =>
-        new(ImportNotFoundCode, screen: AppError.Values(("path", path)));
+    public static AppError ImportNotFound() => new(ImportNotFoundCode);
 
     public static AppError ImportReadFailed(string path, Exception cause) =>
         new(ImportReadFailedCode, screen: AppError.Values(("path", path)), cause: cause);
@@ -39,24 +38,24 @@ public static class FileErrors
     public static AppError ImportNotXlsx(Exception cause) => new(ImportNotXlsxCode, cause: cause);
 
     public static AppError ImportTooManyRows(int maxRows) =>
-        new(ImportTooManyRowsCode, screen: AppError.Values(("maxRows", maxRows)));
+        new(ImportTooManyRowsCode, screen: AppError.Values(("maxRows", maxRows)), log: AppError.Values(("maxRows", maxRows)));
 
     public static AppError ImportEmpty() => new(ImportEmptyCode);
 
     public static AppError ImportDuplicateDayColumn(int day) =>
-        new(ImportDuplicateDayColumnCode, screen: AppError.Values(("day", day)));
+        new(ImportDuplicateDayColumnCode, screen: AppError.Values(("day", day)), log: AppError.Values(("day", day)));
 
     public static AppError ImportNoNameOrIdColumn() => new(ImportNoNameOrIdColumnCode);
 
     public static AppError ImportNoDayColumns() => new(ImportNoDayColumnsCode);
 
     public static AppError ImportWrongMonth(int fileDays, int daysInMonth) =>
-        new(ImportWrongMonthCode, screen: AppError.Values(("fileDays", fileDays), ("daysInMonth", daysInMonth)));
+        new(ImportWrongMonthCode, screen: AppError.Values(("fileDays", fileDays), ("daysInMonth", daysInMonth)), log: AppError.Values(("fileDays", fileDays), ("daysInMonth", daysInMonth)));
 
     public static AppError ImportNoStaffRows() => new(ImportNoStaffRowsCode);
 
     public static AppError ImportNoMatchingStaff(int skippedRows) =>
-        new(ImportNoMatchingStaffCode, screen: AppError.Values(("skippedRows", skippedRows)));
+        new(ImportNoMatchingStaffCode, screen: AppError.Values(("skippedRows", skippedRows)), log: AppError.Values(("skippedRows", skippedRows)));
 
     public static AppError ImportChangedWhileReading() => new(ImportChangedWhileReadingCode);
 

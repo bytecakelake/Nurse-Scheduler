@@ -735,6 +735,7 @@ public class ExcelServiceTests : IDisposable
 
         Assert.Equal(FileErrors.ImportNotXlsxCode, error.Error.Code);
         Assert.NotNull(error.Error.Cause); // 읽기 라이브러리의 원본 예외를 버리지 않는다.
+        Assert.NotNull(error.Error.Cause.StackTrace); // 새로 만든 예외가 아니라 실제로 던져진 예외다.
         Assert.Same(error.Error.Cause, error.InnerException);
     }
 
