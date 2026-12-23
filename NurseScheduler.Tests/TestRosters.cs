@@ -138,7 +138,7 @@ internal static class TestRosters
     public static async Task GenerateAsync(RosterViewModel vm)
     {
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen);
+        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen || vm.IsGenerating); // 묻지 않으면 바로 계산한다. 계산에는 시간 한도가 없다.
         if (vm.Prompt.IsOpen)
         {
             vm.Prompt.AcceptCommand.Execute(null);

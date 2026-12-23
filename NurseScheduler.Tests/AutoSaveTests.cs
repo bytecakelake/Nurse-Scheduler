@@ -47,7 +47,8 @@ public class AutoSaveTests : IDisposable
     private RosterViewModel NewVm(ControlledGenerator generator, int month = Month) =>
         new(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = month };
 
-    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromSeconds(60));
+    // 끝나지 않는 테스트를 막는 한도일 뿐이다. 실제 솔버를 쓰는 테스트는 느린 환경에서 1분을 넘길 수 있다.
+    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromMinutes(5));
 
     private List<(uint Staff, int Day, string Code)> Saved(int month = Month) =>
         _db.GetSavedSchedule(Year, month).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day).ToList();
