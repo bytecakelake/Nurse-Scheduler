@@ -383,6 +383,35 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
+    public async Task VisitingColorsTab_KeepsUnsavedRosterButStaffTabReloads()
+    {
+        var main = new MainViewModel(() => { }, _db);
+        var roster = main.RosterVm;
+        roster.SelectedYear = Year;
+        roster.SelectedMonth = 5;
+        await roster.GenerateScheduleCommand.ExecuteAsync(null);
+        var rows = roster.RosterRows;
+        Assert.NotEmpty(rows);
+
+        main.SwitchToColorsTabCommand.Execute(null);
+        main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night).HexInput = "#101010";
+        main.SwitchToRosterTabCommand.Execute(null);
+
+        Assert.True(main.IsRosterTab);
+        Assert.Same(rows, roster.RosterRows);
+        Assert.True(roster.IsUnconfirmedCandidate);
+
+        // 직원 탭에서 바꾼 내용은 색상 탭을 거쳐 돌아와도 반영한다.
+        main.SwitchToStaffTabCommand.Execute(null);
+        uint deleted = roster.StaffList[^1].Id;
+        _db.DeleteStaff(deleted);
+        main.SwitchToColorsTabCommand.Execute(null);
+        main.SwitchToRosterTabCommand.Execute(null);
+
+        Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
+    }
+
+    [Fact]
     public async Task ColorChange_KeepsAnUnsavedRosterItsManualMarksAndItsState()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
