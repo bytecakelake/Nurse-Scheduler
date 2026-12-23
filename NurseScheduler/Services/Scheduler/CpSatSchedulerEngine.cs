@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using Google.OrTools.Sat;
@@ -55,6 +56,8 @@ public class CpSatSchedulerEngine
         int seed = CpSatSolverSettings.ResolveSeed(request);
         result.Seed = seed;
 
+        var elapsed = Stopwatch.StartNew();
+
         // 2. 첫 근무표: 규칙만 지키는 해를 찾는다. 다음 달 첫 며칠에도 규칙을 지켜 이어 갈 수 있는 근무표를 먼저 찾고,
         // 그런 근무표가 없거나 정한 계산량 안에 찾지 못하면 그 조건 없이 한도 없이 찾는다.
         int lookahead = CpSatSolverSettings.LookaheadDays;
@@ -98,7 +101,17 @@ public class CpSatSchedulerEngine
         }
 
         result.NextMonthNotGuaranteed = lookahead == 0;
+
+        // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
         var first = feasibility.ExtractAssignments(v => firstSolver.BooleanValue(v));
+        onProgress?.Invoke(new ScheduleProgress
+        {
+            SolutionCount = 1,
+            ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
+            Objective = double.PositiveInfinity,
+            BestBound = double.NegativeInfinity,
+            Assignments = first
+        });
 
         // 3. 공정성: 공정성 단계의 기준으로 끝난다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 덜 공정해서(실측) 처음부터 풀고,
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
@@ -115,14 +128,13 @@ public class CpSatSchedulerEngine
                 seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
         };
 
-        bool balanced = false;
         var callback = new SolutionProgressCallback(cb =>
         {
             var assignments = built.ExtractAssignments(v => cb.BooleanValue(v));
             onProgress?.Invoke(new ScheduleProgress
             {
-                SolutionCount = cb.SolutionCount,
-                ElapsedSeconds = cb.WallTime(),
+                SolutionCount = cb.SolutionCount + 1,
+                ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
                 Objective = cb.ObjectiveValue(),
                 BestBound = cb.BestObjectiveBound(),
                 Assignments = assignments
@@ -130,7 +142,6 @@ public class CpSatSchedulerEngine
 
             if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
             {
-                balanced = true;
                 cb.StopSearch();
             }
         });
@@ -140,7 +151,7 @@ public class CpSatSchedulerEngine
         {
             result.Assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
             result.StopReason = status == CpSolverStatus.Optimal ? ScheduleStopReason.ProvenFairest
-                : balanced ? ScheduleStopReason.Balanced
+                : StopsWhenBalanced(request.Options.FairnessEffort, result.Assignments, request) ? ScheduleStopReason.Balanced
                 : cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser
                 : ScheduleStopReason.EffortLimit;
         }
@@ -148,6 +159,7 @@ public class CpSatSchedulerEngine
         {
             // 공정성 단계가 해를 내기 전에 멈췄거나 계산량을 다 썼다: 첫 근무표를 쓴다.
             result.Assignments = first;
+            result.IsFairnessSkipped = true;
             result.StopReason = cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser : ScheduleStopReason.EffortLimit;
         }
         else

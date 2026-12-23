@@ -680,6 +680,8 @@ public partial class RosterViewModel : ViewModelBase
     {
         string saved = result switch
         {
+            { IsFairnessSkipped: true, StoppedByUser: true } => "생성을 멈추고 규칙을 모두 지키는 스케줄을 저장했습니다. 근무 횟수는 아직 고르게 맞추지 못했으니, 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
+            { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
             { IsOptimal: true } => "가장 공정한 스케줄을 만들어 저장했습니다.",
             { StopReason: ScheduleStopReason.Balanced } => "모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들어 저장했습니다.",
             { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.",
@@ -703,8 +705,8 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand]
     private void StopGeneration()
     {
-        _generationCts?.Cancel();
         SetStatus("생성을 멈추는 중입니다...");
+        _generationCts?.Cancel();
     }
 
     // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.

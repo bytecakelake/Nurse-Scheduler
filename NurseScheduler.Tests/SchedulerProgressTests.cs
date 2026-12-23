@@ -62,24 +62,56 @@ public class SchedulerProgressTests
     public void GenerateSchedule_StopAfterFirstCandidate_ReturnsBestSoFar()
     {
         // 보통 단계는 고른 근무표에서 스스로 멈출 수 있어, 멈춤만으로 끝나는 꼼꼼하게 단계로 본다.
+        // 두 번째로 알린 근무표가 공정성 단계의 첫 근무표다. 멈춘 뒤에는 더 찾지 않고 그 근무표를 돌려줘야 한다.
         var request = CreateRequest(200, FairnessEffort.Thorough);
+        request.Options.Workers = 1;
         using var cts = new CancellationTokenSource();
-        ScheduleProgress? last = null;
+        var progress = new List<ScheduleProgress>();
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(
             request,
             p =>
             {
-                last = p;
+                progress.Add(p);
+                if (progress.Count == 2)
+                {
+                    cts.Cancel();
+                }
+            },
+            cts.Token);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Equal(2, progress.Count);
+        Assert.Equal(progress[1].Assignments, result.Assignments);
+        Assert.Empty(result.Warnings);
+        Assert.False(result.IsFairnessSkipped);
+        Assert.True(result.StoppedByUser);
+        Assert.Equal(ScheduleStopReason.StoppedByUser, result.StopReason);
+    }
+
+    [Fact]
+    public void GenerateSchedule_StopAtTheFirstRoster_ReturnsItAndSaysFairnessWasSkipped()
+    {
+        // 첫 근무표가 화면에 나온 뒤, 공정성 단계가 근무표를 내기 전에 멈춘 경우.
+        var request = CreateRequest(200);
+        using var cts = new CancellationTokenSource();
+        var progress = new List<ScheduleProgress>();
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(
+            request,
+            p =>
+            {
+                progress.Add(p);
                 cts.Cancel();
             },
             cts.Token);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.NotNull(last);
+        Assert.Equal(progress.Single().Assignments, result.Assignments);
         Assert.Empty(result.Warnings);
-        Assert.Equal(!result.IsOptimal, result.StoppedByUser);
-        Assert.Equal(result.IsOptimal ? ScheduleStopReason.ProvenFairest : ScheduleStopReason.StoppedByUser, result.StopReason);
+        Assert.True(result.IsFairnessSkipped);
+        Assert.True(result.StoppedByUser);
+        Assert.Equal(ScheduleStopReason.StoppedByUser, result.StopReason);
     }
 
     [Fact]

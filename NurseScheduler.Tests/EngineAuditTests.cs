@@ -329,9 +329,10 @@ public class EngineAuditTests
         Assert.True(result.IsFeasible, result.ErrorMessage);
         Assert.Empty(result.Warnings);
         Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
+        Assert.True(result.IsFairnessSkipped);
         Assert.False(result.IsOptimal);
         Assert.False(result.StoppedByUser);
-        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다.", RosterViewModel.DescribeOutcome(result));
+        Assert.Equal("규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.", RosterViewModel.DescribeOutcome(result));
     }
 
     [Fact]
@@ -521,6 +522,14 @@ public class EngineAuditTests
 
         assignments[2][3] = ShiftCodes.Day; // 이일반: 일요일 낮을 하나 더
         Assert.Equal(1, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
+
+        // 다른 팀, 다른 근무의 차이도 센다.
+        for (int day = 10; day <= 12; day++)
+        {
+            assignments[7][day] = ShiftCodes.Night;
+        }
+
+        Assert.Equal(3, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
     }
 
     [Theory]
@@ -569,12 +578,21 @@ public class EngineAuditTests
     [Fact]
     public void Generate_ChecksFinalRosterAgainstRulesAtTheEnd()
     {
-        // 풀이 도중 추가 밤 근무자를 모두 빼면, 솔버 모델은 옛 조건대로 풀었으므로 결과가 지금 조건을 어긴다.
+        // 공정성 단계 도중 추가 밤 근무자를 모두 빼면, 솔버 모델은 옛 조건대로 풀었으므로 결과가 지금 조건을 어긴다.
         // 엔진이 마지막에 규칙 검사기를 거치면 이 근무표를 돌려주지 않는다.
         var request = StandardRequest(6);
         request.Options = new GenerationOptions { FairnessEffort = FairnessEffort.Fast };
 
-        var result = new CpSatSchedulerEngine().GenerateSchedule(request, _ => request.LeaderNightDelegates = [], CancellationToken.None);
+        var result = new CpSatSchedulerEngine().GenerateSchedule(
+            request,
+            p =>
+            {
+                if (p.SolutionCount > 1)
+                {
+                    request.LeaderNightDelegates = [];
+                }
+            },
+            CancellationToken.None);
 
         Assert.False(result.IsFeasible);
         Assert.Empty(result.Assignments);

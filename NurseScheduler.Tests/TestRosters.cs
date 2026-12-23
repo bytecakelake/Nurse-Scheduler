@@ -49,6 +49,7 @@ internal static class TestRosters
                 }
 
                 Assert.True(solved.IsFeasible);
+                Assert.False(solved.IsFairnessSkipped);
                 Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
                 SolvedByMonth[(month, seed)] = solved;
             }
@@ -58,7 +59,7 @@ internal static class TestRosters
     }
 
     // 작업 하나와 정해진 계산량으로 풀어 PC 속도와 상관없이 같은 근무표가 나온다.
-    private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
+    private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 5 };
 
     public static ScheduleResult Copy(ScheduleResult source) => new()
     {
@@ -71,6 +72,7 @@ internal static class TestRosters
         Warnings = [.. source.Warnings],
         IsOptimal = source.IsOptimal,
         StoppedByUser = source.StoppedByUser,
+        IsFairnessSkipped = source.IsFairnessSkipped,
         StopReason = source.StopReason,
         NextMonthNotGuaranteed = source.NextMonthNotGuaranteed,
         Seed = source.Seed,

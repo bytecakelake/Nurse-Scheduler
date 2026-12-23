@@ -297,6 +297,11 @@ public class ScheduleResult
     /// </summary>
     public bool StoppedByUser { get; set; }
 
+    /// <summary>
+    /// 규칙만 지키고 근무 횟수는 고르게 맞추지 못한 첫 근무표인지(공정성 단계가 근무표를 내기 전에 끝난 경우).
+    /// </summary>
+    public bool IsFairnessSkipped { get; set; }
+
     /// <summary>근무표를 돌려줄 때 만들기가 끝난 이유.</summary>
     public ScheduleStopReason StopReason { get; set; }
 
@@ -318,6 +323,8 @@ public sealed class ScheduleProgress
 {
     public int SolutionCount { get; init; }
     public double ElapsedSeconds { get; init; }
+
+    /// <summary>공정성 목적값. 낮을수록 공정하고, 공정성을 재지 않은 첫 근무표는 무한대다.</summary>
     public double Objective { get; init; }
     public double BestBound { get; init; }
     public Dictionary<uint, Dictionary<int, string>> Assignments { get; init; } = [];

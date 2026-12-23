@@ -839,12 +839,15 @@ public class AutoSaveTests : IDisposable
     [InlineData(ScheduleStopReason.StoppedByUser, "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.")]
     [InlineData(ScheduleStopReason.EffortLimit, "정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다.")]
     [InlineData(ScheduleStopReason.Balanced, "모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들어 저장했습니다.")]
-    public void DescribeOutcome_SaysWhatWasSaved(ScheduleStopReason reason, string expected)
+    [InlineData(ScheduleStopReason.EffortLimit, "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.", true)]
+    [InlineData(ScheduleStopReason.StoppedByUser, "생성을 멈추고 규칙을 모두 지키는 스케줄을 저장했습니다. 근무 횟수는 아직 고르게 맞추지 못했으니, 다시 만들면 더 고른 스케줄이 나올 수 있습니다.", true)]
+    public void DescribeOutcome_SaysWhatWasSaved(ScheduleStopReason reason, string expected, bool fairnessSkipped = false)
     {
         var result = new ScheduleResult
         {
             IsFeasible = true,
             StopReason = reason,
+            IsFairnessSkipped = fairnessSkipped,
             StoppedByUser = reason == ScheduleStopReason.StoppedByUser,
             IsOptimal = reason == ScheduleStopReason.ProvenFairest,
         };
