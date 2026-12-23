@@ -114,19 +114,44 @@ public class SchedulerProgressTests
         Assert.Equal(ScheduleStopReason.StoppedByUser, result.StopReason);
     }
 
+    [Theory]
+    [InlineData(true, true, false, false, ScheduleStopReason.ProvenFairest)]
+    [InlineData(true, false, true, false, ScheduleStopReason.ProvenFairest)]
+    [InlineData(false, true, false, true, ScheduleStopReason.Balanced)]
+    [InlineData(false, true, true, true, ScheduleStopReason.Balanced)]
+    [InlineData(false, false, true, false, ScheduleStopReason.StoppedByUser)]
+    [InlineData(false, false, false, false, ScheduleStopReason.EffortLimit)]
+    public void ChooseFairnessRoster_KeepsTheBalancedRosterWhenAnotherArrivesLater(
+        bool proven, bool hasBalanced, bool cancelled, bool usesBalanced, ScheduleStopReason expected)
+    {
+        Dictionary<uint, Dictionary<int, string>> last = [], balanced = [];
+
+        var (assignments, reason) = CpSatSchedulerEngine.ChooseFairnessRoster(proven, last, hasBalanced ? balanced : null, cancelled);
+
+        Assert.Same(usesBalanced ? balanced : last, assignments);
+        Assert.Equal(expected, reason);
+    }
+
     [Fact]
     public void Normal_StopsAtRosterWithEveryGroupWithinOne()
     {
-        // 가장 공정한 근무표가 모든 그룹에서 차이 1회 이하인 입력이다. 계산량이 넉넉하면 어떤 순서로 탐색하든 고른 근무표를 먼저 만난다.
+        // 가장 공정한 근무표가 모든 그룹에서 차이 1회 이하인 입력이다. 계산량이 넉넉하면 어떤 순서로 탐색하든 고른 근무표를 만나 멈춘다.
+        // 드물게 고른 근무표를 만나는 순간 가장 공정하다는 증명도 함께 끝나므로, 그때는 시드를 바꿔 다시 본다.
         // 꼼꼼하게 단계는 같은 종류의 입력에서 멈추지 않고 증명까지 간다(Thorough_ProvesFairestRosterAndBalancesSameGroupWithinOne).
-        var request = CreateRequest(2, budget: CpSatSolverSettings.MaxFairnessBudget);
+        var reasons = new List<ScheduleStopReason>();
+        for (int seed = 1; seed <= 5 && !reasons.Contains(ScheduleStopReason.Balanced); seed++)
+        {
+            var request = CreateRequest(seed, budget: CpSatSolverSettings.MaxFairnessBudget);
 
-        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+            var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
-        Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.Equal(ScheduleStopReason.Balanced, result.StopReason);
-        Assert.False(result.IsOptimal);
-        Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
+            Assert.True(result.IsFeasible, result.ErrorMessage);
+            Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
+            Assert.Contains(result.StopReason, new[] { ScheduleStopReason.Balanced, ScheduleStopReason.ProvenFairest });
+            reasons.Add(result.StopReason);
+        }
+
+        Assert.Contains(ScheduleStopReason.Balanced, reasons);
     }
 
     [Fact]

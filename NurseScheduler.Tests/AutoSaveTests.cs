@@ -888,12 +888,14 @@ public class AutoSaveTests : IDisposable
         var vm = NewVm(gen);
         TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
         uint worker = vm.StaffList[0].Id;
-        _db.SetWantedOff(worker, Year, Month, 3);
+        var shifts = TestRosters.Solved(Month).Assignments[worker]; // 정해 둔 결과가 이미 쉬는 날을 희망 휴무로 정한다.
+        int off = Enumerable.Range(2, 29).First(d => shifts[d] == ShiftCodes.Off && shifts[d - 1] != ShiftCodes.Night);
+        _db.SetWantedOff(worker, Year, Month, off);
         _db.SetWantedOff(worker, Year, Month + 1, 2);
 
         await Within(TestRosters.GenerateAsync(vm));
 
-        Assert.Equal([(Month, 3), (Month + 1, 2)], gen.LastRequest!.WantedRequests.Select(w => (w.Month, w.Day)).Order());
+        Assert.Equal([(Month, off), (Month + 1, 2)], gen.LastRequest!.WantedRequests.Select(w => (w.Month, w.Day)).Order());
         Assert.False(vm.HasError, vm.StatusMessage); // 다음 달 희망 휴무가 섞여도 이번 달 변경 감지는 이번 달 것만 본다.
         Assert.NotEmpty(Saved());
     }

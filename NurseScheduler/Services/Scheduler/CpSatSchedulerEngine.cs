@@ -133,8 +133,15 @@ public class CpSatSchedulerEngine
                 seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
         };
 
+        // 멈추라고 한 뒤에도 다른 작업이 찾은 근무표가 더 올 수 있다. 목적값은 낮아도 차이가 1회를 넘을 수 있으므로 고른 근무표를 따로 잡아 둔다.
+        Dictionary<uint, Dictionary<int, string>>? balanced = null;
         var callback = new SolutionProgressCallback(cb =>
         {
+            if (balanced is not null)
+            {
+                return;
+            }
+
             var assignments = built.ExtractAssignments(v => cb.BooleanValue(v));
             onProgress?.Invoke(new ScheduleProgress
             {
@@ -147,6 +154,7 @@ public class CpSatSchedulerEngine
 
             if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
             {
+                balanced = assignments;
                 cb.StopSearch();
             }
         });
@@ -154,11 +162,8 @@ public class CpSatSchedulerEngine
         var status = Solve(solver, built.Model, callback, cancellationToken);
         if (status is CpSolverStatus.Optimal or CpSolverStatus.Feasible)
         {
-            result.Assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
-            result.StopReason = status == CpSolverStatus.Optimal ? ScheduleStopReason.ProvenFairest
-                : StopsWhenBalanced(request.Options.FairnessEffort, result.Assignments, request) ? ScheduleStopReason.Balanced
-                : cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser
-                : ScheduleStopReason.EffortLimit;
+            (result.Assignments, result.StopReason) = ChooseFairnessRoster(
+                status == CpSolverStatus.Optimal, built.ExtractAssignments(v => solver.BooleanValue(v)), balanced, cancellationToken.IsCancellationRequested);
         }
         else if (status == CpSolverStatus.Unknown)
         {
@@ -310,6 +315,19 @@ public class CpSatSchedulerEngine
 
         return groups.Where(g => g.Item2.Count >= 2).ToList();
     }
+
+    /// <summary>
+    /// 공정성 단계의 결과와 끝난 이유를 정한다. 고른 근무표를 찾아 멈췄으면 그 뒤에 온 마지막 근무표 대신 그 근무표를 쓴다.
+    /// 가장 공정하다고 증명된 근무표는 언제나 우선한다.
+    /// </summary>
+    internal static (Dictionary<uint, Dictionary<int, string>> Assignments, ScheduleStopReason Reason) ChooseFairnessRoster(
+        bool proven,
+        Dictionary<uint, Dictionary<int, string>> last,
+        Dictionary<uint, Dictionary<int, string>>? balanced,
+        bool cancelled) =>
+        proven ? (last, ScheduleStopReason.ProvenFairest)
+        : balanced is not null ? (balanced, ScheduleStopReason.Balanced)
+        : (last, cancelled ? ScheduleStopReason.StoppedByUser : ScheduleStopReason.EffortLimit);
 
     /// <summary>미리 보기 풀이의 결과로 이어 갈 길: 그 근무표를 쓰거나, 미리 보기 없이 다시 풀거나, 멈춘 채 끝낸다.</summary>
     internal enum LookaheadOutcome { Use, Fallback, Stopped }
