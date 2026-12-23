@@ -51,7 +51,8 @@ public partial class RosterCellViewModel : ObservableObject
     public string DisplayShiftCode
     {
         get => ShiftCode == ShiftCodes.Off ? "/" : ShiftCode;
-        set => ShiftCode = value == "/" ? ShiftCodes.Off : value;
+        // 사용자가 입력한 글자는 모두 RosterViewModel.TryEditCell을 거친다. 규칙 판단은 화면이 아니라 거기서 한다.
+        set => _editHandler?.Invoke(this, value ?? string.Empty);
     }
 
     [ObservableProperty]
@@ -60,12 +61,20 @@ public partial class RosterCellViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasWarning;
 
-    public RosterCellViewModel(uint staffId, int day, string shiftCode = ShiftCodes.Off, bool isManualEdit = false)
+    private readonly Func<RosterCellViewModel, string, bool>? _editHandler;
+
+    public RosterCellViewModel(
+        uint staffId,
+        int day,
+        string shiftCode = ShiftCodes.Off,
+        bool isManualEdit = false,
+        Func<RosterCellViewModel, string, bool>? editHandler = null)
     {
         StaffId = staffId;
         Day = day;
         _shiftCode = shiftCode;
         _isManualEdit = isManualEdit;
+        _editHandler = editHandler;
     }
 }
 
@@ -135,15 +144,44 @@ public partial class RosterViewModel : ViewModelBase
         var today = DateTime.Today;
         _selectedYear = today.Year;
         _selectedMonth = today.Month;
+        _shownYear = today.Year;
+        _shownMonth = today.Month;
 
         LoadStaffAndSetupMonth();
     }
 
+    // 선택기에서 고른 연월. 만들기와 다시 불러오기는 이 달에 적용한다.
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _selectedYear;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _selectedMonth;
+
+    // 화면에 보이는 근무표의 연월. 수정, 집계, 검사, 확정, 내보내기는 선택기가 아니라 이 달에 적용한다.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RosterTitle))]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
+    private int _shownYear;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RosterTitle))]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
+    private int _shownMonth;
+
+    public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
+
+    public bool IsMonthMismatch => ShownYear != SelectedYear || ShownMonth != SelectedMonth;
+
+    // 선택기만 바꾸면 근무표를 다시 불러오지 않는다. 저장하지 않은 수정을 잃지 않기 위해서다.
+    public string MonthMismatchHint => IsMonthMismatch
+        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 새로고침, 새로 만들려면 '스케줄 만들기'를 누르세요."
+        : string.Empty;
 
     [ObservableProperty]
     private int _randomSeed = CreateSeed();
@@ -242,10 +280,6 @@ public partial class RosterViewModel : ViewModelBase
         NightDelegateList = new ObservableCollection<DelegateSelectionItem>(delegateItems);
         UpdateAdditionalStaffCount();
 
-        // Days in month
-        int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
-        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, days));
-
         // Check if there is already a confirmed schedule in SQLite
         CheckAndLoadConfirmedSchedule();
     }
@@ -256,8 +290,6 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
     {
-        int days = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
-        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, days));
         UpdateAdditionalStaffCount();
         CheckAndLoadConfirmedSchedule();
     }
@@ -290,20 +322,17 @@ public partial class RosterViewModel : ViewModelBase
             DisplaySchedule(assignments, manualEdits);
             HasConfirmedSchedule = true;
             HasCandidate = true;
-            HasError = false;
-            DiagnosticBottlenecks.Clear();
-            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.";
+            SetStatus($"{SelectedYear}년 {SelectedMonth}월 저장된 확정 스케줄을 불러왔습니다.");
         }
         else
         {
             HasConfirmedSchedule = false;
             HasCandidate = false;
+            ShowMonth();
             RosterRows.Clear();
             SummaryRows.Clear();
             ValidationWarnings.Clear();
-            DiagnosticBottlenecks.Clear();
-            HasError = false;
-            StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.";
+            SetStatus($"{SelectedYear}년 {SelectedMonth}월 확정 스케줄이 없습니다. 새로 생성해 주세요.");
         }
     }
 
@@ -320,11 +349,9 @@ public partial class RosterViewModel : ViewModelBase
         // 생성 중에는 화면의 중간 결과를 확정·내보내기하지 못하고, 이전 확정본으로 보이지도 않게 한다.
         HasCandidate = false;
         HasConfirmedSchedule = false;
-        HasError = false;
         RandomSeed = CreateSeed();
-        StatusMessage = "스케줄을 계산하는 중입니다...";
+        SetStatus("스케줄을 계산하는 중입니다...");
         ValidationWarnings.Clear();
-        DiagnosticBottlenecks.Clear();
 
         var selectedDelegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
         var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
@@ -381,18 +408,17 @@ public partial class RosterViewModel : ViewModelBase
             DisplaySchedule(result.Assignments);
             ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
             string outcome = DescribeOutcome(result);
-            StatusMessage = result.Warnings.Count == 0
+            SetStatus(result.Warnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월: {outcome}"
-                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.";
+                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 확인할 내용 {result.Warnings.Count}건이 있습니다.");
         }
         else
         {
             // 실패해도 저장된 확정본은 그대로이므로 다시 불러와 화면과 저장 상태를 맞춘다.
             CheckAndLoadConfirmedSchedule();
-            HasError = true;
-            StatusMessage = HasConfirmedSchedule
+            SetStatus(HasConfirmedSchedule
                 ? $"{result.ErrorMessage ?? "스케줄 생성 실패"} 저장된 확정 스케줄을 그대로 보여 줍니다."
-                : result.ErrorMessage ?? "스케줄 생성 실패";
+                : result.ErrorMessage ?? "스케줄 생성 실패", isError: true);
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
@@ -413,16 +439,17 @@ public partial class RosterViewModel : ViewModelBase
     private void StopGeneration()
     {
         _generationCts?.Cancel();
-        StatusMessage = "생성을 멈추는 중입니다...";
+        SetStatus("생성을 멈추는 중입니다...");
     }
 
     private void DisplaySchedule(
         Dictionary<uint, Dictionary<int, string>> assignments,
         Dictionary<uint, HashSet<int>>? manualEdits = null)
     {
-        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
-        var wantedDays = _databaseService
-            .GetWantedOffs(SelectedYear, SelectedMonth)
+        ShowMonth();
+        int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
+        var wanted = _databaseService.GetWantedOffs(ShownYear, ShownMonth);
+        var wantedDays = wanted
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
@@ -447,7 +474,7 @@ public partial class RosterViewModel : ViewModelBase
                                 manualEdits.TryGetValue(staff.Id, out var daySet) &&
                                 daySet.Contains(d);
 
-                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual));
+                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual, TryEditCell));
             }
 
             rows.Add(new RosterRowViewModel(staff, cells));
@@ -455,21 +482,92 @@ public partial class RosterViewModel : ViewModelBase
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
         UpdateSummaryRows();
-        RunRealTimeValidation();
+        RunRealTimeValidation(wanted);
     }
 
-    public void OnCellShiftChanged(RosterCellViewModel cell, string newShift)
+    // 화면에 보이는 근무표를 선택기의 연월로 맞춘다. 근무표를 새로 채우는 모든 경로가 먼저 부른다.
+    private void ShowMonth()
     {
-        if (cell.ShiftCode == newShift) return;
+        ShownYear = SelectedYear;
+        ShownMonth = SelectedMonth;
+        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, DateTime.DaysInMonth(ShownYear, ShownMonth)));
+    }
 
-        cell.ShiftCode = newShift;
-        cell.IsManualEdit = true;
+    // 두벌식 자판에서 근무 코드 키에 해당하는 자모. 한글 입력 상태로 쳐도 같은 코드로 받는다.
+    private static char KeyOf(char c) => c switch
+    {
+        'ㅇ' => 'D',
+        'ㄷ' or 'ㄸ' => 'E',
+        'ㅜ' => 'N',
+        'ㅡ' => 'M',
+        'ㅈ' or 'ㅉ' => 'W',
+        'ㅐ' or 'ㅒ' => 'O',
+        'ㄹ' => 'F',
+        _ => c,
+    };
 
+    // 사용자가 셀에 입력한 글자를 받는 유일한 경로다. 받아들이면 수동 수정 표시, 행 합계, 일별 집계, 규칙 검사를 갱신한다.
+    // 받아들이지 못한 글자는 근무표에 넣지 않고 상태 메시지로 이유를 알린다(칸의 글자는 화면이 저장된 값으로 되돌린다).
+    public bool TryEditCell(RosterCellViewModel cell, string text)
+    {
         var row = RosterRows.FirstOrDefault(r => r.Staff.Id == cell.StaffId);
-        row?.RecalculateCounts();
+        if (row == null || !row.Cells.Contains(cell))
+        {
+            return false;
+        }
 
+        // 계산 중에는 화면이 칸을 읽기 전용으로 두므로 오류 없이 무시한다.
+        if (IsGenerating)
+        {
+            return false;
+        }
+
+        string trimmed = text.Trim();
+        string input = new string(trimmed.Select(KeyOf).ToArray()).ToUpperInvariant();
+        string code = input == "/" ? ShiftCodes.Off : input;
+        if (trimmed.Length == 0)
+        {
+            SetStatus("빈 칸은 근무 코드가 아니어서 고치지 않았습니다. 휴무는 OFF 또는 /를 입력해 주세요.", isError: true);
+            return false;
+        }
+
+        if (!ShiftCodes.AllShifts.Contains(code) && code != ShiftCodes.WantedOff)
+        {
+            SetStatus($"'{trimmed}'은(는) 근무 코드가 아니어서 고치지 않았습니다. D, E, N, M, OFF(/), W 중에서 입력해 주세요.", isError: true);
+            return false;
+        }
+
+        var wanted = _databaseService.GetWantedOffs(ShownYear, ShownMonth);
+        bool isWantedDay = wanted.Any(w => w.StaffMemberId == cell.StaffId && w.Day == cell.Day);
+        if (code == ShiftCodes.WantedOff && !isWantedDay)
+        {
+            SetStatus($"'{row.Staff.Name}'은(는) {cell.Day}일을 희망 휴무로 신청하지 않아 W로 고치지 않았습니다.", isError: true);
+            return false;
+        }
+
+        // 희망 휴무일의 휴무는 OFF가 아니라 W로 둔다. 불러올 때와 같은 표시다.
+        if (code == ShiftCodes.Off && isWantedDay)
+        {
+            code = ShiftCodes.WantedOff;
+        }
+
+        if (cell.ShiftCode == code)
+        {
+            return true;
+        }
+
+        cell.ShiftCode = code;
+        cell.IsManualEdit = true;
+        row.RecalculateCounts();
         UpdateSummaryRows();
-        RunRealTimeValidation();
+        RunRealTimeValidation(wanted);
+
+        // 고친 근무표는 저장된 확정본과 달라졌으므로 다시 확정 저장하기 전까지 확정으로 표시하지 않는다.
+        HasConfirmedSchedule = false;
+        SetStatus(ValidationWarnings.Count == 0
+            ? $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 저장하려면 '스케줄 확정'을 누르세요."
+            : $"{row.Staff.Name} {cell.Day}일을 {code}(으)로 고쳤습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다. 저장하려면 '스케줄 확정'을 누르세요.");
+        return true;
     }
 
     private void SetStatus(string message, bool isError = false)
@@ -484,7 +582,7 @@ public partial class RosterViewModel : ViewModelBase
 
     private void UpdateSummaryRows()
     {
-        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
         var dCounts = new List<int>();
         var eCounts = new List<int>();
         var nCounts = new List<int>();
@@ -527,9 +625,9 @@ public partial class RosterViewModel : ViewModelBase
         SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
     }
 
-    private void RunRealTimeValidation()
+    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted)
     {
-        int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
+        int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
         var assignments = new Dictionary<uint, Dictionary<int, string>>();
 
         foreach (var row in RosterRows)
@@ -542,12 +640,11 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         var delegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
-        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
-        var carryover = _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList);
+        var carryover = _databaseService.GetCarryover(ShownYear, ShownMonth, StaffList);
 
         var warnings = RosterValidator.ValidateRoster(
-            SelectedYear,
-            SelectedMonth,
+            ShownYear,
+            ShownMonth,
             StaffList,
             assignments,
             wanted,
@@ -600,13 +697,13 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         var hardViolations = RosterValidator.ValidateRoster(
-            SelectedYear,
-            SelectedMonth,
+            ShownYear,
+            ShownMonth,
             StaffList,
             assignments,
-            _databaseService.GetWantedOffs(SelectedYear, SelectedMonth),
+            _databaseService.GetWantedOffs(ShownYear, ShownMonth),
             NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet(),
-            _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList))
+            _databaseService.GetCarryover(ShownYear, ShownMonth, StaffList))
             .Where(warning => warning.IsHardViolation)
             .ToList();
 
@@ -618,9 +715,9 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        _databaseService.SaveConfirmedSchedule(SelectedYear, SelectedMonth, assignments, manualEdits);
+        _databaseService.SaveConfirmedSchedule(ShownYear, ShownMonth, assignments, manualEdits);
         HasConfirmedSchedule = true;
-        SetStatus($"{SelectedYear}년 {SelectedMonth}월 스케줄을 확정 저장했습니다.");
+        SetStatus($"{ShownYear}년 {ShownMonth}월 스케줄을 확정 저장했습니다.");
     }
 
     [RelayCommand]
@@ -632,7 +729,7 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        string path = targetPath ?? $"NurseSchedule_{SelectedYear}_{SelectedMonth:D2}.xlsx";
+        string path = targetPath ?? $"NurseSchedule_{ShownYear}_{ShownMonth:D2}.xlsx";
 
         var assignments = new Dictionary<uint, Dictionary<int, string>>();
         foreach (var row in RosterRows)
@@ -646,7 +743,7 @@ public partial class RosterViewModel : ViewModelBase
 
         try
         {
-            _excelService.ExportScheduleToExcel(path, SelectedYear, SelectedMonth, StaffList, assignments);
+            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, StaffList, assignments);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -667,13 +764,13 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (!System.IO.File.Exists(filePath))
         {
-            StatusMessage = "지정한 파일이 존재하지 않습니다.";
+            SetStatus("지정한 파일이 존재하지 않습니다.", isError: true);
             return;
         }
 
         var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
         DisplaySchedule(assignments);
         HasCandidate = true;
-        StatusMessage = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}";
+        SetStatus($"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}");
     }
 }
