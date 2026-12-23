@@ -220,9 +220,17 @@
     <Style Selector="Border.shift.warning.manual">
         <Setter Property="BoxShadow" Value="{StaticResource ShiftWarningManualShadow}" />
     </Style>
+    <Style Selector="Border.shift.M.warning.manual">
+        <Setter Property="BoxShadow" Value="{StaticResource ShiftMidWarningManualShadow}" />
+    </Style>
     <!-- 규칙을 어긴 칸을 고치는 중에는 고리 모양은 그대로 두고 바깥 테두리만 포커스 색으로 바꾼다. -->
     <Style Selector="Border.shift.warning:focus-within">
         <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
+    </Style>
+
+    <!-- 테마의 콤보 상자는 비활성 상태가 구분되지 않는다. -->
+    <Style Selector="ComboBox:disabled">
+        <Setter Property="Opacity" Value="0.5" />
     </Style>
 
     <!-- 날짜 머리글과 일별 집계 칸 -->
