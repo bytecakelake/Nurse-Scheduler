@@ -759,7 +759,7 @@ public class ViewModelTests : IDisposable
         Assert.Same(rows, vm.RosterRows);
         Assert.True(vm.IsMonthMismatch);
         Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
-        Assert.Contains("새로고침", vm.MonthMismatchHint);
+        Assert.Contains("다시 불러오기", vm.MonthMismatchHint);
         Assert.Contains("5월", vm.MonthMismatchHint);
 
         vm.RefreshMonthCommand.Execute(null);
@@ -1252,6 +1252,19 @@ public class ViewModelTests : IDisposable
 
         Assert.True(target.HasConfirmedSchedule);
         Assert.Equal(source.StaffList.Count * 31, _dbService.GetConfirmedSchedule(2026, 5).Count);
+    }
+
+    [Fact]
+    public async Task RosterCell_EditAfterPickerChange_UsesCarryoverOfTheShownMonth()
+    {
+        var staff = _dbService.GetAllStaff().First(s => s.Role == NurseRole.General);
+        _dbService.SaveConfirmedSchedule(2026, 4, new() { [staff.Id] = new() { [30] = ShiftCodes.Evening } });
+        var vm = await GenerateAsync(5);
+
+        vm.SelectedMonth = 8;
+        CellOf(vm, s => s.Id == staff.Id, 1).DisplayShiftCode = "D";
+
+        Assert.Contains(vm.ValidationWarnings, w => w.RuleName == "전월 말 저녁 다음 날 낮 근무 금지" && w.StaffMemberId == staff.Id);
     }
 
     public void Dispose()

@@ -173,7 +173,7 @@
                 <Border Grid.Row="2" Classes="card" Padding="8">
                     <Grid RowDefinitions="Auto, *">
                         <!-- 근무표 상태: 계산 중 / 후보 / 확정 -->
-                        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="8,4,8,8">
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto" Margin="8,4,8,8">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                                 <TextBlock Classes="section" Text="{Binding RosterTitle}" VerticalAlignment="Center" />
                                 <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
@@ -185,13 +185,13 @@
                                 <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
                                     <TextBlock Text="확정됨" />
                                 </Border>
-                                <TextBlock Classes="caption" Text="{Binding MonthMismatchHint}" IsVisible="{Binding IsMonthMismatch}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.WeatherNight}" Width="16" Height="16" VerticalAlignment="Center"
                                                  Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                                 <TextBlock Classes="caption" Text="{Binding AdditionalStaffMessage}" TextWrapping="NoWrap" VerticalAlignment="Center" />
                             </StackPanel>
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding MonthMismatchHint}" IsVisible="{Binding IsMonthMismatch}" Margin="0,4,0,0" />
                         </Grid>
 
                         <!-- 근무표가 없을 때 -->

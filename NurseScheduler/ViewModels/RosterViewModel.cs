@@ -176,11 +176,12 @@ public partial class RosterViewModel : ViewModelBase
 
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
 
-    public bool IsMonthMismatch => ShownYear != SelectedYear || ShownMonth != SelectedMonth;
+    // 계산 중에는 이미 고른 달을 만들고 있으므로 안내하지 않는다.
+    public bool IsMonthMismatch => !IsGenerating && (ShownYear != SelectedYear || ShownMonth != SelectedMonth);
 
     // 선택기만 바꾸면 근무표를 다시 불러오지 않는다. 저장하지 않은 수정을 잃지 않기 위해서다.
     public string MonthMismatchHint => IsMonthMismatch
-        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 새로고침, 새로 만들려면 '스케줄 만들기'를 누르세요."
+        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 다시 불러오기, 새로 만들려면 '스케줄 만들기'를 누르세요."
         : string.Empty;
 
     [ObservableProperty]
@@ -189,6 +190,8 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private bool _isGenerating;
 
     [ObservableProperty]
