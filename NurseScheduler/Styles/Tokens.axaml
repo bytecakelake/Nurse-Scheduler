@@ -1,6 +1,7 @@
 <!--
   앱 디자인 토큰. Material Design의 역할 기반 색(컨테이너 / 컨테이너 위 글자)을 따른다.
-  근무 코드 색은 요구사항 값(E #FF9900, N #FFFF00, M #2F5597 굵은 흰 글씨)과 엑셀 내보내기 색에 맞춘다.
+  근무 코드의 배경색(ShiftDayBrush 등)은 사용자가 바꿀 수 있어 여기에 두지 않는다. 기본값은 Models/ShiftPalette.cs에 있고
+  Views/ShiftBrushes.cs가 앱 자원으로 채운다.
   화면에서 색을 쓸 때는 여기 토큰만 참조하고 XAML에 색 값을 직접 쓰지 않는다.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -28,15 +29,12 @@
     <!-- 상단 앱 바 -->
     <SolidColorBrush x:Key="NavSelectedBrush" Color="#33FFFFFF" />
 
-    <!-- 근무 코드 -->
-    <SolidColorBrush x:Key="ShiftDayBrush" Color="#E6F4EA" />
-    <SolidColorBrush x:Key="ShiftEveningBrush" Color="#FF9900" />
-    <SolidColorBrush x:Key="ShiftNightBrush" Color="#FFFF00" />
-    <SolidColorBrush x:Key="ShiftMidBrush" Color="#2F5597" />
-    <SolidColorBrush x:Key="OnShiftMidBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="ShiftOffBrush" Color="#ECEDF2" />
-    <SolidColorBrush x:Key="ShiftWantedOffBrush" Color="#FFCDD2" />
+    <!-- 근무 코드 칸 위의 글자와 표시. 칸의 배경이 밝은지 어두운지에 따라 스타일 클래스가 고른다. -->
     <SolidColorBrush x:Key="OnShiftBrush" Color="#1B1C22" />
+    <SolidColorBrush x:Key="OnShiftLightBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ShiftMarkOnDarkBrush" Color="#FFFF00" />
+    <!-- 희망 휴무 입력 화면에서 선택한 날 -->
+    <SolidColorBrush x:Key="WantedCellSelectedBrush" Color="#FFCDD2" />
 
     <!-- 그림자 -->
     <BoxShadows x:Key="CardShadow">0 1 2 0 #14000000</BoxShadows>
@@ -44,12 +42,14 @@
 
     <!--
       근무표 칸 표시. 색만으로 구분하지 않도록 모양을 다르게 한다.
-      규칙 위반: 붉은 테두리 + 흰 안쪽 고리(어떤 근무 색 위에서도 둘 중 하나는 3:1 이상 보인다).
-      직접 수정: 아래쪽 막대(파란 M 칸에서는 노란색). 포커스: 어두운 테두리.
+      규칙 위반: 붉은 테두리 + 흰 안쪽 고리. 두 겹의 모양이 색과 상관없이 같고, 칸의 색이 무엇이든 둘 중 대비가 높은 쪽이 읽힌다.
+      다만 어떤 색에서나 3:1 이상을 보장하지는 않는다(가장 나쁜 배경에서 약 2.5:1).
+      직접 수정: 아래쪽 막대(밝은 칸은 어두운 색, 어두운 칸은 노란색).
+      포커스: 테두리(밝은 칸은 어두운 색, 어두운 칸은 노란색).
     -->
     <BoxShadows x:Key="ShiftWarningShadow">inset 0 0 0 3 #FFFFFF</BoxShadows>
     <BoxShadows x:Key="ShiftWarningManualShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #1B1C22</BoxShadows>
-    <BoxShadows x:Key="ShiftMidWarningManualShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #FFFF00</BoxShadows>
+    <BoxShadows x:Key="ShiftWarningManualOnDarkShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #FFFF00</BoxShadows>
 
     <!-- 모양 -->
     <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>

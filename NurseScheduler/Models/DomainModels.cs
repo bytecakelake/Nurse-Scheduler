@@ -249,3 +249,18 @@ public class ValidationWarning
     public bool IsHardViolation { get; set; }
 }
 
+/// <summary>사용자가 바꾼 근무 코드 색. 바꾸지 않은 코드는 행이 없다.</summary>
+public class ShiftColorEntity
+{
+    [Key]
+    [AutoIncrement]
+    public uint Id { get; set; }
+
+    [Required]
+    [Indexed(IsUnique = true)]
+    public required string Code { get; set; }
+
+    /// <summary>#RRGGBB. 읽을 수 없는 값이 들어 있어도 앱은 기본색으로 연다.</summary>
+    [Required]
+    public required string Color { get; set; }
+}

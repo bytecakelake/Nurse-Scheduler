@@ -12,29 +12,26 @@ namespace NurseScheduler.Services.Excel;
 /// <summary>
 /// 내보낸 월간 근무표(xlsx)의 날짜 칸에 근무별 색상을 입힌다.
 /// 일별 집계 행의 날짜 칸에는 근무 코드가 아닌 숫자가 들어 있어 색이 입혀지지 않는다.
-/// 엑셀 라이브러리의 서식 API에 의존하지 않도록 저장된 파일의 OpenXML을 직접 고친다.
+/// 색은 ShiftPalette가 정한다. 엑셀 라이브러리의 서식 API에 의존하지 않도록 저장된 파일의 OpenXML을 직접 고친다.
 /// LINQ to XML과 ZipArchive만 쓰므로 NativeAOT에서도 안전하다.
 /// </summary>
 internal static class RosterExcelStyler
 {
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-    /// <summary>근무 코드별 배경색(ARGB)과 글꼴. 요구사항의 색상 규칙을 한곳에 둔다.</summary>
-    internal static readonly IReadOnlyDictionary<string, CellLook> ShiftLooks = new Dictionary<string, CellLook>
-    {
-        [ShiftCodes.Evening] = new("FFFF9900", Bold: false, FontColor: null),
-        [ShiftCodes.Night] = new("FFFFFF00", Bold: false, FontColor: null),
-        [ShiftCodes.Mid] = new("FF2F5597", Bold: true, FontColor: "FFFFFFFF"),
-        [ShiftCodes.Off] = new("FFD9D9D9", Bold: false, FontColor: null),
-        [ShiftCodes.WantedOff] = new("FFC6E0B4", Bold: false, FontColor: null),
-    };
-
     internal readonly record struct CellLook(string Fill, bool Bold, string? FontColor);
 
     /// <param name="xlsx">스타일을 입힐 xlsx 데이터. 읽고 쓸 수 있어야 하며, 열린 채로 둔다.</param>
     /// <param name="dayColumnHeaders">근무 코드가 들어 있는 날짜 열의 머리글(예: "1일").</param>
-    public static void Apply(Stream xlsx, IReadOnlyCollection<string> dayColumnHeaders)
+    /// <param name="palette">근무 코드별 색. 바꾸지 않은 코드는 엑셀 기본색을 쓴다.</param>
+    public static void Apply(Stream xlsx, IReadOnlyCollection<string> dayColumnHeaders, ShiftPalette palette)
     {
+        var shiftLooks = ShiftPalette.Codes
+            .Where(code => palette.ExcelFill(code) is not null)
+            .ToDictionary(
+                code => code,
+                code => new CellLook(palette.ExcelFill(code)!.Value.Argb, Bold: code == ShiftCodes.Mid, palette.ExcelFont(code)?.Argb));
+
         using var archive = new ZipArchive(xlsx, ZipArchiveMode.Update, leaveOpen: true);
 
         var sheetEntry = archive.GetEntry("xl/worksheets/sheet1.xml")
@@ -70,7 +67,7 @@ internal static class RosterExcelStyler
             foreach (var cell in rows[i].Elements(Main + "c"))
             {
                 if (dayColumns.Contains(ColumnOf(cell)) &&
-                    ShiftLooks.TryGetValue(CellText(cell, sharedStrings), out var look))
+                    shiftLooks.TryGetValue(CellText(cell, sharedStrings), out var look))
                 {
                     int baseStyle = (int?)cell.Attribute("s") ?? 0;
                     cell.SetAttributeValue("s", styleBook.GetStyle(baseStyle, look));

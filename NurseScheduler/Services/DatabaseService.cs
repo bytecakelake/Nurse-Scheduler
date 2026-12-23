@@ -49,6 +49,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<StaffMemberEntity>();
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
+        _db.Schema.CreateTable<ShiftColorEntity>();
 
         SeedInitialStaffIfEmpty();
     }
@@ -217,6 +218,43 @@ public class DatabaseService : IDisposable
                     IsManualEdit = isManual
                 });
             }
+        }
+    }
+
+    /// <summary>사용자가 바꾼 근무 코드 색(코드 → 저장된 값). 값이 올바른지는 읽는 쪽에서 확인한다.</summary>
+    public Dictionary<string, string> GetShiftColors()
+    {
+        return _db.Table<ShiftColorEntity>().ToList().ToDictionary(c => c.Code, c => c.Color);
+    }
+
+    public void SetShiftColor(string code, RgbColor color)
+    {
+        var existing = _db.Table<ShiftColorEntity>().FirstOrDefault(c => c.Code == code);
+        if (existing != null)
+        {
+            existing.Color = color.Hex;
+            _db.Table<ShiftColorEntity>().Update(existing);
+        }
+        else
+        {
+            _db.Table<ShiftColorEntity>().Add(new ShiftColorEntity { Code = code, Color = color.Hex });
+        }
+    }
+
+    public void ResetShiftColor(string code)
+    {
+        var existing = _db.Table<ShiftColorEntity>().FirstOrDefault(c => c.Code == code);
+        if (existing != null)
+        {
+            _db.Table<ShiftColorEntity>().Remove(existing);
+        }
+    }
+
+    public void ResetShiftColors()
+    {
+        foreach (var item in _db.Table<ShiftColorEntity>().ToList())
+        {
+            _db.Table<ShiftColorEntity>().Remove(item);
         }
     }
 
