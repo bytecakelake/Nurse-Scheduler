@@ -184,10 +184,23 @@ public class MonthEndTests
             (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night), (Leader1, DaysInDecember + 1, ShiftCodes.Night)));
         Assert.True(CanBeSolved(request, 5,
             (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night), (Leader1, DaysInDecember + 1, ShiftCodes.Off)));
+        // 밤 근무 3일 연속은 2일 묶음 둘이 맞닿은 것이라 안 된다.
+        Assert.False(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember + 1, ShiftCodes.Night), (Leader1, DaysInDecember + 2, ShiftCodes.Night), (Leader1, DaysInDecember + 3, ShiftCodes.Night)));
         // 쉬는 이틀 뒤의 새 묶음은 괜찮다.
         Assert.True(CanBeSolved(request, 5,
             (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night),
             (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Night)));
+    }
+
+    [Fact]
+    public void Lookahead_KeepsNightsAwayFromThoseWhoAreNotExtraNightWorkers()
+    {
+        var request = December2026();
+        request.LeaderNightDelegates.Remove(General3);
+
+        Assert.False(CanBeSolved(request, 5, (General3, DaysInDecember + 2, ShiftCodes.Night)));
+        Assert.True(CanBeSolved(request, 5, (General2, DaysInDecember + 2, ShiftCodes.Night)));
     }
 
     [Fact]
