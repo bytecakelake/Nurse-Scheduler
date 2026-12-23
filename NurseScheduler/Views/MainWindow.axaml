@@ -22,7 +22,7 @@
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- 상단 앱 바 -->
         <Border Grid.Row="0" Background="{DynamicResource MaterialPrimaryMidBrush}" Padding="20,10"
-                BoxShadow="{StaticResource AppBarShadow}">
+                BoxShadow="{StaticResource AppBarShadow}" IsEnabled="{Binding !RosterVm.IsPromptOpen}">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="24" Height="24"
@@ -81,7 +81,8 @@
             </Grid>
         </Border>
 
-        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}">
+        <!-- 대화상자가 떠 있는 동안에는 탭 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
+        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" IsEnabled="{Binding !RosterVm.IsPromptOpen}">
             <!-- 탭 0: 월간 스케줄 -->
             <Grid Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
@@ -157,7 +158,7 @@
                     <Border Grid.Column="1" Classes="card" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Top" MinWidth="220">
                         <Expander Header="추가 밤 근무자 선택" IsExpanded="False">
                             <ScrollViewer MaxHeight="200">
-                                <ItemsControl ItemsSource="{Binding NightDelegateList}">
+                                <ItemsControl ItemsSource="{Binding NightDelegateList}" IsEnabled="{Binding CanChooseNightDelegates}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:DelegateSelectionItem">
                                             <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Staff.Name}" Margin="0,2" />
@@ -579,13 +580,16 @@
         <Border x:Name="PromptScrim" Grid.RowSpan="3" Background="{DynamicResource DialogScrimBrush}"
                 DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel" IsVisible="{Binding IsPromptOpen}"
                 KeyboardNavigation.TabNavigation="Cycle">
-            <Border Classes="card" Padding="24" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Border Classes="card" Padding="24" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
                     AutomationProperties.Name="기존 근무표 삭제 확인">
                 <StackPanel Spacing="16">
                     <TextBlock Classes="title" Text="기존 근무표를 삭제할까요?" />
+                    <!-- 줄은 뷰모델이 문장마다 나눈다. 카드 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
                     <TextBlock Text="{Binding PromptMessage}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <!-- 포커스가 취소에 놓이면 낭독기가 도움말로 질문을 함께 읽는다. -->
                         <Button x:Name="PromptCancelButton" Classes="outline" Content="취소" IsDefault="True" IsCancel="True"
+                                AutomationProperties.HelpText="{Binding PromptMessage}"
                                 Command="{Binding CancelPromptCommand}" />
                         <Button Classes="danger" Content="{Binding PromptAcceptLabel}" Command="{Binding AcceptPromptCommand}" />
                     </StackPanel>

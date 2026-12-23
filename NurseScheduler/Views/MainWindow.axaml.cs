@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using NurseScheduler.ViewModels;
 
 namespace NurseScheduler.Views;
@@ -17,12 +18,33 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, HexInputKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, HexInputLostFocus);
 
+        // 대화상자 밖에서 마지막으로 포커스를 받은 칸을 기억해 두었다가, 대화상자가 닫히면 그곳으로 돌아온다.
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (!PromptScrim.IsVisible && e.Source is InputElement element)
+            {
+                _opener = element;
+                _openerFocusMethod = ((FocusChangedEventArgs)e).NavigationMethod;
+            }
+        });
+
         // 대화상자가 뜨면 기본 동작인 취소 버튼에 포커스를 둔다. Enter와 Esc가 모두 취소가 된다.
+        // 키보드로 옮겨 온 것처럼 포커스 표시를 보여야 어디에 있는지 알 수 있다.
         PromptScrim.PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty && PromptScrim.IsVisible)
+            if (e.Property != IsVisibleProperty)
             {
-                PromptCancelButton.Focus();
+                return;
+            }
+
+            if (PromptScrim.IsVisible)
+            {
+                PromptCancelButton.Focus(NavigationMethod.Tab);
+            }
+            else
+            {
+                // 탭 안이 다시 켜진 뒤에 포커스를 돌려줘야 하므로 한 박자 늦춘다.
+                Dispatcher.UIThread.Post(() => _opener?.Focus(_openerFocusMethod));
             }
         };
 
@@ -40,6 +62,8 @@ public partial class MainWindow : Window
     }
 
     private ShiftColorsViewModel? _colors;
+    private InputElement? _opener;
+    private NavigationMethod _openerFocusMethod;
 
     private void ApplyShiftColors() => ShiftBrushes.Apply(_colors!.Palette);
 
