@@ -37,7 +37,7 @@ public partial class RosterCellViewModel : ObservableObject
     public int Day { get; }
     public string ShiftCode { get; }
 
-    // 화면은 이 값들로 셀 스타일 클래스(근무 코드 색)를 고른다. 색 자체는 Styles/Tokens.axaml에 있다.
+    // 화면은 이 값들로 셀 스타일 클래스(근무 코드 색)를 고른다. 색 자체는 Models/ShiftPalette.cs가 정하고 Views/ShiftBrushes.cs가 앱 자원으로 채운다.
     public bool IsDay => ShiftCode == ShiftCodes.Day;
     public bool IsEvening => ShiftCode == ShiftCodes.Evening;
     public bool IsNight => ShiftCode == ShiftCodes.Night;

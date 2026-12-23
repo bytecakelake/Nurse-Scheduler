@@ -202,6 +202,11 @@
         <Setter Property="CornerRadius" Value="{StaticResource CellCornerRadius}" />
         <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariantBrush}" />
     </Style>
+    <!-- 현재 색인 견본은 테두리를 굵게 하고 체크 표시를 얹어 색만으로 구분하지 않는다. -->
+    <Style Selector="Button.swatch.selected">
+        <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
     <Style Selector="TextBlock.field-error">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />

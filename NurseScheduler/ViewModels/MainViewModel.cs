@@ -76,6 +76,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void SwitchToColorsTab()
     {
         SelectedTabIndex = 3;
+        ColorsVm.HexError = string.Empty;
     }
 
     public void Dispose()

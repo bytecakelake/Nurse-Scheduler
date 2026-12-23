@@ -492,7 +492,10 @@
                     <Grid ColumnDefinitions="*, Auto">
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Classes="section" Text="근무 색상" />
-                            <TextBlock Classes="caption" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다." />
+                            <TextBlock Classes="caption" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
+                                       IsVisible="{Binding !HexError.Length}" />
+                            <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->
+                            <TextBlock Classes="field-error" Text="{Binding HexError}" IsVisible="{Binding HexError.Length}" AutomationProperties.LiveSetting="Assertive" />
                         </StackPanel>
                         <Button Grid.Column="1" Classes="outline" Margin="12,0,0,0" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}">
                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -514,7 +517,7 @@
                             </Border>
 
                             <Border Classes="table-header">
-                                <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90">
                                     <TextBlock Grid.Column="0" Classes="column-header" Text="코드" />
                                     <TextBlock Grid.Column="1" Classes="column-header" Text="뜻" />
                                     <TextBlock Grid.Column="2" Classes="column-header" Text="미리보기" />
@@ -528,19 +531,16 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
                                         <Border Classes="table-row" Padding="4,4">
-                                            <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                            <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90">
                                                 <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Meaning}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
                                                         Background="{Binding Background}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Code}" />
                                                 </Border>
-                                                <StackPanel Grid.Column="3" Margin="8,0" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBox Classes="dense" Height="40" Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
-                                                             AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
-                                                    <TextBlock Classes="field-error" Text="#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." TextWrapping="Wrap"
-                                                               IsVisible="{Binding HasHexError}" />
-                                                </StackPanel>
+                                                <TextBox Grid.Column="3" Classes="outline dense" Margin="8,0" VerticalAlignment="Center"
+                                                         Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                                         AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
                                                 <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="8,6,0,0">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
@@ -548,11 +548,14 @@
                                                         </ItemsPanelTemplate>
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
-                                                        <DataTemplate x:DataType="vm:ShiftSwatch">
-                                                            <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding Hex}"
-                                                                    AutomationProperties.Name="{Binding Hex}"
+                                                        <DataTemplate x:DataType="vm:ShiftSwatchOption">
+                                                            <Button Classes="swatch" Classes.selected="{Binding IsSelected}" Background="{Binding Brush}" ToolTip.Tip="{Binding ToolTipText}"
+                                                                    AutomationProperties.Name="{Binding AutomationName}"
                                                                     Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
-                                                                    CommandParameter="{Binding Hex}" />
+                                                                    CommandParameter="{Binding Hex}">
+                                                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Check}" Width="16" Height="16"
+                                                                                 Foreground="{Binding MarkBrush}" IsVisible="{Binding IsSelected}" />
+                                                            </Button>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>

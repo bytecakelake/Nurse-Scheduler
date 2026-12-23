@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using NurseScheduler.ViewModels;
@@ -11,6 +12,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // 색 입력칸은 포커스를 잃거나 Enter를 누를 때 반영한다.
+        AddHandler(KeyDownEvent, HexInputKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(LostFocusEvent, HexInputLostFocus);
 
         // 대화상자가 뜨면 기본 동작인 취소 버튼에 포커스를 둔다. Enter와 Esc가 모두 취소가 된다.
         PromptScrim.PropertyChanged += (_, e) =>
@@ -37,6 +42,23 @@ public partial class MainWindow : Window
     private ShiftColorsViewModel? _colors;
 
     private void ApplyShiftColors() => ShiftBrushes.Apply(_colors!.Palette);
+
+    private static void HexInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
+        {
+            row.CommitHexInput();
+            e.Handled = true;
+        }
+    }
+
+    private static void HexInputLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
+        {
+            row.CommitHexInput();
+        }
+    }
 
     private async void ExportToExcelClick(object? sender, RoutedEventArgs e)
     {

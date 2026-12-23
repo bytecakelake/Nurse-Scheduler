@@ -33,8 +33,6 @@ public partial class ShiftColorsViewModel : ViewModelBase
     /// <summary>팔레트가 바뀐 뒤에 알린다. 근무표 화면은 이 알림으로 표시만 다시 그린다.</summary>
     public event Action? PaletteChanged;
 
-    public ShiftSwatch[] Swatches { get; } = [.. ShiftPalette.Swatches.Select(hex => new ShiftSwatch(hex))];
-
     // 같은 색이어도 막지 않고 알리기만 한다.
     [ObservableProperty]
     private string _sameColorWarning = string.Empty;
@@ -44,6 +42,10 @@ public partial class ShiftColorsViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _hasCustomColor;
+
+    /// <summary>마지막으로 입력한 색을 읽지 못한 이유. 없으면 빈 문자열이다.</summary>
+    [ObservableProperty]
+    private string _hexError = string.Empty;
 
     internal void SetColor(string code, RgbColor color)
     {
@@ -74,6 +76,7 @@ public partial class ShiftColorsViewModel : ViewModelBase
             row.Refresh(Palette);
         }
 
+        HexError = string.Empty;
         var pairs = Palette.SameColorPairs();
         HasSameColorWarning = pairs.Count > 0;
         SameColorWarning = pairs.Count == 0
@@ -84,19 +87,39 @@ public partial class ShiftColorsViewModel : ViewModelBase
     }
 }
 
-/// <summary>색 견본 버튼 하나.</summary>
-public sealed class ShiftSwatch
+/// <summary>색 견본 버튼 하나. 보조 기술에는 코드, 색 이름, 16진수와 현재 색인지를 읽어 준다.</summary>
+public partial class ShiftSwatchOption : ObservableObject
 {
-    public ShiftSwatch(string hex)
+    private readonly string _code;
+    private readonly string _colorName;
+
+    public ShiftSwatchOption(string code, string hex, string colorName)
     {
+        _code = code;
+        _colorName = colorName;
         Hex = hex;
         RgbColor.TryParse(hex, out var color);
+        Color = color;
         Brush = new SolidColorBrush(Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
+        MarkBrush = color.PrefersLightText ? Brushes.White : new SolidColorBrush(Avalonia.Media.Color.FromRgb(RgbColor.DarkText.R, RgbColor.DarkText.G, RgbColor.DarkText.B));
     }
 
     public string Hex { get; }
 
+    public RgbColor Color { get; }
+
     public IBrush Brush { get; }
+
+    /// <summary>선택 표시(체크)를 견본 위에서 읽을 수 있는 색.</summary>
+    public IBrush MarkBrush { get; }
+
+    public string ToolTipText => $"{_colorName} {Hex}";
+
+    public string AutomationName => $"{_code} {_colorName} {Hex}{(IsSelected ? ", 현재 색" : string.Empty)}";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AutomationName))]
+    private bool _isSelected;
 }
 
 /// <summary>설정 화면의 한 줄: 근무 코드, 뜻, 미리보기 칸, 색 입력.</summary>
@@ -109,20 +132,13 @@ public partial class ShiftColorRowViewModel : ObservableObject
     {
         _owner = owner;
         Code = code;
-        Meaning = code switch
-        {
-            ShiftCodes.Day => "낮",
-            ShiftCodes.Evening => "저녁",
-            ShiftCodes.Night => "밤",
-            ShiftCodes.Mid => "월·금 근무",
-            ShiftCodes.Off => "휴무",
-            _ => "희망 휴무",
-        };
+        Swatches = [.. ShiftPalette.Swatches.Select(swatch => new ShiftSwatchOption(code, swatch.Hex, swatch.Name))];
+        Meaning = ShiftCodes.Meaning(code);
     }
 
     public string Code { get; }
 
-    public ShiftSwatch[] Swatches => _owner.Swatches;
+    public ShiftSwatchOption[] Swatches { get; }
 
     public string Meaning { get; }
 
@@ -141,25 +157,41 @@ public partial class ShiftColorRowViewModel : ObservableObject
     [ObservableProperty]
     private string _hexInput = string.Empty;
 
-    [ObservableProperty]
-    private bool _hasHexError;
-
+    // 다시 입력하기 시작하면 지난 오류는 지운다. 입력하는 동안에는 검사하지 않는다.
     partial void OnHexInputChanged(string value)
     {
-        if (_refreshing)
+        if (!_refreshing)
         {
-            return;
+            _owner.HexError = string.Empty;
         }
+    }
 
-        if (RgbColor.TryParse(value, out var color))
+    /// <summary>입력을 마쳤을 때(포커스를 잃거나 Enter) 반영한다. 색으로 읽을 수 없으면 알리고 현재 색으로 되돌린다.</summary>
+    public void CommitHexInput()
+    {
+        var current = _owner.Palette.Screen(Code);
+        string text = HexInput;
+        if (!RgbColor.TryParse(text, out var color))
         {
-            HasHexError = false;
-            _owner.SetColor(Code, color);
+            Show(current);
+            _owner.HexError = $"{Code}: '{text.Trim()}'은(는) 색으로 읽을 수 없어 {current.Hex}(으)로 되돌렸습니다. #FF9900처럼 입력해 주세요.";
+        }
+        else if (color == current)
+        {
+            Show(current);
+            _owner.HexError = string.Empty;
         }
         else
         {
-            HasHexError = true;
+            _owner.SetColor(Code, color);
         }
+    }
+
+    private void Show(RgbColor color)
+    {
+        _refreshing = true;
+        HexInput = color.Hex;
+        _refreshing = false;
     }
 
     [RelayCommand]
@@ -176,13 +208,14 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
     internal void Refresh(ShiftPalette palette)
     {
-        _refreshing = true;
         var color = palette.Screen(Code);
         Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
         UsesLightText = palette.ScreenPrefersLightText(Code);
         IsCustom = palette.IsCustom(Code);
-        HexInput = color.Hex;
-        HasHexError = false;
-        _refreshing = false;
+        Show(color);
+        foreach (var swatch in Swatches)
+        {
+            swatch.IsSelected = swatch.Color == color;
+        }
     }
 }
