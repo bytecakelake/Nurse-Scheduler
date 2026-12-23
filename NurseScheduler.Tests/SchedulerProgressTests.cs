@@ -132,6 +132,54 @@ public class SchedulerProgressTests
         Assert.Equal(expected, reason);
     }
 
+    private static Dictionary<uint, Dictionary<int, string>> AllOff(ScheduleRequest request) =>
+        request.StaffMembers.ToDictionary(s => s.Id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Off));
+
+    [Fact]
+    public void FairnessReports_AfterTheBalancedRoster_ReportNothingMoreAndKeepIt()
+    {
+        // 솔버는 멈추라고 한 뒤에도 다른 작업이 찾은 근무표를 더 보낼 수 있다. 고른 근무표를 잡은 뒤에는 그것을 알리지 않아야 화면의 마지막 근무표가 돌려주는 것과 같다.
+        var request = CreateRequest(1);
+        var balanced = AllOff(request);
+        var later = AllOff(request);
+        later[1][1] = ShiftCodes.Day;
+        var reported = new List<ScheduleProgress>();
+        var reports = new FairnessReports(request, reported.Add);
+
+        Assert.True(reports.Report(() => new ScheduleProgress { SolutionCount = 1, Assignments = balanced }));
+        Assert.True(reports.Report(() => throw new InvalidOperationException("멈춘 뒤에는 근무표를 만들지 않는다.")));
+        Assert.True(reports.Report(() => new ScheduleProgress { SolutionCount = 2, Assignments = later }));
+
+        Assert.Same(balanced, reports.Balanced);
+        Assert.Same(balanced, Assert.Single(reported).Assignments);
+    }
+
+    [Fact]
+    public void FairnessReports_ReportEveryRosterThatIsNotBalancedAndKeepSearching()
+    {
+        var request = CreateRequest(1);
+        var uneven = AllOff(request);
+        uneven[2] = Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Day); // 같은 팀 일반·신규와 낮 근무 횟수가 31회 차이
+        var reported = new List<ScheduleProgress>();
+        var reports = new FairnessReports(request, reported.Add);
+
+        Assert.False(reports.Report(() => new ScheduleProgress { SolutionCount = 1, Assignments = uneven }));
+        Assert.False(reports.Report(() => new ScheduleProgress { SolutionCount = 2, Assignments = uneven }));
+
+        Assert.Null(reports.Balanced);
+        Assert.Equal([1, 2], reported.Select(p => p.SolutionCount));
+    }
+
+    [Fact]
+    public void FairnessReports_OtherEffortsNeverStopOnABalancedRoster()
+    {
+        var request = CreateRequest(1, FairnessEffort.Thorough);
+        var reports = new FairnessReports(request, null);
+
+        Assert.False(reports.Report(() => new ScheduleProgress { Assignments = AllOff(request) }));
+        Assert.Null(reports.Balanced);
+    }
+
     [Fact]
     public void Normal_StopsAtRosterWithEveryGroupWithinOne()
     {
@@ -142,10 +190,12 @@ public class SchedulerProgressTests
         for (int seed = 1; seed <= 5 && !reasons.Contains(ScheduleStopReason.Balanced); seed++)
         {
             var request = CreateRequest(seed, budget: CpSatSolverSettings.MaxFairnessBudget);
+            var progress = new List<ScheduleProgress>();
 
-            var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+            var result = new CpSatSchedulerEngine().GenerateSchedule(request, progress.Add, CancellationToken.None);
 
             Assert.True(result.IsFeasible, result.ErrorMessage);
+            Assert.Equal(progress[^1].Assignments, result.Assignments); // 화면에 마지막으로 보인 근무표가 저장되는 근무표다.
             Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
             Assert.Contains(result.StopReason, new[] { ScheduleStopReason.Balanced, ScheduleStopReason.ProvenFairest });
             reasons.Add(result.StopReason);

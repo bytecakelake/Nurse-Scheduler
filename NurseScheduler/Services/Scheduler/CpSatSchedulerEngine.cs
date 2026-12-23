@@ -135,27 +135,18 @@ public class CpSatSchedulerEngine
         };
 
         // 멈추라고 한 뒤에도 다른 작업이 찾은 근무표가 더 올 수 있다. 목적값은 낮아도 차이가 1회를 넘을 수 있으므로 고른 근무표를 따로 잡아 둔다.
-        Dictionary<uint, Dictionary<int, string>>? balanced = null;
+        var reports = new FairnessReports(request, onProgress);
         var callback = new SolutionProgressCallback(cb =>
         {
-            if (balanced is not null)
-            {
-                return;
-            }
-
-            var assignments = built.ExtractAssignments(v => cb.BooleanValue(v));
-            onProgress?.Invoke(new ScheduleProgress
+            if (reports.Report(() => new ScheduleProgress
             {
                 SolutionCount = cb.SolutionCount + 1,
                 ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
                 Objective = cb.ObjectiveValue(),
                 BestBound = cb.BestObjectiveBound(),
-                Assignments = assignments
-            });
-
-            if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
+                Assignments = built.ExtractAssignments(v => cb.BooleanValue(v))
+            }))
             {
-                balanced = assignments;
                 cb.StopSearch();
             }
         });
@@ -164,7 +155,7 @@ public class CpSatSchedulerEngine
         if (status is CpSolverStatus.Optimal or CpSolverStatus.Feasible)
         {
             (result.Assignments, result.StopReason) = ChooseFairnessRoster(
-                status == CpSolverStatus.Optimal, built.ExtractAssignments(v => solver.BooleanValue(v)), balanced, cancellationToken.IsCancellationRequested);
+                status == CpSolverStatus.Optimal, built.ExtractAssignments(v => solver.BooleanValue(v)), reports.Balanced, cancellationToken.IsCancellationRequested);
         }
         else if (status == CpSolverStatus.Unknown)
         {
@@ -584,8 +575,8 @@ internal sealed class RosterModel
                 // 묶음의 짝이 미리 보는 날 밖에 있을 수 있어 마지막 날은 짝을 요구하지 않고, 1일의 짝은 2일뿐이다(전월 마지막 날과는 묶이지 않는다).
                 if (lookaheadDays > 0)
                 {
+                    // 아래 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 10일 이상일 때부터 4회를 넘을 수 있으므로, 이 한도는 그때부터 의미가 있다.
                     Add(LinearExpr.Sum(Enumerable.Range(days + 1, lookaheadDays).Select(d => x[(staff.Id, d, ShiftCodes.Night)])) <= 4, g);
-                    Add(LinearExpr.Sum(pairs.Skip(days - 1)) <= 2, g);
                     for (int d = days + 1; d < horizon; d++)
                     {
                         var partner = d == days + 1
@@ -750,5 +741,34 @@ internal sealed class SolutionProgressCallback(Action<SolutionProgressCallback> 
     {
         SolutionCount++;
         onSolution(this);
+    }
+}
+
+/// <summary>
+/// 공정성 단계가 찾은 근무표를 화면에 알린다. 보통 단계가 고른 근무표를 찾으면 그것을 잡아 두고, 그 뒤에 오는 근무표는 알리지 않는다.
+/// 화면에 마지막으로 보인 근무표가 돌려주는 근무표와 같아야 하기 때문이다.
+/// </summary>
+internal sealed class FairnessReports(ScheduleRequest request, Action<ScheduleProgress>? onProgress)
+{
+    /// <summary>보통 단계가 멈추게 한 고른 근무표. 아직 없으면 null.</summary>
+    public Dictionary<uint, Dictionary<int, string>>? Balanced { get; private set; }
+
+    /// <summary>근무표 하나를 알린다. 탐색을 멈춰야 하면 true. 고른 근무표를 이미 잡았으면 만들지도 알리지도 않고 멈추라고만 한다.</summary>
+    public bool Report(Func<ScheduleProgress> next)
+    {
+        if (Balanced is not null)
+        {
+            return true;
+        }
+
+        var progress = next();
+        onProgress?.Invoke(progress);
+        if (!CpSatSchedulerEngine.StopsWhenBalanced(request.Options.FairnessEffort, progress.Assignments, request))
+        {
+            return false;
+        }
+
+        Balanced = progress.Assignments;
+        return true;
     }
 }

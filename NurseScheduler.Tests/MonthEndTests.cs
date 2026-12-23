@@ -126,7 +126,7 @@ public class MonthEndTests
     // 12월 → 1월(해가 바뀜). 직원 id: 1팀 리더 1, 신규 2, 일반 3~5 / 2팀 리더 6, 신규 7, 일반 8~10.
     private const int December = 12;
     private const int DaysInDecember = 31;
-    private const uint Leader1 = 1, Newbie1 = 2, General1 = 3, General2 = 4, General3 = 5, Leader2 = 6;
+    private const uint Leader1 = 1, Newbie1 = 2, General1 = 3, General2 = 4, General3 = 5, Leader2 = 6, Newbie2 = 7;
 
     private static ScheduleRequest December2026() => Request(Staff(5), December, 1);
 
@@ -145,7 +145,11 @@ public class MonthEndTests
     public void Lookahead_WantedOffOfAnotherMonthIsNotTakenForTheNextMonth()
     {
         var request = December2026();
-        request.WantedRequests = [new WantedOffEntity { StaffMemberId = General1, Year = 2027, Month = 2, Day = 1 }];
+        request.WantedRequests =
+        [
+            new WantedOffEntity { StaffMemberId = General1, Year = 2027, Month = 2, Day = 1 },
+            new WantedOffEntity { StaffMemberId = General1, Year = 2026, Month = 1, Day = 1 }, // 같은 달이지만 다른 해
+        ];
 
         Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Night)));
     }
@@ -191,6 +195,45 @@ public class MonthEndTests
         Assert.True(CanBeSolved(request, 5,
             (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night),
             (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Night)));
+    }
+
+    [Fact]
+    public void Lookahead_FourLeaderNightsAtMostInTheNextMonthStart()
+    {
+        var request = December2026();
+        int j = DaysInDecember;
+
+        // 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 10일일 때 묶음 셋(밤 6회)까지 들어간다. 4회 한도가 이것을 막는다.
+        Assert.False(CanBeSolved(request, 10, [.. new[] { 1, 2, 5, 6, 9, 10 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+        Assert.True(CanBeSolved(request, 10, [.. new[] { 1, 2, 5, 6 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+    }
+
+    [Fact]
+    public void Lookahead_ALeaderHasNoEveningShiftInTheNextMonthStart()
+    {
+        var request = December2026();
+
+        Assert.False(CanBeSolved(request, 5, (Leader1, DaysInDecember + 2, ShiftCodes.Evening)));
+        Assert.True(CanBeSolved(request, 5, (Leader1, DaysInDecember + 2, ShiftCodes.Day)));
+    }
+
+    [Fact]
+    public void Lookahead_CountsAThreeNightRunAcrossTheMonthEnd()
+    {
+        var request = December2026();
+
+        // 12월 29일부터 1월 1일까지 밤 근무 4일 연속은 안 되고, 30일부터 3일 연속은 된다.
+        Assert.False(CanBeSolved(request, 5, [.. Enumerable.Range(DaysInDecember - 2, 4).Select(d => (General1, d, ShiftCodes.Night))]));
+        Assert.True(CanBeSolved(request, 5, [.. Enumerable.Range(DaysInDecember - 1, 3).Select(d => (General1, d, ShiftCodes.Night))]));
+    }
+
+    [Fact]
+    public void Lookahead_KeepsTheTwoNewbiesApartOnTheNextMonthStart()
+    {
+        var request = December2026();
+
+        Assert.False(CanBeSolved(request, 5, (Newbie1, DaysInDecember + 2, ShiftCodes.Day), (Newbie2, DaysInDecember + 2, ShiftCodes.Day)));
+        Assert.True(CanBeSolved(request, 5, (Newbie1, DaysInDecember + 2, ShiftCodes.Day), (Newbie2, DaysInDecember + 2, ShiftCodes.Evening)));
     }
 
     [Fact]
