@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
@@ -18,8 +19,8 @@ public class AutoSaveTests : IDisposable
 {
     private const int Year = 2026;
     private const int Month = 5;
-    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다. 새로 만들면 지금 근무표는 삭제됩니다. 계속할까요?";
-    private const string ImportQuestion = "2026년 5월 근무표가 이미 있습니다. 파일의 근무표를 불러오면 지금 근무표는 삭제됩니다. 계속할까요?";
+    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n계속할까요?";
+    private const string ImportQuestion = "2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?";
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"auto_save_{Guid.NewGuid():N}");
     private readonly string _dbPath;
@@ -206,6 +207,7 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(vm.RosterRows);
         Assert.False(vm.HasRoster);
         Assert.True(vm.HasError);
+        Assert.DoesNotContain("저장된 근무표", vm.StatusMessage);
     }
 
     [Fact]
@@ -243,7 +245,7 @@ public class AutoSaveTests : IDisposable
         await Within(generation);
 
         Assert.Equal(Cells(Alternative()), Saved());
-        Assert.Contains("멈췄", vm.StatusMessage);
+        Assert.Contains("생성을 멈추고 지금까지 찾은", vm.StatusMessage);
         Assert.Contains("저장했습니다", vm.StatusMessage);
         Assert.False(vm.HasError);
     }
@@ -271,6 +273,8 @@ public class AutoSaveTests : IDisposable
         }
 
         await TestRosters.WaitUntil(() => vm.IsGenerating && vm.StatusMessage.Contains("더 공정한"));
+        Assert.DoesNotContain("후보", vm.StatusMessage);
+        Assert.Contains("지금 멈추면 화면의 스케줄을 저장합니다", vm.StatusMessage);
         Assert.Equal(Cells(Alternative()), Shown(vm));
         Assert.Equal(old, Saved()); // 화면에는 중간 결과가 보여도 저장하지 않는다.
 
@@ -350,6 +354,7 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(Saved());
         Assert.Empty(vm.RosterRows);
         Assert.True(vm.HasError);
+        Assert.DoesNotContain("저장된 근무표", vm.StatusMessage);
     }
 
     [Fact]
@@ -386,6 +391,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasError);
         Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
         Assert.DoesNotContain("저장했습니다", vm.StatusMessage);
+        Assert.DoesNotContain("저장된 근무표", vm.StatusMessage);
     }
 
     private string ExportedAlternative()
@@ -460,6 +466,400 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Shown(vm));
         Assert.True(vm.HasError);
         Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
+        Assert.DoesNotContain("불러와 저장했습니다", vm.StatusMessage);
+    }
+
+    // 계산하는 동안 바뀐 입력 ---------------------------------------------------
+
+    // 저장된 근무표가 있는 달에서 계산을 시작해 붙잡아 둔 상태. 계산이 끝나기 전에 입력을 바꾸는 시험이 쓴다.
+    private async Task<(RosterViewModel Vm, ControlledGenerator Gen, List<(uint Staff, int Day, string Code)> Old, Task Generation)> RunningOverSavedRosterAsync()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = Alternative();
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.AcceptPromptCommand.Execute(null);
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        return (vm, gen, old, generation);
+    }
+
+    private void AssertDiscarded(RosterViewModel vm, List<(uint Staff, int Day, string Code)> old, string reason)
+    {
+        Assert.True(vm.HasError);
+        Assert.Contains(reason, vm.StatusMessage);
+        Assert.Contains("결과를 쓰지 않았습니다", vm.StatusMessage);
+        Assert.Contains("저장된 근무표를 그대로 보여 줍니다", vm.StatusMessage);
+        Assert.Equal(old, Saved());
+        Assert.Equal(old, Shown(vm).Select(c => c.Code == ShiftCodes.WantedOff ? (c.Staff, c.Day, ShiftCodes.Off) : c)); // 희망 휴무인 휴무 칸은 W로 보인다.
+        Assert.True(vm.HasRoster);
+    }
+
+    [Fact]
+    public async Task Generate_WantedOffChangedWhileRunning_DiscardsTheResult()
+    {
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day); // 다른 탭에서 새 결과가 일하는 날을 쉬는 날로 바꾼다.
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
+    }
+
+    [Fact]
+    public async Task Generate_WantedOffOfAnotherMonthChangedWhileRunning_StillSaves()
+    {
+        var (vm, gen, _, generation) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month + 1, 3);
+
+        gen.Let();
+        await Within(generation);
+
+        Assert.False(vm.HasError);
+        Assert.Equal(Cells(Alternative()), Saved());
+    }
+
+    [Fact]
+    public async Task Generate_NightWorkersChangedWhileRunning_DiscardsTheResult()
+    {
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        Assert.False(vm.CanChooseNightDelegates); // 화면에서는 못 바꾸지만 값이 바뀐 경우도 막는다.
+        vm.NightDelegateList[0].IsSelected = false;
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "추가 밤 근무자 선택이 바뀌어");
+    }
+
+    [Fact]
+    public async Task Generate_EverythingChangedWhileRunning_NamesEachChange()
+    {
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
+        vm.NightDelegateList[0].IsSelected = false;
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "희망 휴무, 추가 밤 근무자 선택이 바뀌어");
+    }
+
+    [Fact]
+    public async Task Generate_ChangeWhileRunning_WithoutASavedRoster_SavesNothingAndDoesNotMentionOne()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
+
+        gen.Let();
+        await Within(generation);
+
+        Assert.True(vm.HasError);
+        Assert.Contains("희망 휴무가 바뀌어", vm.StatusMessage);
+        Assert.DoesNotContain("저장된 근무표", vm.StatusMessage);
+        Assert.Empty(Saved());
+        Assert.Empty(vm.RosterRows);
+    }
+
+    [Fact]
+    public async Task Generate_ResultThatWorksAWantedOffDay_IsNotSaved()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = Alternative();
+        var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day); // 시작하기 전에 정한 희망 휴무를 솔버가 어긴 경우
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.AcceptPromptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(old, Saved());
+        Assert.True(vm.HasError);
+        Assert.Contains("저장하지 않았습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_ResultWithNightsForSomeoneNotChosen_IsNotSaved()
+    {
+        var gen = new ControlledGenerator { Result = Alternative() };
+        var vm = NewVm(gen);
+        var nightWorker = Cells(Alternative()).First(c => c.Code == ShiftCodes.Night && vm.StaffList.First(s => s.Id == c.Staff).Role != NurseRole.Leader).Staff;
+        vm.NightDelegateList.First(d => d.Staff.Id == nightWorker).IsSelected = false;
+
+        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+
+        Assert.Empty(Saved());
+        Assert.True(vm.HasError);
+        Assert.Contains("추가 밤 근무자로 선택하지 않은", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task NightWorkerList_IsDisabledWhileBusy()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        Assert.True(vm.CanChooseNightDelegates);
+
+        var asking = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.False(vm.CanChooseNightDelegates); // 묻는 동안
+        gen.Hold();
+        vm.AcceptPromptCommand.Execute(null);
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        Assert.False(vm.CanChooseNightDelegates); // 계산하는 동안
+        gen.Let();
+        await Within(asking);
+
+        Assert.True(vm.CanChooseNightDelegates);
+    }
+
+    [Fact]
+    public async Task Generate_SavesWithoutWarnings_AndSaysHowItWasMade()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+
+        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.DoesNotContain("확인할 내용", vm.StatusMessage);
+        Assert.All(vm.RosterRows.SelectMany(r => r.Cells), cell => Assert.False(cell.HasWarning));
+        Assert.StartsWith("2026년 5월: ", vm.StatusMessage);
+        Assert.EndsWith("저장했습니다.", vm.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData(false, false, true, "가장 공정한 스케줄을 만들어 저장했습니다.")]
+    [InlineData(true, false, false, "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.")]
+    [InlineData(false, false, false, "시간 한도(")]
+    [InlineData(false, true, false, "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다.")]
+    public void DescribeOutcome_SaysWhatWasSaved(bool stopped, bool fairnessSkipped, bool optimal, string expectedStart)
+    {
+        var result = new ScheduleResult { IsFeasible = true, StoppedByUser = stopped, IsFairnessSkipped = fairnessSkipped, IsOptimal = optimal };
+
+        string text = RosterViewModel.DescribeOutcome(result);
+
+        Assert.StartsWith(expectedStart, text);
+        Assert.Contains("저장했습니다", text);
+    }
+
+    [Fact]
+    public async Task Generate_ProgressThatArrivesAfterTheEnd_IsIgnored()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        var previous = SynchronizationContext.Current;
+        var ui = new QueuedContext();
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            ui.RunUntil(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        var saved = Saved();
+        var shown = Shown(vm);
+        string status = vm.StatusMessage;
+        Assert.NotEmpty(saved);
+
+        // 솔버 스레드가 끝난 뒤에 알린 중간 결과가 화면 스레드에 뒤늦게 도착한다.
+        gen.LastProgress!(new ScheduleProgress { SolutionCount = 9, ElapsedSeconds = 3, Assignments = Alternative().Assignments });
+        ui.RunPending();
+
+        Assert.Equal(shown, Shown(vm));
+        Assert.Equal(status, vm.StatusMessage);
+        Assert.Equal(saved, Saved());
+        await Task.CompletedTask;
+    }
+
+    // 묻는 동안 바뀐 입력 --------------------------------------------------------
+
+    [Fact]
+    public async Task Generate_StaffChangedWhileAsking_DoesNotGenerateAndShowsTheNewStaff()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.IsPromptOpen);
+        _db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
+        vm.LoadStaffAndSetupMonth(); // 묻는 동안에는 미룬다.
+        Assert.DoesNotContain(vm.StaffList, s => s.Name == "묻는중직원");
+
+        vm.AcceptPromptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(1, gen.Calls);
+        Assert.True(vm.HasError);
+        Assert.Contains("묻는 동안", vm.StatusMessage);
+        Assert.Contains("직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Contains(vm.StaffList, s => s.Name == "묻는중직원");
+        Assert.Equal(old, Saved());
+    }
+
+    [Fact]
+    public async Task Generate_MonthChangedWhileAsking_DoesNotGenerate()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.SelectedMonth = 8;
+
+        vm.AcceptPromptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(1, gen.Calls);
+        Assert.True(vm.HasError);
+        Assert.Contains("달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(old, Saved(5));
+        Assert.Empty(Saved(8));
+    }
+
+    [Fact]
+    public async Task Import_ChangedWhileAsking_DoesNotImport()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+        vm.SelectedMonth = 8;
+
+        vm.AcceptPromptCommand.Execute(null);
+        await Within(importing);
+
+        Assert.True(vm.HasError);
+        Assert.Contains("불러오지 않았습니다", vm.StatusMessage);
+        Assert.Equal(old, Saved(5));
+        Assert.Empty(Saved(8));
+    }
+
+    [Fact]
+    public async Task ReloadRequestedWhileAsking_IsDoneWhenTheQuestionIsAnswered()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var removed = _db.GetAllStaff().Last(s => s.Role == NurseRole.General);
+        _db.DeleteStaff(removed.Id);
+        vm.LoadStaffAndSetupMonth();
+        Assert.Contains(vm.StaffList, s => s.Id == removed.Id); // 묻는 동안에는 화면을 바꾸지 않는다.
+
+        vm.CancelPromptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.DoesNotContain(vm.StaffList, s => s.Id == removed.Id);
+        Assert.DoesNotContain(vm.NightDelegateList, d => d.Staff.Id == removed.Id);
+        Assert.DoesNotContain(vm.RosterRows, r => r.Staff.Id == removed.Id);
+        Assert.NotEqual(old, Saved()); // 지운 직원의 칸은 저장소에서도 사라졌다.
+    }
+
+    // 저장된 근무표와 가져온 근무표의 검사 ---------------------------------------
+
+    [Fact]
+    public async Task SavedRoster_IsCheckedWithEveryNonLeaderAllowedToWorkNights_WhateverTheSelection()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        Assert.Empty(vm.ValidationWarnings);
+        var nightWorkers = vm.RosterRows
+            .Where(r => r.Staff.Role != NurseRole.Leader && r.NCount > 0)
+            .Select(r => r.Staff.Id).ToList();
+        Assert.NotEmpty(nightWorkers);
+
+        foreach (var item in vm.NightDelegateList)
+        {
+            item.IsSelected = false;
+        }
+
+        vm.RefreshMonthCommand.Execute(null);
+        Assert.Empty(vm.ValidationWarnings);
+        vm.LoadStaffAndSetupMonth();
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.DoesNotContain("확인할 내용", vm.StatusMessage);
+        Assert.All(vm.RosterRows.SelectMany(r => r.Cells), cell => Assert.False(cell.HasWarning));
+    }
+
+    [Fact]
+    public async Task ImportedRoster_IsCheckedWithEveryNonLeaderAllowedToWorkNights()
+    {
+        var vm = NewVm(new ControlledGenerator());
+        string path = ExportedAlternative();
+        foreach (var item in vm.NightDelegateList)
+        {
+            item.IsSelected = false;
+        }
+
+        await TestRosters.ImportAsync(vm, path, accept: null);
+
+        Assert.True(vm.HasRoster);
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "추가 밤 근무자 외 밤 근무 금지");
+    }
+
+    // 저장 실패 -------------------------------------------------------------------
+
+    /// <summary>저장이나 읽기를 정한 대로 실패시킨다.</summary>
+    private sealed class FailingDatabase(string path) : DatabaseService(path)
+    {
+        public Exception? SaveFailure { get; set; }
+        public bool FailReadingTargetMonth { get; set; }
+
+        public override void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
+        {
+            if (SaveFailure is not null)
+            {
+                throw SaveFailure;
+            }
+
+            base.ReplaceSavedSchedule(year, month, assignments);
+        }
+
+        public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>
+            FailReadingTargetMonth && month == Month ? throw new InvalidOperationException("읽기 실패 시험") : base.GetSavedSchedule(year, month);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveFailureOfAnyKind_IsReportedInKoreanAndNeverEscapesTheCommand(bool readingFailsToo)
+    {
+        string path = Path.Combine(_directory, "failing.db");
+        using var db = new FailingDatabase(path);
+        var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        db.SaveFailure = new InvalidOperationException("disk quota exceeded");
+        db.FailReadingTargetMonth = readingFailsToo;
+
+        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null)); // 예외가 나오면 여기서 실패한다.
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("근무표를 저장하지 못했습니다. ", vm.StatusMessage);
+        Assert.DoesNotContain("저장했습니다", vm.StatusMessage);
+        Assert.EndsWith("(원인: disk quota exceeded)", vm.StatusMessage);
+        Assert.False(vm.IsGenerating);
+        Assert.False(vm.IsBusy);
+        Assert.False(db.HasSavedSchedule(Year, Month)); // 저장은 일어나지 않았다.
+        if (readingFailsToo)
+        {
+            Assert.Empty(vm.RosterRows); // 저장되지 않은 근무표를 저장됨으로 보이지 않는다.
+            Assert.False(vm.HasRoster);
+            Assert.Contains("화면을 비웠습니다", vm.StatusMessage);
+        }
+    }
+
+    [Fact]
+    public async Task ImportSaveFailureOfAnyKind_NeverEscapesTheCommand()
+    {
+        string path = Path.Combine(_directory, "failing_import.db");
+        using var db = new FailingDatabase(path);
+        var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        string file = Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
+        new RosterExcelService().ExportScheduleToExcel(file, Year, Month, db.GetAllStaff(), Alternative().Assignments);
+        db.SaveFailure = new UnauthorizedAccessException("denied");
+
+        await Within(vm.ImportFromExcelCommand.ExecuteAsync(file));
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("근무표를 저장하지 못했습니다. ", vm.StatusMessage);
         Assert.DoesNotContain("불러와 저장했습니다", vm.StatusMessage);
     }
 

@@ -107,6 +107,32 @@ internal static class TestRosters
     }
 }
 
+/// <summary>화면 스레드처럼 await 뒤의 코드를 모아 두었다가, 꺼내 실행할 때만 이어 간다.</summary>
+internal sealed class QueuedContext : SynchronizationContext
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = [];
+
+    public override void Post(SendOrPostCallback d, object? state) => _queue.Add(() => d(state));
+
+    public void RunUntil(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
+            next!();
+        }
+    }
+
+    /// <summary>지금 쌓여 있는 코드를 모두 실행한다. 기다리지 않는다.</summary>
+    public void RunPending()
+    {
+        while (_queue.TryTake(out var next))
+        {
+            next();
+        }
+    }
+}
+
 /// <summary>허락할 때까지 파일 읽기를 붙잡아 두어, 읽는 중인 상태를 확인할 수 있게 한다.</summary>
 internal sealed class HeldExcelService : RosterExcelService
 {
@@ -136,6 +162,9 @@ internal sealed class ControlledGenerator
 
     public int Calls => _calls;
 
+    /// <summary>마지막 호출이 받은 진행 알림. 끝난 뒤에 늦게 알리는 경우를 흉내 내는 데 쓴다.</summary>
+    public Action<ScheduleProgress>? LastProgress { get; private set; }
+
     /// <summary>다음 호출이 <see cref="Let"/>을 기다리게 한다.</summary>
     public void Hold()
     {
@@ -155,6 +184,7 @@ internal sealed class ControlledGenerator
     public ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _calls);
+        LastProgress = onProgress;
         if (Intermediate is not null)
         {
             onProgress(new ScheduleProgress { SolutionCount = 1, Assignments = Intermediate });

@@ -725,34 +725,22 @@ public class ViewModelTests : IDisposable
     [Fact]
     public async Task ImportedRoster_IsSavedAtOnceAndShownAgainAfterRestart()
     {
+        // 원본은 5월이고 가져오는 곳은 아직 근무표가 없는 7월(31일)이라, 저장된 것은 가져온 것뿐이다.
         var source = await GenerateAsync(5);
         string path = NewXlsx();
         source.ExportScheduleToExcel(path);
-        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
+        Assert.False(_dbService.HasSavedSchedule(2026, 7));
 
-        await TestRosters.ImportAsync(target, path, accept: true);
+        await TestRosters.ImportAsync(target, path, accept: null);
 
-        Assert.Equal(source.StaffList.Count * 31, _dbService.GetSavedSchedule(2026, 5).Count);
-        var restarted = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        Assert.Equal(source.StaffList.Count * 31, _dbService.GetSavedSchedule(2026, 7).Count);
+        var restarted = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
         restarted.LoadSavedSchedule();
         Assert.Equal(Snapshot(target), Snapshot(restarted));
-    }
-
-    /// <summary>화면 스레드처럼 await 뒤의 코드를 모아 두었다가, 꺼내 실행할 때만 이어 간다.</summary>
-    private sealed class QueuedContext : System.Threading.SynchronizationContext
-    {
-        private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = [];
-
-        public override void Post(System.Threading.SendOrPostCallback d, object? state) => _queue.Add(() => d(state));
-
-        public void RunUntil(Task task)
-        {
-            while (!task.IsCompleted)
-            {
-                Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
-                next!();
-            }
-        }
+        Assert.Equal(
+            Snapshot(source).OrderBy(c => c.StaffId).ThenBy(c => c.Day),
+            _dbService.GetSavedSchedule(2026, 7).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day));
     }
 
     [Theory]
@@ -799,6 +787,42 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.HasRoster);
         Assert.True(vm.HasError);
         Assert.Contains("불러오지 않았습니다", vm.StatusMessage);
+        Assert.Equal(_dbService.GetAllStaff().Select(s => s.Id), vm.StaffList.Select(s => s.Id)); // 읽는 동안 미룬 다시 불러오기가 끝난 뒤 이루어졌다.
+    }
+
+    [Fact]
+    public async Task Import_QuestionNamesWhatTheFileWillNotBring_WhenTheMonthHasARoster()
+    {
+        var vm = await GenerateAsync(5);
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D", "X"]), ("999", "아무개", ["D"]));
+
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+
+        var lines = vm.PromptMessage.Split('\n');
+        Assert.Equal("2026년 5월 근무표가 이미 있습니다.", lines[0]);
+        Assert.Equal("파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.", lines[1]);
+        Assert.Contains("· 건너뛰는 행 1건", lines);
+        Assert.Contains(lines, line => line.StartsWith($"· 파일에 없어 휴무로 채울 직원 {vm.StaffList.Count - 1}명: ") && line.Contains(" 외 "));
+        Assert.Contains("· 알 수 없는 근무 코드라 휴무로 읽는 칸 1칸", lines);
+        Assert.Equal("계속할까요?", lines[^1]);
+        vm.CancelPromptCommand.Execute(null);
+        await importing;
+    }
+
+    [Fact]
+    public async Task Import_QuestionHasNoNotes_WhenTheFileIsReadAsIs()
+    {
+        var vm = await GenerateAsync(5);
+        string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
+
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+
+        Assert.Equal("2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?", vm.PromptMessage);
+        vm.CancelPromptCommand.Execute(null);
+        await importing;
     }
 
     [Fact]

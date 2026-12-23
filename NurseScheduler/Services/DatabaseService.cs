@@ -175,7 +175,7 @@ public class DatabaseService : IDisposable
         }
     }
 
-    public List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month)
+    public virtual List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month)
     {
         return _db.Table<ConfirmedScheduleEntity>()
             .Where(c => c.Year == year && c.Month == month)
@@ -193,7 +193,7 @@ public class DatabaseService : IDisposable
     /// 그 달의 근무표를 새 근무표로 바꿔 저장한다. 지우기와 넣기를 한 트랜잭션으로 처리하므로
     /// 도중에 실패하면 기존 근무표가 그대로 남고 예외가 호출한 쪽으로 전달된다.
     /// </summary>
-    public void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
+    public virtual void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
     {
         using var transaction = _db.BeginTransaction();
 

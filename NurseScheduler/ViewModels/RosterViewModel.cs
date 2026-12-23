@@ -211,6 +211,7 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
+    [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
     [NotifyPropertyChangedFor(nameof(HasRoster))]
     [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
     [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
@@ -220,6 +221,7 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
+    [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
     private bool _isImporting;
 
     // 기존 근무표를 지워도 되는지 묻는 대화상자가 떠 있는 동안.
@@ -227,6 +229,7 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
+    [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
     private bool _isPromptOpen;
 
     [ObservableProperty]
@@ -241,6 +244,9 @@ public partial class RosterViewModel : ViewModelBase
     public bool IsBusy => IsGenerating || IsImporting || IsPromptOpen;
 
     public bool CanImport => !IsBusy;
+
+    // 선택은 계산할 때 읽어 가므로 계산하거나 읽거나 묻는 동안에는 바꿀 수 없다.
+    public bool CanChooseNightDelegates => !IsBusy;
 
     private CancellationTokenSource? _generationCts;
 
@@ -302,15 +308,17 @@ public partial class RosterViewModel : ViewModelBase
 
     public int[] AvailableYears { get; } = [2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-    public string[] ShiftOptions { get; } = [ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night, ShiftCodes.Mid, ShiftCodes.Off, ShiftCodes.WantedOff];
 
     public void LoadStaffAndSetupMonth()
     {
-        // 계산 중에 다른 탭에 다녀와도 진행 중인 화면을 유지한다.
-        if (IsGenerating)
+        // 계산하거나 파일을 읽거나 대답을 기다리는 동안에는 진행 중인 화면을 유지하고, 끝난 뒤에 다시 불러온다.
+        if (IsBusy)
         {
+            _reloadPending = true;
             return;
         }
+
+        _reloadPending = false;
 
         var staff = _databaseService.GetAllStaff();
         StaffList = new ObservableCollection<StaffMemberEntity>(staff);
@@ -329,6 +337,25 @@ public partial class RosterViewModel : ViewModelBase
         UpdateAdditionalStaffCount();
 
         LoadSavedSchedule();
+    }
+
+    // 바쁜 동안 미뤄 둔 다시 불러오기. 직원이 그대로면 화면의 결과와 안내를 덮어쓰지 않도록 건너뛴다.
+    private bool _reloadPending;
+
+    private void ReloadDeferred()
+    {
+        if (!_reloadPending || IsBusy)
+        {
+            return;
+        }
+
+        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()))
+        {
+            _reloadPending = false;
+            return;
+        }
+
+        LoadStaffAndSetupMonth();
     }
 
     // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 근무표가 섞인다.
@@ -362,14 +389,15 @@ public partial class RosterViewModel : ViewModelBase
                 .GroupBy(c => c.StaffMemberId)
                 .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c.ShiftCode));
 
-            DisplaySchedule(assignments);
+            // 저장된 근무표는 직원 정보를 보고 정한 추가 밤 근무자 선택과 상관없이 검사한다.
+            DisplaySchedule(assignments, SelectedYear, SelectedMonth);
             SetStatus(ValidationWarnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월 저장된 근무표를 불러왔습니다."
                 : $"{SelectedYear}년 {SelectedMonth}월 저장된 근무표를 불러왔습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다. 직원이나 희망 휴무가 바뀌었다면 새로 만들어 다시 맞춰 보세요.");
         }
         else
         {
-            ShowMonth();
+            ShowMonth(SelectedYear, SelectedMonth);
             RosterRows = [];
             SummaryRows.Clear();
             ValidationWarnings.Clear();
@@ -402,25 +430,64 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand]
     private void CancelPrompt() => _promptAnswer?.TrySetResult(false);
 
-    // 화면에 보이는 근무표를 그 달의 저장본으로 바꾼다. 저장하지 못하면 저장된 근무표를 다시 보여 주고 이유를 알린다.
-    private bool TrySaveShownSchedule()
+    // 화면에 보이는 근무표를 그 달의 저장본으로 바꾼다. 저장하지 못하면 저장된 근무표가 있을 때만 다시 보여 주고 이유를 알린다.
+    // 저장 중의 어떤 실패도 명령 밖으로 던지지 않는다. 앱이 그대로 종료되기 때문이다.
+    private bool TrySaveShownSchedule(int year, int month)
     {
         try
         {
-            _databaseService.ReplaceSavedSchedule(ShownYear, ShownMonth, CurrentAssignments());
+            _databaseService.ReplaceSavedSchedule(year, month, CurrentAssignments());
             return true;
         }
-        catch (SQLiteException e)
+        catch (Exception e)
         {
-            bool hadSaved = _databaseService.HasSavedSchedule(ShownYear, ShownMonth);
-            LoadSavedSchedule();
-            SetStatus($"근무표를 저장하지 못했습니다: {e.Message} {(hadSaved ? "이전에 저장된 근무표를 그대로 보여 줍니다." : "저장된 근무표는 없습니다.")}", isError: true);
+            string kept;
+            try
+            {
+                bool hadSaved = _databaseService.HasSavedSchedule(year, month);
+                LoadSavedSchedule();
+                kept = hadSaved ? " 이전에 저장된 근무표를 그대로 보여 줍니다." : string.Empty;
+            }
+            catch (Exception)
+            {
+                // 저장소를 읽지도 못하면 저장되지 않은 근무표를 저장됨으로 보이지 않게 비운다.
+                RosterRows = [];
+                SummaryRows.Clear();
+                ValidationWarnings.Clear();
+                kept = " 저장된 근무표도 읽지 못해 화면을 비웠습니다.";
+            }
+
+            SetStatus($"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{kept} (원인: {e.Message})", isError: true);
             return false;
         }
     }
 
+    // 묻거나 읽는 동안 달이나 직원이 바뀌지 않았는지 본다. 직원이 바뀌었으면 화면의 직원 목록도 지금 직원으로 다시 불러온다.
+    private bool IsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff)
+    {
+        bool sameStaff = IsSameStaff(staff, _databaseService.GetAllStaff());
+        if (!sameStaff)
+        {
+            LoadStaffAndSetupMonth();
+        }
+
+        return sameStaff && year == SelectedYear && month == SelectedMonth;
+    }
+
     [RelayCommand]
     private async Task GenerateScheduleAsync()
+    {
+        try
+        {
+            await RunGenerationAsync();
+        }
+        finally
+        {
+            ReloadDeferred();
+        }
+    }
+
+    private async Task RunGenerationAsync()
     {
         if (IsBusy)
         {
@@ -433,13 +500,26 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
+        // 묻는 동안 바뀌지 않았는지 대답 뒤에 다시 보려고 달과 직원을 먼저 적어 둔다.
+        int year = SelectedYear;
+        int month = SelectedMonth;
+        var staff = StaffList.ToList();
+
         // 솔버를 시작하기 전에 묻는다. 취소하면 화면도 저장된 근무표도 바꾸지 않는다.
-        if (_databaseService.HasSavedSchedule(SelectedYear, SelectedMonth) &&
-            !await AskToReplaceAsync(
-                $"{SelectedYear}년 {SelectedMonth}월 근무표가 이미 있습니다. 새로 만들면 지금 근무표는 삭제됩니다. 계속할까요?",
-                "삭제하고 새로 만들기"))
+        if (_databaseService.HasSavedSchedule(year, month))
         {
-            return;
+            if (!await AskToReplaceAsync(
+                $"{year}년 {month}월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n계속할까요?",
+                "삭제하고 새로 만들기"))
+            {
+                return;
+            }
+
+            if (!IsUnchanged(year, month, staff))
+            {
+                SetStatus("묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요.", isError: true);
+                return;
+            }
         }
 
         IsGenerating = true;
@@ -447,18 +527,14 @@ public partial class RosterViewModel : ViewModelBase
         SetStatus("스케줄을 계산하는 중입니다...");
         ValidationWarnings.Clear();
 
-        var selectedDelegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
-        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
-        var carryover = _databaseService.GetCarryover(SelectedYear, SelectedMonth, StaffList);
-
         var request = new ScheduleRequest
         {
-            Year = SelectedYear,
-            Month = SelectedMonth,
-            StaffMembers = StaffList.ToList(),
-            WantedRequests = wanted,
-            LeaderNightDelegates = selectedDelegates,
-            Carryover = carryover,
+            Year = year,
+            Month = month,
+            StaffMembers = staff,
+            WantedRequests = _databaseService.GetWantedOffs(year, month),
+            LeaderNightDelegates = SelectedNightDelegateIds(),
+            Carryover = _databaseService.GetCarryover(year, month, staff),
             RandomSeed = RandomSeed
         };
 
@@ -472,8 +548,8 @@ public partial class RosterViewModel : ViewModelBase
                 return;
             }
 
-            DisplaySchedule(p.Assignments);
-            StatusMessage = $"더 공정한 스케줄을 찾는 중입니다. 후보 {p.SolutionCount}번째, {p.ElapsedSeconds:0.0}초 경과. 지금 멈추면 화면의 스케줄을 저장합니다.";
+            DisplaySchedule(p.Assignments, year, month, request.LeaderNightDelegates);
+            StatusMessage = $"더 공정한 스케줄을 찾는 중입니다. {p.ElapsedSeconds:0.0}초 경과. 지금 멈추면 화면의 스케줄을 저장합니다.";
         });
         IProgress<ScheduleProgress> reporter = progress;
 
@@ -488,46 +564,59 @@ public partial class RosterViewModel : ViewModelBase
             IsGenerating = false;
         }
 
-        // 계산하는 동안 직원을 고치거나 지웠으면 결과가 지금 직원과 맞지 않으므로 쓰지 않는다. 저장된 근무표는 그대로다.
-        if (!IsSameStaff(request.StaffMembers, _databaseService.GetAllStaff()))
+        // 계산하는 동안 입력이 바뀌었으면 결과는 지금 입력으로는 규칙을 어길 수 있으므로 쓰지 않는다. 저장된 근무표는 그대로다.
+        var changed = new List<string>();
+        bool sameStaff = IsSameStaff(request.StaffMembers, _databaseService.GetAllStaff());
+        if (!sameStaff)
         {
-            LoadStaffAndSetupMonth();
-            SetStatus("스케줄을 계산하는 동안 직원 정보가 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요.", isError: true);
+            changed.Add("직원 정보");
+        }
+
+        if (!IsSameWantedOffs(request.WantedRequests, _databaseService.GetWantedOffs(year, month)))
+        {
+            changed.Add("희망 휴무");
+        }
+
+        if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds()))
+        {
+            changed.Add("추가 밤 근무자 선택");
+        }
+
+        if (changed.Count > 0)
+        {
+            if (sameStaff)
+            {
+                LoadSavedSchedule();
+            }
+            else
+            {
+                LoadStaffAndSetupMonth();
+            }
+
+            string josa = changed[^1] == "추가 밤 근무자 선택" ? "이" : "가";
+            SetStatus($"스케줄을 계산하는 동안 {string.Join(", ", changed)}{josa} 바뀌어 결과를 쓰지 않았습니다.{(RosterRows.Count > 0 ? " 저장된 근무표를 그대로 보여 줍니다." : string.Empty)} 다시 만들어 주세요.", isError: true);
             return;
         }
 
         if (result.IsFeasible)
         {
-            DisplaySchedule(result.Assignments);
+            DisplaySchedule(result.Assignments, year, month, request.LeaderNightDelegates);
 
-            // 규칙 검사기가 하드 제약 위반을 찾은 근무표는 저장하지 않는다. 저장된 근무표가 있으면 그대로 둔다.
-            var hardViolations = RosterValidator.ValidateRoster(
-                    request.Year,
-                    request.Month,
-                    request.StaffMembers,
-                    CurrentAssignments(),
-                    request.WantedRequests,
-                    request.LeaderNightDelegates,
-                    request.Carryover)
-                .Where(warning => warning.IsHardViolation)
-                .ToList();
+            // 화면의 근무표가 하드 제약 위반을 하나라도 가지면 저장하지 않는다. 저장된 근무표가 있으면 그대로 둔다.
+            var hardViolations = ValidationWarnings.Where(warning => warning.IsHardViolation).ToList();
             if (hardViolations.Count > 0)
             {
                 LoadSavedSchedule();
-                SetStatus($"만든 근무표가 근무 규칙을 {hardViolations.Count}건 어겨 저장하지 않았습니다. 저장된 근무표는 그대로입니다. {hardViolations[0].Message}", isError: true);
+                SetStatus($"만든 근무표가 근무 규칙을 {hardViolations.Count}건 어겨 저장하지 않았습니다.{(RosterRows.Count > 0 ? " 저장된 근무표는 그대로입니다." : string.Empty)} {hardViolations[0].Message}", isError: true);
                 return;
             }
 
-            if (!TrySaveShownSchedule())
+            if (!TrySaveShownSchedule(year, month))
             {
                 return;
             }
 
-            // 경고는 화면에 칸 표시와 함께 이미 계산해 두었다. 계산하는 동안 희망 휴무가 바뀌었으면 그 경고도 들어 있다.
-            string outcome = DescribeOutcome(result);
-            SetStatus(ValidationWarnings.Count == 0
-                ? $"{SelectedYear}년 {SelectedMonth}월: {outcome} 저장했습니다."
-                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 저장했습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다.");
+            SetStatus($"{year}년 {month}월: {DescribeOutcome(result)}");
         }
         else
         {
@@ -540,12 +629,19 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
+    private HashSet<uint> SelectedNightDelegateIds() =>
+        NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
+
+    private static bool IsSameWantedOffs(IEnumerable<WantedOffEntity> before, IEnumerable<WantedOffEntity> after) =>
+        before.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()
+            .SequenceEqual(after.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order());
+
     internal static string DescribeOutcome(ScheduleResult result) => result switch
     {
-        { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄입니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
-        { IsOptimal: true } => "가장 공정한 스케줄을 만들었습니다.",
-        { StoppedByUser: true } => "생성을 멈췄고 지금까지 찾은 가장 공정한 스케줄입니다.",
-        _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.",
+        { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
+        { IsOptimal: true } => "가장 공정한 스케줄을 만들어 저장했습니다.",
+        { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.",
+        _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄을 저장했습니다.",
     };
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
@@ -559,9 +655,11 @@ public partial class RosterViewModel : ViewModelBase
         SetStatus("생성을 멈추는 중입니다...");
     }
 
-    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments)
+    // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.
+    // 저장하거나 가져온 근무표에는 선택이 없으므로(null) 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 검사한다.
+    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null)
     {
-        ShowMonth();
+        ShowMonth(year, month);
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
         var wanted = _databaseService.GetWantedOffs(ShownYear, ShownMonth);
         var wantedDays = wanted
@@ -593,14 +691,14 @@ public partial class RosterViewModel : ViewModelBase
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
         UpdateSummaryRows();
-        RunRealTimeValidation(wanted);
+        RunRealTimeValidation(wanted, nightWorkers);
     }
 
-    // 화면에 보이는 근무표를 선택기의 연월로 맞춘다. 근무표를 새로 채우는 모든 경로가 먼저 부른다.
-    private void ShowMonth()
+    // 화면에 보이는 근무표의 연월을 정한다. 근무표를 새로 채우는 모든 경로가 먼저 부른다.
+    private void ShowMonth(int year, int month)
     {
-        ShownYear = SelectedYear;
-        ShownMonth = SelectedMonth;
+        ShownYear = year;
+        ShownMonth = month;
         DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, DateTime.DaysInMonth(ShownYear, ShownMonth)));
     }
 
@@ -665,12 +763,11 @@ public partial class RosterViewModel : ViewModelBase
         SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
     }
 
-    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted)
+    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers)
     {
-        int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
         var assignments = CurrentAssignments();
 
-        var delegates = NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
+        var delegates = nightWorkers ?? StaffList.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet();
         var carryover = _databaseService.GetCarryover(ShownYear, ShownMonth, StaffList);
 
         var warnings = RosterValidator.ValidateRoster(
@@ -736,6 +833,18 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand]
     private async Task ImportFromExcelAsync(string filePath)
     {
+        try
+        {
+            await RunImportAsync(filePath);
+        }
+        finally
+        {
+            ReloadDeferred();
+        }
+    }
+
+    private async Task RunImportAsync(string filePath)
+    {
         if (!CanImport)
         {
             SetStatus("스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.", isError: true);
@@ -774,7 +883,7 @@ public partial class RosterViewModel : ViewModelBase
             IsImporting = false;
         }
 
-        if (IsGenerating || year != SelectedYear || month != SelectedMonth || !IsSameStaff(staff, StaffList))
+        if (IsGenerating || !IsUnchanged(year, month, staff))
         {
             SetStatus("파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다. 화면의 스케줄은 그대로 두었습니다.", isError: true);
             return;
@@ -794,24 +903,6 @@ public partial class RosterViewModel : ViewModelBase
             }
         }
 
-        // 파일을 정상적으로 읽은 뒤에 묻는다. 읽을 수 없는 파일이면 위에서 이미 끝났다.
-        if (_databaseService.HasSavedSchedule(year, month) &&
-            !await AskToReplaceAsync(
-                $"{year}년 {month}월 근무표가 이미 있습니다. 파일의 근무표를 불러오면 지금 근무표는 삭제됩니다. 계속할까요?",
-                "삭제하고 불러오기"))
-        {
-            return;
-        }
-
-        // 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일도 경고와 함께 저장한다.
-        DisplaySchedule(result.Assignments);
-        if (!TrySaveShownSchedule())
-        {
-            return;
-        }
-
-        DiagnosticBottlenecks.Clear();
-
         var notes = new List<string>();
         AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
         AddNote(notes, "다른 직원의 근무일 수 있어 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
@@ -821,6 +912,30 @@ public partial class RosterViewModel : ViewModelBase
         AddNote(notes, "파일에 없어 휴무로 채운 직원", result.MissingStaff.Select(s => s.Name).ToList());
         AddNote(notes, "알 수 없는 근무 코드라 휴무로 읽은 칸", result.UnknownCodes);
         AddNote(notes, "희망 휴무로 신청하지 않아 휴무로 읽은 W", unrequestedWanted);
+
+        // 파일을 정상적으로 읽은 뒤에 묻는다. 읽을 수 없는 파일이면 위에서 이미 끝났다.
+        if (_databaseService.HasSavedSchedule(year, month))
+        {
+            if (!await AskToReplaceAsync(ReplaceByImportQuestion(year, month, result), "삭제하고 불러오기"))
+            {
+                return;
+            }
+
+            if (!IsUnchanged(year, month, staff))
+            {
+                SetStatus("묻는 동안 달이나 직원 정보가 바뀌어 불러오지 않았습니다. 파일을 다시 불러와 주세요.", isError: true);
+                return;
+            }
+        }
+
+        // 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일도 경고와 함께 저장한다.
+        DisplaySchedule(result.Assignments, year, month);
+        if (!TrySaveShownSchedule(year, month))
+        {
+            return;
+        }
+
+        DiagnosticBottlenecks.Clear();
 
         string message = $"스케줄 파일을 불러와 저장했습니다: {System.IO.Path.GetFileName(filePath)}.";
         if (notes.Count > 0)
@@ -834,6 +949,43 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         SetStatus(message, isError: notes.Count > 0);
+    }
+
+    // 지우기 전에 묻는 말. 파일에서 가져오지 못하거나 바꿔 읽는 내용이 있으면 가장 중요한 것을 함께 알린다.
+    private static string ReplaceByImportQuestion(int year, int month, RosterImportResult result)
+    {
+        var lines = new List<string>
+        {
+            $"{year}년 {month}월 근무표가 이미 있습니다.",
+            "파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.",
+        };
+
+        int skipped = result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count;
+        var notes = new List<string>();
+        if (skipped > 0)
+        {
+            notes.Add($"· 건너뛰는 행 {skipped}건");
+        }
+
+        if (result.MissingStaff.Count > 0)
+        {
+            var names = result.MissingStaff.Select(s => s.Name).ToList();
+            notes.Add($"· 파일에 없어 휴무로 채울 직원 {names.Count}명: {string.Join(", ", names.Take(2))}{(names.Count > 2 ? $" 외 {names.Count - 2}명" : string.Empty)}");
+        }
+
+        if (result.UnknownCodes.Count > 0)
+        {
+            notes.Add($"· 알 수 없는 근무 코드라 휴무로 읽는 칸 {result.UnknownCodes.Count}칸");
+        }
+
+        if (notes.Count > 0)
+        {
+            lines.Add("이 파일은 다음과 같이 읽었습니다.");
+            lines.AddRange(notes);
+        }
+
+        lines.Add("계속할까요?");
+        return string.Join("\n", lines);
     }
 
     // 건너뛴 항목을 모두 늘어놓으면 배너가 길어지므로 앞의 3개만 보이고 나머지는 개수로 알린다.
