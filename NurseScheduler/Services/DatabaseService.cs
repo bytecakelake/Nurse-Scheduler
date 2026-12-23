@@ -5,6 +5,7 @@ using System.Linq;
 using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
+using SQLite.Framework.Enums;
 
 namespace NurseScheduler.Services;
 
@@ -32,7 +33,10 @@ public class DatabaseService : IDisposable
             }
         }
 
+        // SQLite.Framework는 여러 스레드의 읽기를 SQLite의 직렬화 모드에 맡긴다. macOS의 시스템 SQLite는
+        // 직렬화 모드가 기본이 아니어서, FullMutex로 켜지 않으면 동시에 읽을 때 프로세스가 강제 종료된다.
         var options = new SQLiteOptionsBuilder(_dbPath)
+            .UseOpenFlags(SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex)
             .Build();
 
         _db = new SQLiteDatabase(options);
