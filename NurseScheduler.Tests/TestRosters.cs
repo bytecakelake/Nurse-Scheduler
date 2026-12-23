@@ -32,7 +32,7 @@ internal static class TestRosters
                 {
                     using var db = new DatabaseService(path);
                     var staff = db.GetAllStaff();
-                    solved = new CpSatSchedulerEngine { MaxTimeInSeconds = 8 }.GenerateSchedule(new ScheduleRequest
+                    solved = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
                     {
                         Year = 2026,
                         Month = month,
@@ -40,6 +40,7 @@ internal static class TestRosters
                         LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
                         Carryover = db.GetCarryover(2026, month, staff),
                         RandomSeed = seed,
+                        Options = Repeatable(),
                     });
                 }
                 finally
@@ -49,6 +50,7 @@ internal static class TestRosters
 
                 Assert.True(solved.IsFeasible);
                 Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
+                solved.IsFairnessSkipped = false; // 화면 테스트에는 공정성 단계까지 마친 결과로 준다.
                 SolvedByMonth[(month, seed)] = solved;
             }
 
@@ -56,9 +58,12 @@ internal static class TestRosters
         }
     }
 
+    // 작업 하나와 정해진 계산량으로 풀어 같은 환경에서는 PC 속도와 상관없이 같은 근무표가 나온다.
+    private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
+
     /// <summary>
     /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
-    /// 다음 달을 만들 수 없고, 어떤 월말이 나오는지는 실행 속도에 따라 다르다.
+    /// 다음 달을 만들 수 없다.
     /// </summary>
     public static ScheduleResult SolvedWithNextMonth(int month)
     {
@@ -73,7 +78,7 @@ internal static class TestRosters
             }
 
             File.Delete(path);
-            var next = new CpSatSchedulerEngine { MaxTimeInSeconds = 5 }.GenerateSchedule(new ScheduleRequest
+            var next = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
             {
                 Year = 2026,
                 Month = month + 1,
@@ -82,6 +87,7 @@ internal static class TestRosters
                 Carryover = staff.ToDictionary(
                     s => s.Id,
                     s => CarryoverCalculator.Calculate(s.Id, solved.Assignments[s.Id], DateTime.DaysInMonth(2026, month))),
+                Options = Repeatable(),
             });
             if (next.IsFeasible)
             {
@@ -102,8 +108,10 @@ internal static class TestRosters
         Assignments = source.Assignments.ToDictionary(pair => pair.Key, pair => new Dictionary<int, string>(pair.Value)),
         Warnings = [.. source.Warnings],
         IsOptimal = source.IsOptimal,
-        IsFairnessSkipped = source.IsFairnessSkipped,
         StoppedByUser = source.StoppedByUser,
+        IsFairnessSkipped = source.IsFairnessSkipped,
+        StopReason = source.StopReason,
+        Seed = source.Seed,
     };
 
     public static async Task WaitUntil(Func<bool> condition)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using Google.OrTools.Sat;
@@ -9,19 +10,17 @@ namespace NurseScheduler.Services.Scheduler;
 
 public class CpSatSchedulerEngine
 {
-    /// <summary>생성이 불가능할 때 원인 조건을 찾는 추가 탐색의 시간 한도(초).</summary>
-    private const int ConflictSearchSeconds = 10;
-
-    /// <summary>공정한 근무표를 찾는 시간 한도(초).</summary>
-    internal double MaxTimeInSeconds { get; init; } = CpSatSolverSettings.MaxTimeInSeconds;
-
     public ScheduleResult GenerateSchedule(ScheduleRequest request) =>
         GenerateSchedule(request, onProgress: null, CancellationToken.None);
 
     /// <summary>
-    /// 근무표를 생성한다. 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가
-    /// 솔버 스레드에서 호출된다. <paramref name="cancellationToken"/>이 취소되면 탐색을 멈추고
-    /// 그 시점의 최선해를 돌려준다(해가 아직 없으면 실패 결과).
+    /// 근무표를 생성한다. 두 단계로 푼다.
+    /// 1단계는 목적함수 없이 규칙을 모두 지키는 첫 근무표를 찾는다. 시간·계산량 한도가 없고 멈춤으로만 멈춘다.
+    /// 2단계는 공정성 목적을 더해 처음부터 다시 풀고, 공정성 단계(<see cref="GenerationOptions.FairnessEffort"/>)에 정한
+    /// PC 속도와 상관없는 기준(최적 증명, 모든 비교 그룹 차이 1회 이하, 계산량)으로 끝난다.
+    /// 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가 솔버 스레드에서 호출된다.
+    /// <paramref name="cancellationToken"/>이 취소되면 탐색을 멈추고 그 시점의 최선해를 돌려준다(해가 아직 없으면 실패 결과).
+    /// 돌려주는 근무표는 모두 규칙 검사기를 다시 거치고, 하드 제약 위반이 있으면 근무표 대신 내부 오류를 돌려준다.
     /// </summary>
     public ScheduleResult GenerateSchedule(
         ScheduleRequest request,
@@ -34,6 +33,14 @@ public class CpSatSchedulerEngine
             Month = request.Month
         };
 
+        var optionIssues = CpSatSolverSettings.Validate(request.Options, Environment.ProcessorCount);
+        if (optionIssues.Count > 0)
+        {
+            result.ErrorMessage = "근무표 만들기 설정이 올바르지 않습니다.";
+            result.DiagnosticBottlenecks = optionIssues;
+            return result;
+        }
+
         // 1. 사전 점검: 풀기 전에 확실히 불가능한 조건을 사람이 읽을 수 있게 알려 준다.
         var (isValid, issues) = InfeasibilityDiagnostics.PreValidate(request);
         if (!isValid)
@@ -44,71 +51,110 @@ public class CpSatSchedulerEngine
             return result;
         }
 
-        var built = RosterModel.Build(request, diagnosticMode: false);
-        AddFairnessObjective(built, request);
+        int workers = CpSatSolverSettings.ResolveWorkers(request.Options, Environment.ProcessorCount);
+        int seed = CpSatSolverSettings.ResolveSeed(request);
+        result.Seed = seed;
 
-        int daysInMonth = built.DaysInMonth;
-        var solver = new CpSolver();
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
-        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
-            daysInMonth, request.StaffMembers.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month),
-            minimumOffDays, maximumOffDays);
-        solver.StringParameters = CpSatSolverSettings.Build(
-            request.RandomSeed,
-            CpSatSolverSettings.ResolveWorkerCount(Environment.ProcessorCount),
-            fairnessSafeGap,
-            MaxTimeInSeconds);
+        var elapsed = Stopwatch.StartNew();
 
-        SolutionProgressCallback? callback = onProgress is null
-            ? null
-            : new SolutionProgressCallback(cb => onProgress(new ScheduleProgress
-            {
-                SolutionCount = cb.SolutionCount,
-                ElapsedSeconds = cb.WallTime(),
-                Objective = cb.ObjectiveValue(),
-                BestBound = cb.BestObjectiveBound(),
-                Assignments = built.ExtractAssignments(v => cb.BooleanValue(v))
-            }));
-
-        var status = Solve(solver, built.Model, callback, cancellationToken);
-
-        if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
+        // 2. 첫 근무표: 한도 없이 규칙만 지키는 해를 찾는다.
+        var feasibility = RosterModel.Build(request, diagnosticMode: false);
+        var firstSolver = new CpSolver
         {
-            SetRoster(result, request, built.ExtractAssignments(v => solver.BooleanValue(v)));
-            result.IsOptimal = status == CpSolverStatus.Optimal;
-            result.StoppedByUser = cancellationToken.IsCancellationRequested && !result.IsOptimal;
-        }
-        else if (status == CpSolverStatus.Infeasible)
+            StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
+        };
+        var firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
+        if (firstStatus == CpSolverStatus.Infeasible)
         {
             result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다.";
-            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken).Messages;
+            result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
+            return result;
         }
-        else if (status == CpSolverStatus.Unknown)
+
+        if (firstStatus is not (CpSolverStatus.Feasible or CpSolverStatus.Optimal))
         {
-            var (conflicts, assignments) = FindConflicts(request, cancellationToken);
-            if (assignments is not null)
-            {
-                SetRoster(result, request, assignments);
-                result.IsFairnessSkipped = true;
-            }
-            else if (cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested)
             {
                 result.StoppedByUser = true;
                 result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
             }
             else
             {
-                result.ErrorMessage =
-                    $"시간 한도({MaxTimeInSeconds:0}초) 안에 근무표를 찾지 못했습니다. 조건이 매우 빠듯하거나 서로 부딪힐 수 있습니다.";
-                result.DiagnosticBottlenecks = conflicts;
+                result.ErrorMessage = $"근무표 모델을 만들지 못했습니다(솔버 상태: {firstStatus}). 개발자에게 알려 주세요.";
             }
+
+            return result;
+        }
+
+        // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
+        var first = feasibility.ExtractAssignments(v => firstSolver.BooleanValue(v));
+        onProgress?.Invoke(new ScheduleProgress
+        {
+            SolutionCount = 1,
+            ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
+            Objective = double.PositiveInfinity,
+            BestBound = double.NegativeInfinity,
+            Assignments = first
+        });
+
+        // 3. 공정성: 공정성 단계의 기준으로 끝난다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 덜 공정해서(실측) 처음부터 풀고,
+        // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
+        var built = RosterModel.Build(request, diagnosticMode: false);
+        AddFairnessObjective(built, request);
+
+        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
+        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
+            built.DaysInMonth, request.StaffMembers.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month),
+            minimumOffDays, maximumOffDays);
+        var solver = new CpSolver
+        {
+            StringParameters = CpSatSolverSettings.BuildFairness(
+                seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
+        };
+
+        var callback = new SolutionProgressCallback(cb =>
+        {
+            var assignments = built.ExtractAssignments(v => cb.BooleanValue(v));
+            onProgress?.Invoke(new ScheduleProgress
+            {
+                SolutionCount = cb.SolutionCount + 1,
+                ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
+                Objective = cb.ObjectiveValue(),
+                BestBound = cb.BestObjectiveBound(),
+                Assignments = assignments
+            });
+
+            if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
+            {
+                cb.StopSearch();
+            }
+        });
+
+        var status = Solve(solver, built.Model, callback, cancellationToken);
+        if (status is CpSolverStatus.Optimal or CpSolverStatus.Feasible)
+        {
+            result.Assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
+            result.StopReason = status == CpSolverStatus.Optimal ? ScheduleStopReason.ProvenFairest
+                : StopsWhenBalanced(request.Options.FairnessEffort, result.Assignments, request) ? ScheduleStopReason.Balanced
+                : cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser
+                : ScheduleStopReason.EffortLimit;
+        }
+        else if (status == CpSolverStatus.Unknown)
+        {
+            // 공정성 단계가 해를 내기 전에 멈췄거나 계산량을 다 썼다: 첫 근무표를 쓴다.
+            result.Assignments = first;
+            result.IsFairnessSkipped = true;
+            result.StopReason = cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser : ScheduleStopReason.EffortLimit;
         }
         else
         {
             result.ErrorMessage = $"근무표 모델을 만들지 못했습니다(솔버 상태: {status}). 개발자에게 알려 주세요.";
+            return result;
         }
 
-        return result;
+        result.IsOptimal = result.StopReason == ScheduleStopReason.ProvenFairest;
+        result.StoppedByUser = result.StopReason == ScheduleStopReason.StoppedByUser;
+        return Verify(result, request);
     }
 
     /// <summary>
@@ -120,48 +166,60 @@ public class CpSatSchedulerEngine
         return cancellationToken.IsCancellationRequested ? CpSolverStatus.Unknown : solver.Solve(model, callback);
     }
 
-    private static void SetRoster(ScheduleResult result, ScheduleRequest request, Dictionary<uint, Dictionary<int, string>> assignments)
+    /// <summary>
+    /// 모델과 별개인 규칙 검사기로 결과를 다시 검사한다. 하드 제약 위반이 하나라도 있으면 모델에 결함이 있다는 뜻이므로
+    /// 근무표를 버리고 내부 오류를 돌려준다. 통과하면 남은 경고(하드 제약이 아닌 것)를 결과에 담는다.
+    /// </summary>
+    internal static ScheduleResult Verify(ScheduleResult result, ScheduleRequest request)
     {
-        result.IsFeasible = true;
-        result.Assignments = assignments;
-
-        // 모델과 별개로 규칙 검사기로 한 번 더 확인한다(모델 누락을 잡는 안전망).
-        result.Warnings = RosterValidator.ValidateRoster(
+        var warnings = RosterValidator.ValidateRoster(
             request.Year,
             request.Month,
             request.StaffMembers,
-            assignments,
+            result.Assignments,
             request.WantedRequests,
             request.LeaderNightDelegates,
             request.Carryover);
+        var violations = warnings.Where(w => w.IsHardViolation).ToList();
+        if (violations.Count > 0)
+        {
+            return new ScheduleResult
+            {
+                Year = result.Year,
+                Month = result.Month,
+                ErrorMessage = "근무표를 만들었지만 규칙 검사에서 위반이 나와 쓰지 않았습니다. 프로그램 오류이니 개발자에게 알려 주세요.",
+                DiagnosticBottlenecks = violations.Select(w => $"- {w.Message}").ToList()
+            };
+        }
+
+        result.IsFeasible = true;
+        result.Warnings = warnings;
+        return result;
     }
 
     /// <summary>
     /// 사용자가 바꿀 수 있는 조건(희망 휴무, 추가 밤 근무자, 연속 근무 등)을 하나씩 켜고 끌 수 있게 만든 모델을 풀어,
-    /// 함께 지킬 수 없는 조건 묶음을 찾는다. 모든 조건을 켠 채로 풀기 때문에, 도중에 근무표를 찾으면 그 근무표를 돌려준다.
+    /// 함께 지킬 수 없는 조건 묶음을 찾는다. 근무표가 없다는 것이 이미 증명된 뒤에만 부르며, 정한 계산량을 넘기면 찾지 못했다고 알린다.
     /// </summary>
-    internal static (List<string> Messages, Dictionary<uint, Dictionary<int, string>>? Assignments) FindConflicts(
-        ScheduleRequest request, CancellationToken cancellationToken)
+    internal static List<string> FindConflicts(
+        ScheduleRequest request,
+        CancellationToken cancellationToken,
+        double budget = CpSatSolverSettings.ConflictSearchBudget)
     {
         var built = RosterModel.Build(request, diagnosticMode: true);
         built.Model.AddAssumptions(built.Groups.Keys.ToList());
 
         var solver = new CpSolver
         {
-            StringParameters = $"max_time_in_seconds:{ConflictSearchSeconds} num_workers:1 random_seed:{request.RandomSeed}"
+            StringParameters = CpSatSolverSettings.BuildConflictSearch(CpSatSolverSettings.ResolveSeed(request), budget)
         };
         var status = Solve(solver, built.Model, callback: null, cancellationToken);
 
-        if (status is CpSolverStatus.Feasible or CpSolverStatus.Optimal)
-        {
-            return ([], built.ExtractAssignments(v => solver.BooleanValue(v)));
-        }
-
         if (status != CpSolverStatus.Infeasible)
         {
-            return (cancellationToken.IsCancellationRequested
+            return cancellationToken.IsCancellationRequested
                 ? ["부딪히는 조건을 찾기 전에 멈췄습니다."]
-                : ["부딪히는 조건을 시간 안에 찾지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."], null);
+                : ["부딪히는 조건을 정해진 계산량 안에서 좁히지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."];
         }
 
         var core = solver.SufficientAssumptionsForInfeasibility().ToHashSet();
@@ -171,9 +229,29 @@ public class CpSatSchedulerEngine
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        return (labels.Count == 0
+        return labels.Count == 0
             ? ["근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요."]
-            : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. labels], null);
+            : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. labels];
+    }
+
+    /// <summary>보통 단계는 모든 비교 그룹의 차이가 1회 이하인 근무표를 찾으면 멈춘다. 다른 단계는 이 기준으로 멈추지 않는다.</summary>
+    internal static bool StopsWhenBalanced(FairnessEffort effort, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments, ScheduleRequest request) =>
+        effort == FairnessEffort.Normal && MaxFairnessSpread(request, assignments) <= 1;
+
+    /// <summary>
+    /// 비교 그룹마다 근무별 횟수의 최댓값과 최솟값 차이를 재서 가장 큰 차이를 돌려준다. 평일·주말을 가리지 않고 모든 날의 근무를 똑같이 센다.
+    /// 1 이하이면 모든 그룹에서 같은 대우를 받는다는 뜻이지만, 목적함수가 가장 작다는(가장 공정하다고 증명된) 뜻은 아니다.
+    /// </summary>
+    internal static int MaxFairnessSpread(ScheduleRequest request, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+    {
+        int spread = 0;
+        foreach (var (shift, group) in FairnessGroups(request))
+        {
+            var counts = group.Select(s => assignments[s.Id].Values.Count(code => code == shift)).ToList();
+            spread = Math.Max(spread, counts.Max() - counts.Min());
+        }
+
+        return spread;
     }
 
     /// <summary>

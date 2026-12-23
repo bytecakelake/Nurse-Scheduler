@@ -10,7 +10,7 @@ namespace NurseScheduler.Tests;
 
 public class SchedulerProgressTests
 {
-    private static ScheduleRequest CreateRequest(int seed) => new()
+    private static ScheduleRequest CreateRequest(int seed, FairnessEffort effort = FairnessEffort.Normal, double? budget = null) => new()
     {
         Year = 2026,
         Month = 5,
@@ -28,7 +28,8 @@ public class SchedulerProgressTests
             new StaffMemberEntity { Id = 10, Name = "강신규", Role = NurseRole.Newbie, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
         ],
         LeaderNightDelegates = [2, 3, 4, 5, 7, 8, 9, 10],
-        RandomSeed = seed
+        RandomSeed = seed,
+        Options = new GenerationOptions { FairnessEffort = effort, FairnessBudget = budget }
     };
 
     private static List<ValidationWarning> Validate(ScheduleRequest request, Dictionary<uint, Dictionary<int, string>> assignments) =>
@@ -45,8 +46,8 @@ public class SchedulerProgressTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request, progress.Add, CancellationToken.None);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
-        // 최적 증명 여부는 CPU 부하에 따라 시간 한도에 걸릴 수 있어 단언하지 않는다.
         Assert.False(result.StoppedByUser);
+        Assert.NotEqual(ScheduleStopReason.StoppedByUser, result.StopReason);
         Assert.NotEmpty(progress);
         Assert.Equal(Enumerable.Range(1, progress.Count), progress.Select(p => p.SolutionCount));
         for (int i = 1; i < progress.Count; i++)
@@ -60,23 +61,88 @@ public class SchedulerProgressTests
     [Fact]
     public void GenerateSchedule_StopAfterFirstCandidate_ReturnsBestSoFar()
     {
-        var request = CreateRequest(200);
+        // 보통 단계는 고른 근무표에서 스스로 멈출 수 있어, 멈춤만으로 끝나는 꼼꼼하게 단계로 본다.
+        // 두 번째로 알린 근무표가 공정성 단계의 첫 근무표다. 멈춘 뒤에는 더 찾지 않고 그 근무표를 돌려줘야 한다.
+        var request = CreateRequest(200, FairnessEffort.Thorough, CpSatSolverSettings.MaxFairnessBudget);
+        request.Options.Workers = 1;
         using var cts = new CancellationTokenSource();
-        ScheduleProgress? last = null;
+        var progress = new List<ScheduleProgress>();
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(
             request,
             p =>
             {
-                last = p;
+                progress.Add(p);
+                if (progress.Count == 2)
+                {
+                    cts.Cancel();
+                }
+            },
+            cts.Token);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Equal(2, progress.Count);
+        Assert.Equal(progress[1].Assignments, result.Assignments);
+        Assert.Empty(result.Warnings);
+        Assert.False(result.IsFairnessSkipped);
+        Assert.True(result.StoppedByUser);
+        Assert.Equal(ScheduleStopReason.StoppedByUser, result.StopReason);
+    }
+
+    [Fact]
+    public void GenerateSchedule_StopAtTheFirstRoster_ReturnsItAndSaysFairnessWasSkipped()
+    {
+        // 첫 근무표가 화면에 나온 뒤, 공정성 단계가 근무표를 내기 전에 멈춘 경우.
+        var request = CreateRequest(200);
+        using var cts = new CancellationTokenSource();
+        var progress = new List<ScheduleProgress>();
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(
+            request,
+            p =>
+            {
+                progress.Add(p);
                 cts.Cancel();
             },
             cts.Token);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.NotNull(last);
+        Assert.Equal(progress.Single().Assignments, result.Assignments);
         Assert.Empty(result.Warnings);
-        Assert.Equal(!result.IsOptimal, result.StoppedByUser);
+        Assert.True(result.IsFairnessSkipped);
+        Assert.True(result.StoppedByUser);
+        Assert.Equal(ScheduleStopReason.StoppedByUser, result.StopReason);
+    }
+
+    [Fact]
+    public void Normal_StopsAtRosterWithEveryGroupWithinOne()
+    {
+        // 가장 공정한 근무표가 모든 그룹에서 차이 1회 이하인 입력이다. 계산량이 넉넉하면 어떤 순서로 탐색하든 고른 근무표를 먼저 만난다.
+        // 꼼꼼하게 단계는 같은 종류의 입력에서 멈추지 않고 증명까지 간다(Thorough_ProvesFairestRosterAndBalancesSameGroupWithinOne).
+        var request = CreateRequest(2, budget: CpSatSolverSettings.MaxFairnessBudget);
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Equal(ScheduleStopReason.Balanced, result.StopReason);
+        Assert.False(result.IsOptimal);
+        Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
+    }
+
+    [Fact]
+    public void FairnessBudget_EndsSearchThatAlreadyFoundRosters()
+    {
+        // 공정성 단계가 근무표를 찾은 뒤 계산량을 다 쓰면 끝난 이유는 계산량이다(멈춤이나 증명이 아니다).
+        var request = CreateRequest(300, FairnessEffort.Thorough, budget: 2);
+        request.Options.Workers = 1;
+        int found = 0;
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request, _ => found++, CancellationToken.None);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.True(found > 0);
+        Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
+        Assert.False(result.StoppedByUser);
     }
 
     [Fact]
@@ -89,6 +155,7 @@ public class SchedulerProgressTests
 
         Assert.False(result.IsFeasible);
         Assert.True(result.StoppedByUser);
+        Assert.Equal(ScheduleStopReason.None, result.StopReason);
         Assert.Empty(result.DiagnosticBottlenecks);
     }
 }
