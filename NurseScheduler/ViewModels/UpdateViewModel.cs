@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Update;
 using Velopack;
 
@@ -18,12 +19,14 @@ public partial class UpdateViewModel : ViewModelBase
 
     private readonly IAppUpdater _updater;
     private readonly Action _exitApp;
+    private readonly DiagnosticLog _log;
     private UpdateInfo? _update;
 
-    public UpdateViewModel(IAppUpdater updater, Action exitApp)
+    public UpdateViewModel(IAppUpdater updater, Action exitApp, DiagnosticLog? log = null)
     {
         _updater = updater;
         _exitApp = exitApp;
+        _log = log ?? DiagnosticLog.Off;
     }
 
     /// <summary>알림 막대를 보여줄지.</summary>
@@ -74,8 +77,9 @@ public partial class UpdateViewModel : ViewModelBase
         {
             _update = await _updater.CheckAsync(timeout.Token);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
+            _log.Warn("update.check-failed", e);
             _update = null;
         }
 
@@ -131,10 +135,12 @@ public partial class UpdateViewModel : ViewModelBase
             await _updater.DownloadAsync(_update, p => Progress = p, CancellationToken.None);
             Message = "설치를 시작합니다. 잠시 뒤 프로그램이 다시 열립니다.";
             _updater.ApplyAfterExit(_update);
+            _log.Info("update.apply", ("version", NewVersion));
             _exitApp();
         }
         catch (Exception ex)
         {
+            _log.Error("update.install-failed", ex);
             Message = $"업데이트하지 못했습니다: {ex.Message} 릴리즈 페이지에서 직접 내려받을 수 있습니다.";
             IsBusy = false;
         }

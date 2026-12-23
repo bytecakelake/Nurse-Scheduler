@@ -48,6 +48,7 @@ public class CpSatSchedulerEngine
         if (!isValid)
         {
             result.IsFeasible = false;
+            result.PreCheckFailed = true;
             result.ErrorMessage = "스케줄을 만들 수 있는 조건이 갖춰지지 않았습니다. 아래 내용을 확인해 주세요.";
             result.DiagnosticBottlenecks = issues;
             return result;

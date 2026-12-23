@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
 using SQLite.Framework.Exceptions;
@@ -132,22 +134,26 @@ public partial class RosterViewModel : ViewModelBase
     private readonly DatabaseService _databaseService;
     private readonly Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> _generate;
     private readonly RosterExcelService _excelService;
+    private readonly DiagnosticLog _log;
 
-    public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null)
-        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt)
+    public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null)
+        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt, log: log)
     {
     }
 
     /// <param name="generate">근무표를 만드는 동작. 테스트가 솔버 대신 정해 둔 결과를 돌려주려고 바꿔 끼운다.</param>
     /// <param name="excelService">엑셀 입출력. 테스트가 읽는 중인 상태를 붙잡아 두려고 바꿔 끼운다.</param>
     /// <param name="prompt">지우기 전에 묻는 대화상자. 직원 삭제와 같은 대화상자를 쓰려고 바깥에서 받는다.</param>
+    /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다(테스트가 사용자 폴더를 건드리지 않게).</param>
     internal RosterViewModel(
         DatabaseService databaseService,
         Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> generate,
         RosterExcelService? excelService = null,
-        PromptViewModel? prompt = null)
+        PromptViewModel? prompt = null,
+        DiagnosticLog? log = null)
     {
         _databaseService = databaseService;
+        _log = log ?? DiagnosticLog.Off;
         _generate = generate;
         Prompt = prompt ?? new PromptViewModel();
         Prompt.PropertyChanged += (_, e) =>
@@ -562,6 +568,7 @@ public partial class RosterViewModel : ViewModelBase
         IProgress<ScheduleProgress> reporter = progress;
 
         ScheduleResult result;
+        var duration = Stopwatch.StartNew();
         try
         {
             result = await Task.Run(() => _generate(request, reporter.Report, cts.Token));
@@ -571,6 +578,8 @@ public partial class RosterViewModel : ViewModelBase
             _generationCts = null;
             IsGenerating = false;
         }
+
+        _log.Write(request, result, duration.Elapsed);
 
         // 계산하는 동안 입력이 바뀌었으면 결과는 지금 입력으로는 규칙을 어길 수 있으므로 쓰지 않는다. 저장된 근무표는 그대로다.
         GenerationErrors.ChangedInput changed = 0;
@@ -782,6 +791,7 @@ public partial class RosterViewModel : ViewModelBase
     // 예상한 실패를 상태 줄에 보인다. 상태 줄과 원인 목록은 한 가지 실패를 말하므로 이전 실패의 원인은 지운다.
     private void ShowError(AppError error)
     {
+        _log.Error(error);
         SetStatus(ErrorTexts.Describe(error), isError: error.Severity == ErrorSeverity.Error);
         DiagnosticBottlenecks.Clear();
     }

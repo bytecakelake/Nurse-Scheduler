@@ -2,6 +2,7 @@ using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Update;
 
 namespace NurseScheduler.ViewModels;
@@ -38,17 +39,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <param name="exitApp">업데이트 설치를 시작한 뒤 앱을 종료하는 동작.</param>
-    public MainViewModel(Action exitApp)
-        : this(exitApp, new DatabaseService())
+    public MainViewModel(Action exitApp, DiagnosticLog? log = null)
+        : this(exitApp, new DatabaseService(), log)
     {
     }
 
-    internal MainViewModel(Action exitApp, DatabaseService databaseService)
+    /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다.</param>
+    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null)
     {
         _databaseService = databaseService;
-        UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp);
-        StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt);
-        RosterVm = new RosterViewModel(_databaseService, Prompt);
+        UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
+        StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
+        RosterVm = new RosterViewModel(_databaseService, Prompt, log);
         WantedOffVm = new WantedOffViewModel(_databaseService);
     }
 
