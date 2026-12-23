@@ -85,32 +85,54 @@ public class SchedulerProgressTests
     [Fact]
     public void Normal_StopsAtFirstRosterWithEveryGroupWithinOne()
     {
-        // 계산량을 넉넉히 줘서 고른 근무표 기준이 아니면 끝나지 않게 한다(이 입력은 고른 근무표에 금방 닿는다).
-        var request = CreateRequest(300, budget: 50);
+        // 작업 하나로 풀면 탐색 순서가 정해져 결과가 PC와 상관없다.
+        // 2026년 9월, 시드 2는 작업 하나로 풀 때 계산량 약 4에서 고른 근무표에 닿고, 증명에는 이르지 않는다.
+        var request = CreateRequest(2, budget: 15);
+        request.Month = 9;
+        request.Options.Workers = 1;
         var spreads = new List<int>();
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(
             request, p => spreads.Add(CpSatSchedulerEngine.MaxFairnessSpread(request, p.Assignments)), CancellationToken.None);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.Contains(result.StopReason, new[] { ScheduleStopReason.Balanced, ScheduleStopReason.ProvenFairest });
-        Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
-        // 고른 근무표에서 멈췄으면 그 뒤로 더 찾지 않았어야 한다(최적 증명과 겹친 경우만 예외).
-        Assert.True(
-            result.StopReason == ScheduleStopReason.Balanced || spreads.FindIndex(spread => spread <= 1) == spreads.Count - 1,
-            $"{result.StopReason}: {string.Join(", ", spreads)}");
+        Assert.Equal(ScheduleStopReason.Balanced, result.StopReason);
+        Assert.False(result.IsOptimal);
+        Assert.True(spreads[^1] <= 1, string.Join(", ", spreads));
+        Assert.All(spreads[..^1], spread => Assert.True(spread > 1, string.Join(", ", spreads)));
     }
 
     [Fact]
     public void Thorough_DoesNotStopAtBalancedRoster()
     {
-        // 같은 입력에서 보통 단계는 고른 근무표에서 멈추지만, 꼼꼼하게 단계는 증명이나 계산량으로만 끝난다.
-        var request = CreateRequest(300, FairnessEffort.Thorough, budget: 2);
+        // 같은 입력과 탐색 순서에서 보통 단계는 고른 근무표에서 멈추지만, 꼼꼼하게 단계는 그 뒤로도 계속한다.
+        var request = CreateRequest(2, FairnessEffort.Thorough, budget: 15);
+        request.Month = 9;
+        request.Options.Workers = 1;
+        var spreads = new List<int>();
 
-        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+        var result = new CpSatSchedulerEngine().GenerateSchedule(
+            request, p => spreads.Add(CpSatSchedulerEngine.MaxFairnessSpread(request, p.Assignments)), CancellationToken.None);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
         Assert.Contains(result.StopReason, new[] { ScheduleStopReason.EffortLimit, ScheduleStopReason.ProvenFairest });
+        Assert.True(spreads.FindIndex(spread => spread <= 1) < spreads.Count - 1, string.Join(", ", spreads));
+    }
+
+    [Fact]
+    public void FairnessBudget_EndsSearchThatAlreadyFoundRosters()
+    {
+        // 공정성 단계가 근무표를 찾은 뒤 계산량을 다 쓰면 끝난 이유는 계산량이다(멈춤이나 증명이 아니다).
+        var request = CreateRequest(300, FairnessEffort.Thorough, budget: 2);
+        request.Options.Workers = 1;
+        int found = 0;
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request, _ => found++, CancellationToken.None);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.True(found > 0);
+        Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
+        Assert.False(result.StoppedByUser);
     }
 
     [Fact]
