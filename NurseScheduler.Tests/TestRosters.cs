@@ -247,8 +247,8 @@ internal sealed class ControlledGenerator
 
     public ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref _calls);
         LastProgress = onProgress;
+        Interlocked.Increment(ref _calls); // 호출 수가 늘었으면 LastProgress도 이번 호출의 것이다.
         if (Intermediate is not null)
         {
             onProgress(new ScheduleProgress { SolutionCount = 1, Assignments = Intermediate });

@@ -615,9 +615,28 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Failure_IsForgottenAfterALaterSuccess()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        gen.Result = new ScheduleResult { Year = Year, Month = Month, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] };
+        await Within(TestRosters.GenerateAsync(vm));
+        Assert.True(vm.HasError);
+
+        gen.Result = Alternative();
+        await Within(TestRosters.GenerateAsync(vm));
+        Assert.False(vm.HasError);
+        vm.LoadStaffAndSetupMonth();
+
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+        Assert.Contains("불러왔습니다", vm.StatusMessage);
+    }
+
+    [Fact]
     public async Task Generate_DiscardedWhileAnotherQuestionIsOpen_ShowsTheSavedRosterAndReloadsAfterTheAnswer()
     {
         var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        await TestRosters.WaitUntil(() => gen.Calls == 2); // 계산이 시작되기 전의 알림은 지난 계산의 것이라 버려진다.
         gen.LastProgress!(new ScheduleProgress { SolutionCount = 1, Assignments = Alternative().Assignments });
         await TestRosters.WaitUntil(() => Shown(vm).SequenceEqual(Cells(Alternative())));
         var edited = _db.GetAllStaff().First(s => s.Role == NurseRole.General);
