@@ -536,7 +536,7 @@
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
-                                        <Border Classes="table-row" Padding="4,8">
+                                        <Border Classes="table-row" Padding="4,4">
                                             <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
                                                 <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Meaning}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -545,7 +545,7 @@
                                                     <TextBlock Text="{Binding Code}" />
                                                 </Border>
                                                 <StackPanel Grid.Column="3" Margin="8,0" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBox Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                                    <TextBox Classes="dense" Height="40" Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
                                                              AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
                                                     <TextBlock Classes="field-error" Text="#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." TextWrapping="Wrap"
                                                                IsVisible="{Binding HasHexError}" />
