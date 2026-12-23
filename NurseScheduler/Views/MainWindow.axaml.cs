@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // 칸의 글자는 포커스를 잃을 때 뷰모델로 넘어간다. 아래 두 처리기는 입력 방식과 글자 표시만 맡는다.
+        // 칸과 색 입력칸의 글자는 포커스를 잃을 때나 Enter에 뷰모델로 넘어간다. 아래 두 처리기는 입력 방식과 글자 표시만 맡는다.
         AddHandler(KeyDownEvent, CellKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, CellLostFocus);
 
@@ -52,14 +52,24 @@ public partial class MainWindow : Window
 
             e.Handled = true;
         }
+        else if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row } hexBox)
+        {
+            BindingOperations.GetBindingExpressionBase(hexBox, TextBox.TextProperty)?.UpdateSource();
+            hexBox.Text = row.HexInput;
+            e.Handled = true;
+        }
     }
 
-    // 뷰모델이 입력을 받아들이지 않았거나 대소문자만 다르게 받아들여도 칸에는 저장된 값을 다시 보여 준다.
+    // 뷰모델이 입력을 받아들이지 않았거나 대소문자만 다르게 받아들여도(색 입력칸은 #RRGGBB로 맞춰) 저장된 값을 다시 보여 준다.
     private void CellLostFocus(object? sender, RoutedEventArgs e)
     {
         if (e.Source is TextBox { DataContext: RosterCellViewModel cell } box)
         {
             box.Text = cell.DisplayShiftCode;
+        }
+        else if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row } hexBox)
+        {
+            hexBox.Text = row.HexInput;
         }
     }
 

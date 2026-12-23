@@ -523,7 +523,7 @@
                             </Border>
 
                             <Border Classes="table-header">
-                                <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90">
                                     <TextBlock Grid.Column="0" Classes="column-header" Text="코드" />
                                     <TextBlock Grid.Column="1" Classes="column-header" Text="뜻" />
                                     <TextBlock Grid.Column="2" Classes="column-header" Text="미리보기" />
@@ -537,19 +537,16 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
                                         <Border Classes="table-row" Padding="4,4">
-                                            <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                            <Grid ColumnDefinitions="56, 110, 56, 150, 372, 90" RowDefinitions="Auto, Auto">
                                                 <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Meaning}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
                                                         Background="{Binding Background}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Code}" />
                                                 </Border>
-                                                <StackPanel Grid.Column="3" Margin="8,0" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBox Classes="dense" Height="40" Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
-                                                             AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
-                                                    <TextBlock Classes="field-error" Text="#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." TextWrapping="Wrap"
-                                                               IsVisible="{Binding HasHexError}" />
-                                                </StackPanel>
+                                                <TextBox Grid.Column="3" Classes="outline dense" Margin="8,0" VerticalAlignment="Center"
+                                                         Text="{Binding HexInput, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                                         AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
                                                 <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="8,6,0,0">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
@@ -557,11 +554,14 @@
                                                         </ItemsPanelTemplate>
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
-                                                        <DataTemplate x:DataType="vm:ShiftSwatch">
-                                                            <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding Hex}"
-                                                                    AutomationProperties.Name="{Binding Hex}"
+                                                        <DataTemplate x:DataType="vm:ShiftSwatchOption">
+                                                            <Button Classes="swatch" Classes.selected="{Binding IsSelected}" Background="{Binding Brush}" ToolTip.Tip="{Binding ToolTipText}"
+                                                                    AutomationProperties.Name="{Binding AutomationName}"
                                                                     Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
-                                                                    CommandParameter="{Binding Hex}" />
+                                                                    CommandParameter="{Binding Hex}">
+                                                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Check}" Width="16" Height="16"
+                                                                                 Foreground="{Binding MarkBrush}" IsVisible="{Binding IsSelected}" />
+                                                            </Button>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
@@ -570,6 +570,9 @@
                                                         ToolTip.Tip="기본색으로 되돌리기" AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 기본색으로 되돌리기'}">
                                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="20" Height="20" />
                                                 </Button>
+                                                <!-- 오류 문구 자리는 늘 비워 두어 문구가 나타나도 줄과 견본이 움직이지 않는다. -->
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Classes="field-error" MinHeight="16" Margin="8,0,0,0"
+                                                           Text="{Binding HexErrorMessage}" TextWrapping="Wrap" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>

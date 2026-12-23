@@ -33,8 +33,6 @@ public partial class ShiftColorsViewModel : ViewModelBase
     /// <summary>팔레트가 바뀐 뒤에 알린다. 근무표 화면은 이 알림으로 표시만 다시 그린다.</summary>
     public event Action? PaletteChanged;
 
-    public ShiftSwatch[] Swatches { get; } = [.. ShiftPalette.Swatches.Select(hex => new ShiftSwatch(hex))];
-
     // 같은 색이어도 막지 않고 알리기만 한다.
     [ObservableProperty]
     private string _sameColorWarning = string.Empty;
@@ -84,19 +82,39 @@ public partial class ShiftColorsViewModel : ViewModelBase
     }
 }
 
-/// <summary>색 견본 버튼 하나.</summary>
-public sealed class ShiftSwatch
+/// <summary>색 견본 버튼 하나. 보조 기술에는 코드, 색 이름, 16진수와 현재 색인지를 읽어 준다.</summary>
+public partial class ShiftSwatchOption : ObservableObject
 {
-    public ShiftSwatch(string hex)
+    private readonly string _code;
+    private readonly string _colorName;
+
+    public ShiftSwatchOption(string code, string hex, string colorName)
     {
+        _code = code;
+        _colorName = colorName;
         Hex = hex;
         RgbColor.TryParse(hex, out var color);
+        Color = color;
         Brush = new SolidColorBrush(Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
+        MarkBrush = color.PrefersLightText ? Brushes.White : new SolidColorBrush(Avalonia.Media.Color.FromRgb(RgbColor.DarkText.R, RgbColor.DarkText.G, RgbColor.DarkText.B));
     }
 
     public string Hex { get; }
 
+    public RgbColor Color { get; }
+
     public IBrush Brush { get; }
+
+    /// <summary>선택 표시(체크)를 견본 위에서 읽을 수 있는 색.</summary>
+    public IBrush MarkBrush { get; }
+
+    public string ToolTipText => $"{_colorName} {Hex}";
+
+    public string AutomationName => $"{_code} {_colorName} {Hex}{(IsSelected ? ", 현재 색" : string.Empty)}";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AutomationName))]
+    private bool _isSelected;
 }
 
 /// <summary>설정 화면의 한 줄: 근무 코드, 뜻, 미리보기 칸, 색 입력.</summary>
@@ -109,6 +127,7 @@ public partial class ShiftColorRowViewModel : ObservableObject
     {
         _owner = owner;
         Code = code;
+        Swatches = [.. ShiftPalette.Swatches.Select(swatch => new ShiftSwatchOption(code, swatch.Hex, swatch.Name))];
         Meaning = code switch
         {
             ShiftCodes.Day => "낮",
@@ -122,7 +141,7 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
     public string Code { get; }
 
-    public ShiftSwatch[] Swatches => _owner.Swatches;
+    public ShiftSwatchOption[] Swatches { get; }
 
     public string Meaning { get; }
 
@@ -142,8 +161,13 @@ public partial class ShiftColorRowViewModel : ObservableObject
     private string _hexInput = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HexErrorMessage))]
     private bool _hasHexError;
 
+    // 오류 문구가 줄을 밀지 않도록 화면은 이 자리를 늘 비워 둔다.
+    public string HexErrorMessage => HasHexError ? "#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." : string.Empty;
+
+    // 입력칸은 포커스를 잃거나 Enter를 누를 때만 이 값을 바꾼다. 잘못된 입력이면 오류를 알리고 현재 색으로 되돌린다.
     partial void OnHexInputChanged(string value)
     {
         if (_refreshing)
@@ -153,11 +177,13 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
         if (RgbColor.TryParse(value, out var color))
         {
-            HasHexError = false;
             _owner.SetColor(Code, color);
         }
         else
         {
+            _refreshing = true;
+            HexInput = _owner.Palette.Screen(Code).Hex;
+            _refreshing = false;
             HasHexError = true;
         }
     }
@@ -183,6 +209,11 @@ public partial class ShiftColorRowViewModel : ObservableObject
         IsCustom = palette.IsCustom(Code);
         HexInput = color.Hex;
         HasHexError = false;
+        foreach (var swatch in Swatches)
+        {
+            swatch.IsSelected = swatch.Color == color;
+        }
+
         _refreshing = false;
     }
 }

@@ -35,11 +35,11 @@ public sealed class ShiftPalette
         [ShiftCodes.WantedOff] = new(0xC6, 0xE0, 0xB4),
     };
 
-    /// <summary>설정 화면의 견본 색(#RRGGBB). 어두운 색과 밝은 색을 고르게 둔다.</summary>
-    public static readonly IReadOnlyList<string> Swatches =
+    /// <summary>설정 화면의 견본 색(#RRGGBB)과 한국어 색 이름. 어두운 색과 밝은 색을 고르게 둔다.</summary>
+    public static readonly IReadOnlyList<(string Hex, string Name)> Swatches =
     [
-        "#E53935", "#FB8C00", "#FDD835", "#43A047", "#00897B", "#1E88E5",
-        "#3949AB", "#8E24AA", "#F8BBD0", "#C6E0B4", "#BBDEFB", "#D9D9D9",
+        ("#E53935", "빨강"), ("#FB8C00", "주황"), ("#FDD835", "노랑"), ("#43A047", "초록"), ("#00897B", "청록"), ("#1E88E5", "파랑"),
+        ("#3949AB", "남색"), ("#8E24AA", "보라"), ("#F8BBD0", "연분홍"), ("#C6E0B4", "연두"), ("#BBDEFB", "연파랑"), ("#D9D9D9", "회색"),
     ];
 
     public static ShiftPalette Default { get; } = new(new Dictionary<string, RgbColor>());
