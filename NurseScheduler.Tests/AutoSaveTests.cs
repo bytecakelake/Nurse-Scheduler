@@ -521,6 +521,39 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Failure_IsStillShownAfterReturningFromAnotherTab_UntilRefreshed()
+    {
+        var generator = new ControlledGenerator
+        {
+            Result = new ScheduleResult { Year = Year, Month = Month, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] },
+        };
+        var vm = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = Month };
+        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        string message = vm.StatusMessage;
+        Assert.StartsWith("만들 수 없습니다.", message);
+
+        for (int visit = 0; visit < 2; visit++)
+        {
+            _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 10 + visit); // 희망 휴무 탭에서 고치고
+            vm.LoadStaffAndSetupMonth(); // 근무표 탭으로 돌아온 경우
+
+            Assert.Equal(message, vm.StatusMessage);
+            Assert.True(vm.HasError);
+            Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+        }
+
+        // 다른 달에는 보이지 않고, 새로 고치면 사라진다.
+        vm.SelectedMonth = Month + 1;
+        vm.LoadStaffAndSetupMonth();
+        Assert.False(vm.HasError);
+        vm.SelectedMonth = Month;
+        vm.RefreshMonthCommand.Execute(null);
+        vm.LoadStaffAndSetupMonth();
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
     public async Task Generate_NightWorkersChangedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
@@ -956,7 +989,8 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
-        var april = new RosterViewModel(_db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = 4 };
+        var generator = new ControlledGenerator { Result = TestRosters.SolvedWithNextMonth(4) };
+        var april = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = 4 };
         await Within(april.GenerateScheduleCommand.ExecuteAsync(null));
         var staff = _db.GetAllStaff();
         var carryover = _db.GetCarryover(Year, Month, staff);

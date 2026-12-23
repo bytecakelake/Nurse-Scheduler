@@ -337,6 +337,22 @@ public partial class RosterViewModel : ViewModelBase
         UpdateAdditionalStaffCount();
 
         LoadSavedSchedule();
+        ShowFailureAgain();
+    }
+
+    // 만들기나 불러오기가 실패한 이유. 다른 탭에서 고치고 돌아와도 보이도록, 다시 만들거나 불러오거나 새로 고칠 때까지 남긴다.
+    private (int Year, int Month, string Message, string[] Causes)? _lastFailure;
+
+    private void RememberFailure() =>
+        _lastFailure = HasError ? (ShownYear, ShownMonth, StatusMessage, [.. DiagnosticBottlenecks]) : null;
+
+    private void ShowFailureAgain()
+    {
+        if (_lastFailure is { } failure && failure.Year == ShownYear && failure.Month == ShownMonth)
+        {
+            SetStatus(failure.Message, isError: true);
+            DiagnosticBottlenecks = new ObservableCollection<string>(failure.Causes);
+        }
     }
 
     // 바쁜 동안 미뤄 둔 다시 불러오기. 직원이 그대로면 화면의 결과와 안내를 덮어쓰지 않도록 건너뛴다.
@@ -364,6 +380,7 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
     {
+        _lastFailure = null;
         UpdateAdditionalStaffCount();
         LoadSavedSchedule();
     }
@@ -483,6 +500,7 @@ public partial class RosterViewModel : ViewModelBase
         }
         finally
         {
+            RememberFailure();
             ReloadDeferred();
         }
     }
@@ -839,6 +857,7 @@ public partial class RosterViewModel : ViewModelBase
         }
         finally
         {
+            RememberFailure();
             ReloadDeferred();
         }
     }

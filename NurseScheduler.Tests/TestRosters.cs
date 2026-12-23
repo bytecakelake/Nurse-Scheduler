@@ -56,6 +56,42 @@ internal static class TestRosters
         }
     }
 
+    /// <summary>
+    /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
+    /// 다음 달을 만들 수 없고, 어떤 월말이 나오는지는 실행 속도에 따라 다르다.
+    /// </summary>
+    public static ScheduleResult SolvedWithNextMonth(int month)
+    {
+        for (int seed = 42; seed < 52; seed++)
+        {
+            var solved = Solved(month, seed);
+            List<StaffMemberEntity> staff;
+            string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+            using (var db = new DatabaseService(path))
+            {
+                staff = db.GetAllStaff();
+            }
+
+            File.Delete(path);
+            var next = new CpSatSchedulerEngine { MaxTimeInSeconds = 5 }.GenerateSchedule(new ScheduleRequest
+            {
+                Year = 2026,
+                Month = month + 1,
+                StaffMembers = staff,
+                LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+                Carryover = staff.ToDictionary(
+                    s => s.Id,
+                    s => CarryoverCalculator.Calculate(s.Id, solved.Assignments[s.Id], DateTime.DaysInMonth(2026, month))),
+            });
+            if (next.IsFeasible)
+            {
+                return solved;
+            }
+        }
+
+        throw new InvalidOperationException("다음 달로 이어지는 근무표를 찾지 못했습니다.");
+    }
+
     public static ScheduleResult Copy(ScheduleResult source) => new()
     {
         Year = source.Year,
