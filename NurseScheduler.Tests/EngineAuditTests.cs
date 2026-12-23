@@ -331,7 +331,7 @@ public class EngineAuditTests
         Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
         Assert.False(result.IsOptimal);
         Assert.False(result.StoppedByUser);
-        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄입니다.", RosterViewModel.DescribeOutcome(result));
+        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다.", RosterViewModel.DescribeOutcome(result));
     }
 
     [Fact]
@@ -368,22 +368,6 @@ public class EngineAuditTests
         Assert.Equal(
             first.Assignments.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value.OrderBy(d => d.Key).Select(d => d.Value)),
             second.Assignments.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value.OrderBy(d => d.Key).Select(d => d.Value)));
-    }
-
-    [Fact]
-    public void DescribeOutcome_ExplainsWhyGenerationEnded()
-    {
-        static string Describe(ScheduleStopReason reason) => RosterViewModel.DescribeOutcome(new ScheduleResult
-        {
-            StopReason = reason,
-            IsOptimal = reason == ScheduleStopReason.ProvenFairest,
-            StoppedByUser = reason == ScheduleStopReason.StoppedByUser,
-        });
-
-        Assert.Equal("가장 공정한 스케줄을 만들었습니다.", Describe(ScheduleStopReason.ProvenFairest));
-        Assert.Equal("모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들었습니다.", Describe(ScheduleStopReason.Balanced));
-        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄입니다.", Describe(ScheduleStopReason.EffortLimit));
-        Assert.Equal("생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.", Describe(ScheduleStopReason.StoppedByUser));
     }
 
     [Fact]

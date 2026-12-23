@@ -50,7 +50,7 @@ reviews:
         - 아이콘은 Material.Icons.Avalonia의 아이콘을 쓴다. 같은 아이콘을 직접 그려 넣으면 지적한다.
         - 색 값을 XAML에 직접 쓰면 지적한다. 근무 코드 배경색은 사용자가 바꿀 수 있으므로 ShiftPalette와 앱 자원(ShiftBrushes)을 거쳐야 한다.
         - 모든 글꼴은 NurseScheduler/Assets/fonts/Pretendard에 포함된 Pretendard여야 한다. 시스템·패키지·대체 글꼴 지정은 지적한다.
-        - 로딩, 솔버 상태, 불가능·오류, 후보, 확정, 검증 경고 상태가 화면에 표현되는지 확인한다.
+        - 로딩, 솔버 상태, 불가능·오류, 저장됨, 검증 경고 상태가 화면에 표현되는지 확인한다.
     - path: 'NurseScheduler.Tests/**'
       instructions: |
         - 솔버 변경이면 역할 제한, 일별 인원, 희망 휴무 우선, 희망 휴무 전날 Night 금지, 월 휴무 균등 분배, 이월, 야간 후 휴식, 근무 전환, 신입 짝 배정, 대리자, 시드 변화, 불가능 진단 테스트가 있는지 확인한다.

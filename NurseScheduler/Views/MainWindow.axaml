@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:NurseScheduler.ViewModels"
         xmlns:m="using:NurseScheduler.Models"
+        xmlns:v="using:NurseScheduler.Views"
         xmlns:mi="using:Material.Icons.Avalonia"
         xmlns:icons="using:Material.Icons"
         xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
@@ -22,7 +23,7 @@
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- 상단 앱 바 -->
         <Border Grid.Row="0" Background="{DynamicResource MaterialPrimaryMidBrush}" Padding="20,10"
-                BoxShadow="{StaticResource AppBarShadow}">
+                BoxShadow="{StaticResource AppBarShadow}" IsEnabled="{Binding !Prompt.IsOpen}">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="24" Height="24"
@@ -81,9 +82,10 @@
             </Grid>
         </Border>
 
-        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}">
+        <!-- 대화상자가 떠 있는 동안에는 탭 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
+        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
             <!-- 탭 0: 월간 스케줄 -->
-            <Grid x:Name="RosterRoot" Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
+            <Grid Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
                 <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
                     <Grid ColumnDefinitions="Auto, *">
@@ -105,26 +107,20 @@
                                 </StackPanel>
                             </Button>
                             <Button Classes="danger" Command="{Binding StopGenerationCommand}" IsVisible="{Binding IsGenerating}"
-                                    ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄로 멈춥니다">
+                                    ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄을 저장하고 멈춥니다">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Stop}" Width="18" Height="18" />
                                     <TextBlock Text="여기서 멈추기" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="outline" Command="{Binding ConfirmScheduleCommand}" IsEnabled="{Binding HasCandidate}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CheckDecagramOutline}" Width="18" Height="18" />
-                                    <TextBlock Text="스케줄 확정" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
                             <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding CanImport}"
-                                    ToolTip.Tip="엑셀 파일의 근무표를 후보로 불러옵니다" AutomationProperties.Name="파일에서 불러오기">
+                                    ToolTip.Tip="엑셀 파일의 근무표를 불러와 저장합니다" AutomationProperties.Name="파일에서 불러오기">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileImportOutline}" Width="18" Height="18" />
                                     <TextBlock Text="파일에서 불러오기" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasCandidate}">
+                            <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasRoster}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileExcelOutline}" Width="18" Height="18" />
                                     <TextBlock Text="파일로 내보내기" VerticalAlignment="Center" />
@@ -163,7 +159,7 @@
                     <Border Grid.Column="1" Classes="card" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Top" MinWidth="220">
                         <Expander Header="추가 밤 근무자 선택" IsExpanded="False">
                             <ScrollViewer MaxHeight="200">
-                                <ItemsControl ItemsSource="{Binding NightDelegateList}">
+                                <ItemsControl ItemsSource="{Binding NightDelegateList}" IsEnabled="{Binding CanChooseNightDelegates}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:DelegateSelectionItem">
                                             <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Staff.Name}" Margin="0,2" />
@@ -178,18 +174,15 @@
                 <!-- 근무표 -->
                 <Border Grid.Row="2" Classes="card" Padding="8">
                     <Grid RowDefinitions="Auto, *">
-                        <!-- 근무표 상태: 계산 중 / 후보 / 확정 -->
+                        <!-- 근무표 상태: 계산 중 / 저장됨 -->
                         <Grid Grid.Row="0" ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto" Margin="8,4,8,8">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                                 <TextBlock Classes="section" Text="{Binding RosterTitle}" VerticalAlignment="Center" />
                                 <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
                                     <TextBlock Text="계산 중" />
                                 </Border>
-                                <Border Classes="chip warning" IsVisible="{Binding IsUnconfirmedCandidate}">
-                                    <TextBlock Text="후보 · 아직 확정하지 않았습니다" />
-                                </Border>
-                                <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
-                                    <TextBlock Text="확정됨" />
+                                <Border Classes="chip secondary" IsVisible="{Binding HasRoster}">
+                                    <TextBlock Text="저장됨" />
                                 </Border>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -206,7 +199,7 @@
                             <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarBlankOutline}" Width="40" Height="40"
                                              Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                             <TextBlock Classes="section" Text="이 달의 근무표가 없습니다" HorizontalAlignment="Center" />
-                            <TextBlock Classes="caption" Text="'스케줄 만들기'로 새 근무표를 만들거나 연·월을 바꿔 확정된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
+                            <TextBlock Classes="caption" Text="'스케줄 만들기'로 새 근무표를 만들거나 연·월을 바꿔 저장된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
                         </StackPanel>
 
                         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" IsVisible="{Binding RosterRows.Count}">
@@ -258,11 +251,11 @@
                                                                         Classes.M="{Binding IsMid}"
                                                                         Classes.W="{Binding IsWantedOff}"
                                                                         Classes.on-dark="{Binding UsesLightText}"
-                                                                        Classes.manual="{Binding IsManualEdit}"
                                                                         Classes.warning="{Binding HasWarning}"
-                                                                        ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
-                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="3"
-                                                                             IsReadOnly="{Binding ((vm:RosterViewModel)DataContext).IsGenerating, ElementName=RosterRoot}" />
+                                                                        ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}"
+                                                                        AutomationProperties.Name="{Binding AccessibleName}"
+                                                                        AutomationProperties.AccessibilityView="Content">
+                                                                    <TextBlock Text="{Binding DisplayShiftCode}" />
                                                                 </Border>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -467,22 +460,34 @@
                         <StackPanel Spacing="16">
                             <TextBlock Classes="title" Text="간호사 등록 / 수정" />
 
-                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
+                            <TextBox x:Name="StaffNameBox" Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                      assists:TextFieldAssist.Label="이름" />
 
                             <StackPanel Spacing="4">
                                 <ComboBox ItemsSource="{Binding AvailableRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch"
-                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할" />
+                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="m:NurseRole">
+                                            <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                                 <TextBlock Classes="caption" Text="* 리더는 저녁 근무를 하지 않으며, 한 달에 밤 근무 4회를 합니다." />
                             </StackPanel>
 
                             <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch"
-                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀" />
+                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:NurseTeam">
+                                        <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
 
                             <StackPanel Spacing="4">
                                 <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
-                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
+                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다.&#10;이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -583,5 +588,26 @@
                 </Border>
             </Grid>
         </Carousel>
+
+        <!-- 데이터를 지워도 되는지 묻는 대화상자. 취소가 기본 동작이고 Esc도 취소다. -->
+        <Border x:Name="PromptScrim" Grid.RowSpan="3" Background="{DynamicResource DialogScrimBrush}"
+                DataContext="{Binding Prompt}" x:DataType="vm:PromptViewModel" IsVisible="{Binding IsOpen}"
+                KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="card" Padding="24" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    AutomationProperties.Name="{Binding Title}">
+                <StackPanel Spacing="16">
+                    <TextBlock Classes="title" Text="{Binding Title}" />
+                    <!-- 줄은 질문을 만드는 쪽이 문장마다 나눈다. 카드 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <!-- 포커스가 취소에 놓이면 낭독기가 도움말로 질문을 함께 읽는다. -->
+                        <Button x:Name="PromptCancelButton" Classes="outline" Content="취소" IsDefault="True" IsCancel="True"
+                                AutomationProperties.HelpText="{Binding Message}"
+                                Command="{Binding CancelCommand}" />
+                        <Button Classes="danger" Content="{Binding AcceptLabel}" Command="{Binding AcceptCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
     </Grid>
 </Window>

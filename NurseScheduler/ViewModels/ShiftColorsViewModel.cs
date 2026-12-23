@@ -47,8 +47,28 @@ public partial class ShiftColorsViewModel : ViewModelBase
     [ObservableProperty]
     private string _hexError = string.Empty;
 
+    /// <summary>오류를 만든 행의 근무 코드. 오류가 없으면 빈 문자열이다. 다른 행을 바꾸거나 지나가도 그 행의 오류는 남는다.</summary>
+    public string HexErrorCode { get; private set; } = string.Empty;
+
+    internal void ShowHexError(string code, string message)
+    {
+        HexErrorCode = code;
+        HexError = message;
+    }
+
+    /// <summary>오류를 지운다. <paramref name="code"/>를 주면 그 행이 낸 오류일 때만 지운다.</summary>
+    internal void ClearHexError(string? code = null)
+    {
+        if (code is null || code == HexErrorCode)
+        {
+            HexErrorCode = string.Empty;
+            HexError = string.Empty;
+        }
+    }
+
     internal void SetColor(string code, RgbColor color)
     {
+        ClearHexError(code);
         _databaseService.SetShiftColor(code, color);
         Palette = Palette.With(code, color);
         Refresh();
@@ -56,6 +76,7 @@ public partial class ShiftColorsViewModel : ViewModelBase
 
     internal void ResetColor(string code)
     {
+        ClearHexError(code);
         _databaseService.ResetShiftColor(code);
         Palette = Palette.Without(code);
         Refresh();
@@ -64,6 +85,7 @@ public partial class ShiftColorsViewModel : ViewModelBase
     [RelayCommand]
     private void ResetAll()
     {
+        ClearHexError();
         _databaseService.ResetShiftColors();
         Palette = ShiftPalette.Default;
         Refresh();
@@ -76,7 +98,6 @@ public partial class ShiftColorsViewModel : ViewModelBase
             row.Refresh(Palette);
         }
 
-        HexError = string.Empty;
         var pairs = Palette.SameColorPairs();
         HasSameColorWarning = pairs.Count > 0;
         SameColorWarning = pairs.Count == 0
@@ -133,15 +154,7 @@ public partial class ShiftColorRowViewModel : ObservableObject
         _owner = owner;
         Code = code;
         Swatches = [.. ShiftPalette.Swatches.Select(swatch => new ShiftSwatchOption(code, swatch.Hex, swatch.Name))];
-        Meaning = code switch
-        {
-            ShiftCodes.Day => "낮",
-            ShiftCodes.Evening => "저녁",
-            ShiftCodes.Night => "밤",
-            ShiftCodes.Mid => "월·금 근무",
-            ShiftCodes.Off => "휴무",
-            _ => "희망 휴무",
-        };
+        Meaning = ShiftCodes.Meaning(code);
     }
 
     public string Code { get; }
@@ -170,11 +183,11 @@ public partial class ShiftColorRowViewModel : ObservableObject
     {
         if (!_refreshing)
         {
-            _owner.HexError = string.Empty;
+            _owner.ClearHexError(Code);
         }
     }
 
-    /// <summary>입력을 마쳤을 때(포커스를 잃거나 Enter) 반영한다. 색으로 읽을 수 없으면 알리고 현재 색으로 되돌린다.</summary>
+    /// <summary>입력을 마쳤을 때(포커스를 잃거나 Enter) 반영한다. 색으로 읽을 수 없으면 알리고 현재 색으로 되돌린다. 오류는 그 행을 바꾸거나 다시 입력할 때 지운다.</summary>
     public void CommitHexInput()
     {
         var current = _owner.Palette.Screen(Code);
@@ -182,12 +195,12 @@ public partial class ShiftColorRowViewModel : ObservableObject
         if (!RgbColor.TryParse(text, out var color))
         {
             Show(current);
-            _owner.HexError = $"{Code}: '{text.Trim()}'은(는) 색으로 읽을 수 없어 {current.Hex}(으)로 되돌렸습니다. #FF9900처럼 입력해 주세요.";
+            _owner.ShowHexError(Code, $"{Code}: '{text.Trim()}'은(는) 색으로 읽을 수 없어 {current.Hex}(으)로 되돌렸습니다. #FF9900처럼 입력해 주세요.");
         }
         else if (color == current)
         {
+            // 오류 뒤 Tab으로 지나가며 다시 반영될 때도 이 분기를 타므로 오류는 지우지 않는다. 다시 입력하면 그때 지워진다.
             Show(current);
-            _owner.HexError = string.Empty;
         }
         else
         {

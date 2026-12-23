@@ -99,7 +99,7 @@ public partial class UpdateViewModel : ViewModelBase
     private void RequestInstall()
     {
         IsConfirming = true;
-        Message = "업데이트하려면 프로그램을 종료해야 합니다. 확정하지 않은 스케줄과 저장하지 않은 수정 내용은 사라집니다. 계속할까요?";
+        Message = "업데이트하려면 프로그램을 종료해야 합니다. 저장된 근무표는 그대로 남지만 계산 중이던 근무표는 저장되지 않습니다. 계속할까요?";
     }
 
     [RelayCommand]
