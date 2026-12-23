@@ -124,6 +124,8 @@ public class ShiftColorTests : IDisposable
     [InlineData("#000000", true)]
     [InlineData("#2F5597", true)]
     [InlineData("#8E24AA", true)]
+    [InlineData("#767676", true)]
+    [InlineData("#808080", false)]
     [InlineData("#FFFFFF", false)]
     [InlineData("#FFFF00", false)]
     [InlineData("#FF9900", false)]
@@ -315,13 +317,67 @@ public class ShiftColorTests : IDisposable
         row.HexInput = "#12";
 
         Assert.True(row.HasHexError);
+        Assert.NotEmpty(row.HexErrorMessage);
+        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night).Hex, row.HexInput);
         Assert.False(row.IsCustom);
         Assert.Empty(_db.GetShiftColors());
         Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night), vm.Palette.Screen(ShiftCodes.Night));
 
-        row.HexInput = "#123456";
+        row.HexInput = "#abcdef";
         Assert.False(row.HasHexError);
+        Assert.Empty(row.HexErrorMessage);
+        Assert.Equal("#ABCDEF", row.HexInput);
         Assert.True(row.IsCustom);
+    }
+
+    [Fact]
+    public void InvalidHexInputAfterACustomColor_RestoresThatColor()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
+        row.HexInput = "#123456";
+
+        row.HexInput = "빨강";
+
+        Assert.True(row.HasHexError);
+        Assert.Equal("#123456", row.HexInput);
+        Assert.Equal(Rgb("#123456"), vm.Palette.Screen(ShiftCodes.Night));
+    }
+
+    // 색 견본 ----------------------------------------------------------------
+
+    [Fact]
+    public void Swatches_AreNamedWithTheCodeAColorNameAndHex_AndMarkTheCurrentColor()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
+
+        var blue = row.Swatches.First(s => s.Hex == "#1E88E5");
+        Assert.Equal("E 파랑 #1E88E5", blue.AutomationName);
+        Assert.Equal(ShiftPalette.Swatches.Count, row.Swatches.Select(s => s.AutomationName).Distinct().Count());
+        Assert.DoesNotContain(row.Swatches, s => s.IsSelected);
+
+        row.ChooseSwatchCommand.Execute(blue.Hex);
+
+        Assert.Equal([blue], row.Swatches.Where(s => s.IsSelected));
+        Assert.Equal("E 파랑 #1E88E5, 현재 색", blue.AutomationName);
+        Assert.DoesNotContain(vm.Rows.First(r => r.Code == ShiftCodes.Night).Swatches, s => s.IsSelected);
+
+        row.ResetCommand.Execute(null);
+
+        Assert.DoesNotContain(row.Swatches, s => s.IsSelected);
+    }
+
+    [Fact]
+    public void Swatches_MarkTheDefaultColorWhenItEqualsOne()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+
+        // OFF의 화면 기본색은 견본에 없고, 직접 입력한 색이 견본과 같으면 그 견본이 현재 색이다.
+        var row = vm.Rows.First(r => r.Code == ShiftCodes.Off);
+        row.HexInput = "#d9d9d9";
+
+        Assert.Equal("#D9D9D9", Assert.Single(row.Swatches, s => s.IsSelected).Hex);
     }
 
     // 초기화 ----------------------------------------------------------------
@@ -365,21 +421,38 @@ public class ShiftColorTests : IDisposable
     // 화면 ----------------------------------------------------------------
 
     [Fact]
-    public void CellAppearance_FollowsTheBackgroundBrightness()
+    public async Task ChangingAColor_RestylesTheRealRosterCells()
     {
-        var vm = new RosterViewModel(_db);
-        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Evening, prefersLightText: code => vm.Colors.Palette.ScreenPrefersLightText(code));
-        Assert.False(cell.UsesLightText);
+        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
+        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var cells = vm.RosterRows.SelectMany(row => row.Cells).ToList();
+        var evening = cells.Where(c => c.ShiftCode == ShiftCodes.Evening).ToList();
+        var others = cells.Except(evening).ToList();
+        Assert.NotEmpty(evening);
+        Assert.All(evening, c => Assert.False(c.UsesLightText));
 
-        var changed = new List<string?>();
-        cell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var changed = new HashSet<RosterCellViewModel>();
+        foreach (var cell in cells)
+        {
+            cell.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(RosterCellViewModel.UsesLightText))
+                {
+                    changed.Add(cell);
+                }
+            };
+        }
+
+        // 설정 화면의 뷰모델만 거친다. 칸에는 직접 손대지 않는다.
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Evening).ChooseSwatchCommand.Execute("#3949AB");
-        cell.RefreshAppearance();
 
-        Assert.True(cell.UsesLightText);
-        Assert.Contains(nameof(RosterCellViewModel.UsesLightText), changed);
-        cell.ShiftCode = ShiftCodes.Night;
-        Assert.False(cell.UsesLightText);
+        Assert.All(evening, c => Assert.True(c.UsesLightText));
+        Assert.All(evening, c => Assert.Contains(c, changed));
+        Assert.All(others.Where(c => c.ShiftCode is ShiftCodes.Day or ShiftCodes.Night), c => Assert.False(c.UsesLightText));
+
+        // 칸의 근무가 바뀌면 새 근무의 배경 기준으로 다시 판단한다.
+        evening[0].ShiftCode = ShiftCodes.Day;
+        Assert.False(evening[0].UsesLightText);
     }
 
     [Fact]
@@ -409,6 +482,29 @@ public class ShiftColorTests : IDisposable
         main.SwitchToRosterTabCommand.Execute(null);
 
         Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
+    }
+
+    [Fact]
+    public void VisitingWantedOffTab_ReloadsTheRosterLikeTheStaffTab()
+    {
+        var main = new MainViewModel(() => { }, _db);
+        var roster = main.RosterVm;
+        roster.SelectedYear = Year;
+        roster.SelectedMonth = 5;
+        var staffList = roster.StaffList;
+
+        main.SwitchToWantedOffTabCommand.Execute(null);
+        main.SwitchToColorsTabCommand.Execute(null);
+        main.SwitchToRosterTabCommand.Execute(null);
+
+        Assert.NotSame(staffList, roster.StaffList);
+
+        // 색상 탭만 다녀온 경우에는 다시 불러오지 않는다.
+        staffList = roster.StaffList;
+        main.SwitchToColorsTabCommand.Execute(null);
+        main.SwitchToRosterTabCommand.Execute(null);
+
+        Assert.Same(staffList, roster.StaffList);
     }
 
     [Fact]
