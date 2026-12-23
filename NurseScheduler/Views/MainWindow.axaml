@@ -50,6 +50,12 @@
                             <TextBlock Text="직원 관리" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+                    <Button Classes="nav" Classes.selected="{Binding IsColorsTab}" Command="{Binding SwitchToColorsTabCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Palette}" Width="18" Height="18" />
+                            <TextBlock Text="근무 색상" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -251,6 +257,7 @@
                                                                         Classes.N="{Binding IsNight}"
                                                                         Classes.M="{Binding IsMid}"
                                                                         Classes.W="{Binding IsWantedOff}"
+                                                                        Classes.on-dark="{Binding UsesLightText}"
                                                                         Classes.manual="{Binding IsManualEdit}"
                                                                         Classes.warning="{Binding HasWarning}"
                                                                         ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
@@ -484,6 +491,90 @@
                             </StackPanel>
 
                             <TextBlock Text="{Binding StatusMessage}" Classes="caption" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+            <!-- 탭 3: 근무 색상 -->
+            <Grid Margin="20,16" RowDefinitions="Auto, *" DataContext="{Binding ColorsVm}" x:DataType="vm:ShiftColorsViewModel">
+                <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Classes="section" Text="근무 색상" />
+                            <TextBlock Classes="caption" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다." />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="outline" Margin="12,0,0,0" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="18" Height="18" />
+                                <TextBlock Text="모두 기본색으로" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="1" Classes="card" Padding="8">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="2" Margin="0,0,16,16">
+                            <Border Classes="banner warning" Margin="4,4,4,8" IsVisible="{Binding HasSameColorWarning}">
+                                <Grid ColumnDefinitions="Auto, *" ColumnSpacing="8">
+                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AlertOutline}" Width="18" Height="18" VerticalAlignment="Top" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SameColorWarning}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+
+                            <Border Classes="table-header">
+                                <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                    <TextBlock Grid.Column="0" Classes="column-header" Text="코드" />
+                                    <TextBlock Grid.Column="1" Classes="column-header" Text="뜻" />
+                                    <TextBlock Grid.Column="2" Classes="column-header" Text="미리보기" />
+                                    <TextBlock Grid.Column="3" Classes="column-header" Text="색 (#RRGGBB)" />
+                                    <TextBlock Grid.Column="4" Classes="column-header" Text="견본" />
+                                    <TextBlock Grid.Column="5" Classes="column-header" Text="되돌리기" />
+                                </Grid>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
+                                        <Border Classes="table-row" Padding="4,8">
+                                            <Grid ColumnDefinitions="56, 110, 56, 130, *, 90">
+                                                <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Meaning}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
+                                                        Background="{Binding Background}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Code}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="3" Margin="8,0" VerticalAlignment="Center" Spacing="2">
+                                                    <TextBox Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                                             AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
+                                                    <TextBlock Classes="field-error" Text="#RRGGBB 형식(예: #FF9900)으로 입력해 주세요." TextWrapping="Wrap"
+                                                               IsVisible="{Binding HasHexError}" />
+                                                </StackPanel>
+                                                <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="8,6,0,0">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel Orientation="Horizontal" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:ShiftSwatch">
+                                                            <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding Hex}"
+                                                                    AutomationProperties.Name="{Binding Hex}"
+                                                                    Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
+                                                                    CommandParameter="{Binding Hex}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <Button Grid.Column="5" Classes="flat" Command="{Binding ResetCommand}" IsEnabled="{Binding IsCustom}"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8"
+                                                        ToolTip.Tip="기본색으로 되돌리기" AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 기본색으로 되돌리기'}">
+                                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="20" Height="20" />
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>

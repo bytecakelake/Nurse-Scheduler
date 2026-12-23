@@ -39,6 +39,7 @@ public partial class RosterCellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsNight))]
     [NotifyPropertyChangedFor(nameof(IsMid))]
     [NotifyPropertyChangedFor(nameof(IsWantedOff))]
+    [NotifyPropertyChangedFor(nameof(UsesLightText))]
     private string _shiftCode = ShiftCodes.Off;
 
     // 화면은 이 값들로 셀 스타일 클래스(근무 코드 색)를 고른다. 색 자체는 Styles/Tokens.axaml에 있다.
@@ -47,6 +48,12 @@ public partial class RosterCellViewModel : ObservableObject
     public bool IsNight => ShiftCode == ShiftCodes.Night;
     public bool IsMid => ShiftCode == ShiftCodes.Mid;
     public bool IsWantedOff => ShiftCode == ShiftCodes.WantedOff;
+
+    // 칸의 배경이 어두워 흰 글자와 밝은 표시(직접 수정 막대, 포커스 테두리)를 써야 하는지. 배경색 자체는 화면의 자원이 정한다.
+    public bool UsesLightText => _prefersLightText(ShiftCode);
+
+    // 색을 바꾼 뒤 칸의 표시만 다시 읽게 한다. 근무 코드와 수정 표시는 건드리지 않는다.
+    public void RefreshAppearance() => OnPropertyChanged(nameof(UsesLightText));
 
     public string DisplayShiftCode
     {
@@ -62,14 +69,17 @@ public partial class RosterCellViewModel : ObservableObject
     private bool _hasWarning;
 
     private readonly Func<RosterCellViewModel, string, bool>? _editHandler;
+    private readonly Func<string, bool> _prefersLightText;
 
     public RosterCellViewModel(
         uint staffId,
         int day,
         string shiftCode = ShiftCodes.Off,
         bool isManualEdit = false,
-        Func<RosterCellViewModel, string, bool>? editHandler = null)
+        Func<RosterCellViewModel, string, bool>? editHandler = null,
+        Func<string, bool>? prefersLightText = null)
     {
+        _prefersLightText = prefersLightText ?? ShiftPalette.Default.ScreenPrefersLightText;
         StaffId = staffId;
         Day = day;
         _shiftCode = shiftCode;
@@ -138,6 +148,8 @@ public partial class RosterViewModel : ViewModelBase
     public RosterViewModel(DatabaseService databaseService)
     {
         _databaseService = databaseService;
+        Colors = new ShiftColorsViewModel(databaseService);
+        Colors.PaletteChanged += RefreshCellAppearance;
         _schedulerEngine = new CpSatSchedulerEngine();
         _excelService = new RosterExcelService();
 
@@ -148,6 +160,18 @@ public partial class RosterViewModel : ViewModelBase
         _shownMonth = today.Month;
 
         LoadStaffAndSetupMonth();
+    }
+
+    /// <summary>근무 코드별 색 설정. 화면과 엑셀 내보내기가 같은 팔레트를 쓴다.</summary>
+    public ShiftColorsViewModel Colors { get; }
+
+    // 색만 바뀌었으므로 근무표, 수정 표시, 확정 상태는 그대로 두고 칸의 표시만 다시 읽는다.
+    private void RefreshCellAppearance()
+    {
+        foreach (var cell in RosterRows.SelectMany(row => row.Cells))
+        {
+            cell.RefreshAppearance();
+        }
     }
 
     // 선택기에서 고른 연월. 만들기와 다시 불러오기는 이 달에 적용한다.
@@ -495,7 +519,7 @@ public partial class RosterViewModel : ViewModelBase
                                 manualEdits.TryGetValue(staff.Id, out var daySet) &&
                                 daySet.Contains(d);
 
-                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual, TryEditCell));
+                cells.Add(new RosterCellViewModel(staff.Id, d, shift, isManual, TryEditCell, code => Colors.Palette.ScreenPrefersLightText(code)));
             }
 
             rows.Add(new RosterRowViewModel(staff, cells));
@@ -764,7 +788,7 @@ public partial class RosterViewModel : ViewModelBase
 
         try
         {
-            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, StaffList, assignments);
+            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, StaffList, assignments, Colors.Palette);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {

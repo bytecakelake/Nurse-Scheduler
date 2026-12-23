@@ -18,7 +18,23 @@ public partial class MainWindow : Window
         // 칸의 글자는 포커스를 잃을 때 뷰모델로 넘어간다. 아래 두 처리기는 입력 방식과 글자 표시만 맡는다.
         AddHandler(KeyDownEvent, CellKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, CellLostFocus);
+
+        // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
+        DataContextChanged += (_, _) =>
+        {
+            _colors?.PaletteChanged -= ApplyShiftColors;
+            _colors = (DataContext as MainViewModel)?.ColorsVm;
+            if (_colors is not null)
+            {
+                _colors.PaletteChanged += ApplyShiftColors;
+                ApplyShiftColors();
+            }
+        };
     }
+
+    private ShiftColorsViewModel? _colors;
+
+    private void ApplyShiftColors() => ShiftBrushes.Apply(_colors!.Palette);
 
     // Enter로 입력을 반영하고 같은 행의 다음 날 칸으로 옮긴다. 마지막 날이면 포커스는 그대로 둔다.
     // 포커스 이동을 화면 탐색에 맡기면 경고 목록이나 탭 버튼으로 가 버려 다음 Enter가 근무표를 잃게 한다.

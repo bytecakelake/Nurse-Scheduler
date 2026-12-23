@@ -14,17 +14,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
     public UpdateViewModel UpdateVm { get; }
+    public ShiftColorsViewModel ColorsVm => RosterVm.Colors;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRosterTab))]
     [NotifyPropertyChangedFor(nameof(IsWantedOffTab))]
     [NotifyPropertyChangedFor(nameof(IsStaffTab))]
+    [NotifyPropertyChangedFor(nameof(IsColorsTab))]
     private int _selectedTabIndex;
 
     // 상단 탐색 버튼의 선택 표시용
     public bool IsRosterTab => SelectedTabIndex == 0;
     public bool IsWantedOffTab => SelectedTabIndex == 1;
     public bool IsStaffTab => SelectedTabIndex == 2;
+    public bool IsColorsTab => SelectedTabIndex == 3;
 
     public MainViewModel()
         : this(exitApp: static () => { })
@@ -60,6 +63,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         SelectedTabIndex = 1;
         WantedOffVm.LoadMonth();
+    }
+
+    [RelayCommand]
+    private void SwitchToColorsTab()
+    {
+        SelectedTabIndex = 3;
     }
 
     public void Dispose()

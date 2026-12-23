@@ -12,12 +12,14 @@ public class RosterExcelService
     /// <summary>
     /// Exports the monthly roster to an Excel file with shift columns and summary rows.
     /// </summary>
+    /// <param name="palette">근무 코드별 색. 없으면 기본색을 쓴다.</param>
     public void ExportScheduleToExcel(
         string filePath,
         int year,
         int month,
         IReadOnlyList<StaffMemberEntity> staffMembers,
-        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
+        ShiftPalette? palette = null)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
         var rows = new List<Dictionary<string, object?>>();
@@ -132,7 +134,7 @@ public class RosterExcelService
         MiniExcel.SaveAs(buffer, rows);
 
         var dayHeaders = Enumerable.Range(1, daysInMonth).Select(day => $"{day}일").ToList();
-        RosterExcelStyler.Apply(buffer, dayHeaders);
+        RosterExcelStyler.Apply(buffer, dayHeaders, palette ?? ShiftPalette.Default);
 
         WriteReplacing(filePath, buffer);
     }
