@@ -80,19 +80,19 @@
             <Grid x:Name="RosterRoot" Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
                 <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
-                    <Grid ColumnDefinitions="Auto, *, Auto">
+                    <Grid ColumnDefinitions="Auto, *">
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" Width="110" IsEnabled="{Binding !IsGenerating}"
+                            <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" Width="110" IsEnabled="{Binding !IsBusy}"
                                       assists:ComboBoxAssist.Label="연도" Theme="{StaticResource MaterialOutlineComboBox}" />
-                            <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90" IsEnabled="{Binding !IsGenerating}"
+                            <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding SelectedMonth}" Width="90" IsEnabled="{Binding !IsBusy}"
                                       assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
                             <Button Classes="flat" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기" Padding="8" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
                             </Button>
                         </StackPanel>
 
-                        <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" ItemSpacing="8" LineSpacing="8">
-                            <Button Command="{Binding GenerateScheduleCommand}" IsEnabled="{Binding !IsGenerating}">
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" VerticalAlignment="Center" ItemSpacing="8" LineSpacing="8">
+                            <Button Command="{Binding GenerateScheduleCommand}" IsEnabled="{Binding !IsBusy}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AutoFix}" Width="18" Height="18" />
                                     <TextBlock Text="스케줄 만들기" VerticalAlignment="Center" FontWeight="SemiBold" />
@@ -111,6 +111,13 @@
                                     <TextBlock Text="스케줄 확정" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
+                            <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding CanImport}"
+                                    ToolTip.Tip="엑셀 파일의 근무표를 후보로 불러옵니다" AutomationProperties.Name="파일에서 불러오기">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileImportOutline}" Width="18" Height="18" />
+                                    <TextBlock Text="파일에서 불러오기" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasCandidate}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileExcelOutline}" Width="18" Height="18" />
@@ -127,10 +134,10 @@
                         <!-- 계산 중에는 진행 막대가, 실패하면 오류 색이 붙는다. -->
                         <Border Classes="banner info" Classes.error="{Binding HasError}">
                             <StackPanel Spacing="6">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <mi:MaterialIcon Classes="state" Kind="{x:Static icons:MaterialIconKind.InformationOutline}" Width="18" Height="18" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                </StackPanel>
+                                <Grid ColumnDefinitions="Auto, *" ColumnSpacing="8">
+                                    <mi:MaterialIcon Classes="state" Kind="{x:Static icons:MaterialIconKind.InformationOutline}" Width="18" Height="18" VerticalAlignment="Top" />
+                                    <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
                                 <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="4" />
                             </StackPanel>
                         </Border>
@@ -166,7 +173,7 @@
                 <Border Grid.Row="2" Classes="card" Padding="8">
                     <Grid RowDefinitions="Auto, *">
                         <!-- 근무표 상태: 계산 중 / 후보 / 확정 -->
-                        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="8,4,8,8">
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto" Margin="8,4,8,8">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                                 <TextBlock Classes="section" Text="{Binding RosterTitle}" VerticalAlignment="Center" />
                                 <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
@@ -178,13 +185,13 @@
                                 <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
                                     <TextBlock Text="확정됨" />
                                 </Border>
-                                <TextBlock Classes="caption" Text="{Binding MonthMismatchHint}" IsVisible="{Binding IsMonthMismatch}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.WeatherNight}" Width="16" Height="16" VerticalAlignment="Center"
                                                  Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                                 <TextBlock Classes="caption" Text="{Binding AdditionalStaffMessage}" TextWrapping="NoWrap" VerticalAlignment="Center" />
                             </StackPanel>
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding MonthMismatchHint}" IsVisible="{Binding IsMonthMismatch}" Margin="0,4,0,0" />
                         </Grid>
 
                         <!-- 근무표가 없을 때 -->

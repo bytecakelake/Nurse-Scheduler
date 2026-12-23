@@ -176,11 +176,12 @@ public partial class RosterViewModel : ViewModelBase
 
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
 
-    public bool IsMonthMismatch => ShownYear != SelectedYear || ShownMonth != SelectedMonth;
+    // 계산 중에는 이미 고른 달을 만들고 있으므로 안내하지 않는다.
+    public bool IsMonthMismatch => !IsGenerating && (ShownYear != SelectedYear || ShownMonth != SelectedMonth);
 
     // 선택기만 바꾸면 근무표를 다시 불러오지 않는다. 저장하지 않은 수정을 잃지 않기 위해서다.
     public string MonthMismatchHint => IsMonthMismatch
-        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 새로고침, 새로 만들려면 '스케줄 만들기'를 누르세요."
+        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 다시 불러오기, 새로 만들려면 '스케줄 만들기'를 누르세요."
         : string.Empty;
 
     [ObservableProperty]
@@ -188,7 +189,22 @@ public partial class RosterViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    [NotifyPropertyChangedFor(nameof(CanImport))]
+    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
+    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private bool _isGenerating;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    [NotifyPropertyChangedFor(nameof(CanImport))]
+    private bool _isImporting;
+
+    // 계산하거나 파일을 읽는 동안에는 다른 근무표를 불러오거나 만들지 못하게 한다.
+    public bool IsBusy => IsGenerating || IsImporting;
+
+    public bool CanImport => !IsBusy;
 
     private CancellationTokenSource? _generationCts;
 
@@ -285,7 +301,7 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 확정본이 섞인다.
-    private bool CanRefreshMonth => !IsGenerating;
+    private bool CanRefreshMonth => !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
     private void RefreshMonth()
@@ -339,6 +355,11 @@ public partial class RosterViewModel : ViewModelBase
     [RelayCommand]
     private async Task GenerateScheduleAsync()
     {
+        if (IsBusy)
+        {
+            return;
+        }
+
         if (StaffList.Count < 6)
         {
             SetStatus("최소 6명 이상의 간호사가 필요합니다.", isError: true);
@@ -759,18 +780,111 @@ public partial class RosterViewModel : ViewModelBase
         ExportToExcel(targetPath);
     }
 
+    public Task ImportScheduleFromExcel(string sourcePath) => ImportFromExcelCommand.ExecuteAsync(sourcePath);
+
+    // 불러온 근무표는 확정본이 아니라 후보다. 쓸 만한 내용이 없으면 화면의 근무표를 그대로 둔다.
+    // 파일은 화면이 멈추지 않게 다른 스레드에서 읽고, 읽는 동안에는 다시 불러올 수 없다.
     [RelayCommand]
-    private void ImportFromExcel(string filePath)
+    private async Task ImportFromExcelAsync(string filePath)
     {
+        if (!CanImport)
+        {
+            SetStatus("스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.", isError: true);
+            return;
+        }
+
         if (!System.IO.File.Exists(filePath))
         {
             SetStatus("지정한 파일이 존재하지 않습니다.", isError: true);
             return;
         }
 
-        var assignments = _excelService.ImportScheduleFromExcel(filePath, SelectedYear, SelectedMonth, StaffList);
-        DisplaySchedule(assignments);
+        // 읽는 동안 고른 달이나 직원이 바뀌면 읽은 내용이 지금 화면과 맞지 않는다.
+        int year = SelectedYear;
+        int month = SelectedMonth;
+        var staff = StaffList.ToList();
+
+        RosterImportResult result;
+        IsImporting = true;
+        try
+        {
+            result = await Task.Run(() => _excelService.ImportScheduleFromExcel(filePath, year, month, staff));
+        }
+        catch (RosterImportException e)
+        {
+            SetStatus($"{e.Message} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {filePath} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
+        finally
+        {
+            IsImporting = false;
+        }
+
+        if (IsGenerating || year != SelectedYear || month != SelectedMonth || !IsSameStaff(staff, StaffList))
+        {
+            SetStatus("파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다. 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            return;
+        }
+
+        // 희망 휴무로 신청하지 않은 날의 W는 직접 고칠 때와 같이 받아들이지 않고 휴무로 둔다.
+        var wantedDays = _databaseService.GetWantedOffs(year, month)
+            .Select(item => (item.StaffMemberId, item.Day))
+            .ToHashSet();
+        var unrequestedWanted = new List<string>();
+        foreach (var (staffId, dayMap) in result.Assignments)
+        {
+            foreach (var day in dayMap.Where(pair => pair.Value == ShiftCodes.WantedOff && !wantedDays.Contains((staffId, pair.Key))).Select(pair => pair.Key).ToList())
+            {
+                dayMap[day] = ShiftCodes.Off;
+                unrequestedWanted.Add($"{StaffList.First(s => s.Id == staffId).Name} {day}일");
+            }
+        }
+
+        DisplaySchedule(result.Assignments);
         HasCandidate = true;
-        SetStatus($"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}");
+        HasConfirmedSchedule = false;
+        DiagnosticBottlenecks.Clear();
+
+        var notes = new List<string>();
+        AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
+        AddNote(notes, "다른 직원의 근무일 수 있어 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
+        AddNote(notes, "같은 이름의 직원이 여럿이라 구분할 수 없어 건너뛴 행", result.AmbiguousRows);
+        AddNote(notes, "이름이 달라도 ID가 같아 그 직원으로 읽은 행", result.RenamedRows);
+        AddNote(notes, "같은 직원이 또 나와 건너뛴 행", result.DuplicateRows);
+        AddNote(notes, "파일에 없어 휴무로 채운 직원", result.MissingStaff.Select(s => s.Name).ToList());
+        AddNote(notes, "알 수 없는 근무 코드라 휴무로 읽은 칸", result.UnknownCodes);
+        AddNote(notes, "희망 휴무로 신청하지 않아 휴무로 읽은 W", unrequestedWanted);
+
+        string message = $"스케줄 파일을 불러왔습니다: {System.IO.Path.GetFileName(filePath)}. 확정 전의 후보이니 확인 후 '스케줄 확정'을 누르세요.";
+        if (notes.Count > 0)
+        {
+            message += " " + string.Join(" ", notes);
+        }
+
+        if (ValidationWarnings.Count > 0)
+        {
+            message += $" 확인할 내용 {ValidationWarnings.Count}건이 있습니다.";
+        }
+
+        SetStatus(message, isError: notes.Count > 0);
+    }
+
+    // 건너뛴 항목을 모두 늘어놓으면 배너가 길어지므로 앞의 3개만 보이고 나머지는 개수로 알린다.
+    private static void AddNote(List<string> notes, string title, IReadOnlyList<string> items)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        string shown = string.Join(", ", items.Take(3));
+        notes.Add(items.Count > 3
+            ? $"{title}: {shown} 외 {items.Count - 3}건."
+            : $"{title}: {shown}.");
     }
 }

@@ -75,4 +75,31 @@ public partial class MainWindow : Window
             rosterViewModel.ExportScheduleToExcel(file.Path.LocalPath);
         }
     }
+
+    private async void ImportFromExcelClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel mainViewModel ||
+            !mainViewModel.RosterVm.CanImport)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "스케줄 파일 불러오기",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("엑셀 파일")
+                {
+                    Patterns = ["*.xlsx"]
+                }
+            ]
+        });
+
+        if (files.Count == 1)
+        {
+            await mainViewModel.RosterVm.ImportFromExcelCommand.ExecuteAsync(files[0].Path.LocalPath);
+        }
+    }
 }

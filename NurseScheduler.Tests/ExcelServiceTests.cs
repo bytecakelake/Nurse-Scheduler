@@ -56,7 +56,7 @@ public class ExcelServiceTests : IDisposable
         var assignments = SampleAssignments();
 
         _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff).Assignments;
 
         Assert.Equal(new uint[] { 1, 2, 3 }, imported.Keys.Order());
         foreach (var staff in Staff)
@@ -78,7 +78,7 @@ public class ExcelServiceTests : IDisposable
         _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
         var renamed = Staff.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, Team = s.Team }).ToList();
 
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed);
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed).Assignments;
 
         Assert.Equal(new uint[] { 1, 2, 3 }, imported.Keys.Order());
         Assert.Equal(ShiftCodes.Mid, imported[1][4]);
@@ -342,7 +342,7 @@ public class ExcelServiceTests : IDisposable
         _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
         Assert.Contains(XlsxTestFile.ReadFirstSheetWithStyles(path).SelectMany(r => r), c => c.Style.FillArgb == "FF2F5597");
 
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff).Assignments;
 
         foreach (var staff in Staff)
         {
@@ -364,7 +364,7 @@ public class ExcelServiceTests : IDisposable
         var row = new List<string?> { " 이간호 ", null, "d", " e ", "n", "m", "w", "off", "X", null };
         XlsxTestFile.WriteSimpleSheet(path, [header, row], storage);
 
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff).Assignments;
 
         var map = Assert.Single(imported).Value;
         Assert.Equal(2u, imported.Keys.Single());
@@ -380,38 +380,420 @@ public class ExcelServiceTests : IDisposable
     [Theory]
     [InlineData(XlsxTestFile.StringStorage.Inline)]
     [InlineData(XlsxTestFile.StringStorage.Shared)]
-    public void Import_PrefersIdOverNameAndSkipsUnknownAndSummaryRows(XlsxTestFile.StringStorage storage)
+    public void Import_SkipsUnknownAndSummaryRows(XlsxTestFile.StringStorage storage)
     {
         string path = NewPath();
-        var header = new List<string?> { "ID", "이름", "1일" };
         XlsxTestFile.WriteSimpleSheet(path,
         [
-            header,
-            // ID는 3번(박신입), 이름은 2번(이간호)을 가리키면 ID를 따른다.
-            ["3", "이간호", "N"],
+            Header(Days, "ID", "이름"),
+            StaffRow("3", "박신입", Days, "N"),
             // 등록되지 않은 직원과 집계 행은 건너뛴다.
-            ["99", "모르는 사람", "D"],
-            [null, "일일 D 근무자 수", "1"],
+            StaffRow("99", "모르는 사람", Days, "D"),
+            StaffRow("", "", Days, "D"),
+            StaffRow("", "일일 D 근무자 수", Days, "1"),
         ], storage);
 
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+        var result = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
 
-        Assert.Equal([3u], imported.Keys);
-        Assert.Equal(ShiftCodes.Night, imported[3][1]);
+        Assert.Equal([3u], result.Assignments.Keys);
+        Assert.Equal(ShiftCodes.Night, result.Assignments[3][1]);
+        Assert.Equal(["엑셀 3행 모르는 사람", "엑셀 4행(이름·ID 없음)"], result.UnmatchedRows);
     }
 
     [Fact]
-    public void Import_ReadsOnlyDaysOfTargetMonth()
+    public void Import_IdAndNamePointingToDifferentStaff_SkipsRowAndReportsIt()
+    {
+        // 다른 PC의 직원 목록에서는 3번이 이간호였을 수 있다. 어느 쪽이 맞는지 알 수 없으니 누구에게도 주지 않는다.
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            StaffRow("3", "이간호", Days, "N"));
+
+        Assert.Equal([1u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 3행 이간호(ID 3: 박신입)"], result.ConflictRows);
+        Assert.Empty(result.RenamedRows);
+    }
+
+    [Fact]
+    public void Import_StrangerOnLocalId_NeverGetsAnotherNursesRow()
+    {
+        // 다른 PC의 파일: 여기 없는 사람이 이간호의 ID를 쓰고, 이간호는 박신입의 ID를 쓴다.
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            StaffRow("2", "외부인", Days, "N"),
+            StaffRow("3", "이간호", Days, "E"));
+
+        Assert.Equal([1u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 3행 외부인(ID 2: 이간호)", "엑셀 4행 이간호(ID 3: 박신입)"], result.ConflictRows);
+        Assert.Empty(result.RenamedRows);
+    }
+
+    [Fact]
+    public void Import_StrangerOnLocalId_WhenOwnerIsElsewhereInFile_UsesOwnersRow()
+    {
+        // 이간호의 행은 여기에 없는 ID를 쓴다. 이름으로 맞추고, 이간호의 ID를 쓴 외부인의 행은 쓰지 않는다.
+        var result = ImportRows(Days,
+            StaffRow("2", "외부인", Days, "N"),
+            StaffRow("77", "이간호", Days, "E"));
+
+        Assert.Equal([2u], result.Assignments.Keys);
+        Assert.Equal(ShiftCodes.Evening, result.Assignments[2][1]);
+        Assert.Equal(["엑셀 2행 외부인(ID 2: 이간호)"], result.ConflictRows);
+        Assert.Empty(result.DuplicateRows);
+    }
+
+    [Fact]
+    public void Import_FileWithForeignIds_DoesNotTrustIdAloneOnOtherRows()
+    {
+        var result = ImportRows(Days,
+            StaffRow("1", "외부인", Days, "N"),
+            StaffRow("2", "", Days, "D"),
+            StaffRow("3", "이간호", Days, "E"),
+            StaffRow("", "박신입", Days, "E"));
+
+        Assert.Equal([3u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 2행 외부인(ID 1: 김수간)", "엑셀 3행(ID 2: 이간호)", "엑셀 4행 이간호(ID 3: 박신입)"], result.ConflictRows);
+    }
+
+    [Fact]
+    public void Import_IdMatchesAndNameMatchesNobody_ImportsByIdAndReportsRename()
+    {
+        var result = ImportRows(Days, StaffRow("2", "이간호(개명)", Days, "N"));
+
+        Assert.Equal(ShiftCodes.Night, result.Assignments[2][1]);
+        Assert.Equal(["엑셀 2행 이간호(개명)→이간호"], result.RenamedRows);
+        Assert.Empty(result.ConflictRows);
+    }
+
+    [Fact]
+    public void Import_IdMatchesAndNameIsBlank_ImportsWithoutNotes()
+    {
+        var result = ImportRows(Days, StaffRow("2", "", Days, "N"));
+
+        Assert.Equal(ShiftCodes.Night, result.Assignments[2][1]);
+        Assert.Empty(result.RenamedRows);
+        Assert.Empty(result.ConflictRows);
+        Assert.Empty(result.UnmatchedRows);
+    }
+
+    [Fact]
+    public void Import_UnknownOrMissingId_MatchesByNameOnlyWhenExactlyOneStaffHasIt()
+    {
+        var result = ImportRows(Days,
+            StaffRow("99", "이간호", Days, "N"),
+            StaffRow("", "박신입", Days, "E"));
+
+        Assert.Equal(ShiftCodes.Night, result.Assignments[2][1]);
+        Assert.Equal(ShiftCodes.Evening, result.Assignments[3][1]);
+        Assert.Empty(result.UnmatchedRows);
+        Assert.Empty(result.AmbiguousRows);
+    }
+
+    [Fact]
+    public void Import_UnknownOrMissingIdWithSharedName_IsAmbiguousAndSkipped()
+    {
+        StaffMemberEntity[] twins =
+        [
+            new() { Id = 1, Name = "김간호", Role = NurseRole.General, Team = NurseTeam.Team1 },
+            new() { Id = 2, Name = "김간호", Role = NurseRole.General, Team = NurseTeam.Team2 },
+            new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, Team = NurseTeam.Team2 },
+        ];
+        string path = NewPath();
+        XlsxTestFile.WriteSimpleSheet(path,
+        [
+            Header(Days, "ID", "이름"),
+            StaffRow("", "김간호", Days, "D"),
+            StaffRow("99", "김간호", Days, "E"),
+            // ID가 맞으면 이름이 같은 직원이 여럿이어도 ID의 직원이 받는다.
+            StaffRow("2", "김간호", Days, "N"),
+            StaffRow("3", "박신입", Days, "D"),
+        ]);
+
+        var result = _service.ImportScheduleFromExcel(path, Year, Month, twins);
+
+        Assert.Equal(["엑셀 2행 김간호", "엑셀 3행 김간호"], result.AmbiguousRows);
+        Assert.Equal([2u, 3u], result.Assignments.Keys.Order());
+        Assert.Equal(ShiftCodes.Night, result.Assignments[2][1]);
+        Assert.Empty(result.ConflictRows);
+    }
+
+    [Fact]
+    public void Import_RowWithShiftsButNoNameOrId_IsReportedWithExcelRowNumber()
+    {
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            // 모든 칸이 빈 행은 건너뛰되 행 번호는 세어야 한다.
+            ["", "", .. Enumerable.Repeat<string?>("", Days)],
+            StaffRow("", "", Days, "N"));
+
+        Assert.Equal(["엑셀 4행(이름·ID 없음)"], result.UnmatchedRows);
+        Assert.Equal([1u], result.Assignments.Keys);
+    }
+
+    [Fact]
+    public void Import_RowWithOnlyAnId_IsMatchedOrReportedById()
+    {
+        var result = ImportRows(Days,
+            StaffRow("2", "", Days, "N"),
+            StaffRow("99", "", Days, "D"));
+
+        Assert.Equal([2u], result.Assignments.Keys);
+        Assert.Equal(["엑셀 3행(ID 99)"], result.UnmatchedRows);
+    }
+
+    [Fact]
+    public void Import_HeadersWithSpacesAndLowerCaseId_AreRecognized()
     {
         string path = NewPath();
-        _service.ExportScheduleToExcel(path, 2026, 7, Staff, new Dictionary<uint, Dictionary<int, string>> // 31일
+        XlsxTestFile.WriteSimpleSheet(path,
+        [
+            [" id ", " 이름", .. Enumerable.Range(1, Days).Select(d => $" {d}일 ")],
+            StaffRow("2", "이간호", Days, "N"),
+        ]);
+
+        var result = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        Assert.Equal(ShiftCodes.Night, result.Assignments[2][1]);
+    }
+
+    [Fact]
+    public void Import_DuplicateDayHeader_IsRejected()
+    {
+        string path = NewPath();
+        XlsxTestFile.WriteSimpleSheet(path,
+        [
+            [.. Header(Days, "ID", "이름"), "5일"],
+            StaffRow("2", "이간호", Days, "N"),
+        ]);
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+
+        Assert.Contains("'5일' 열이 두 번 이상", error.Message);
+    }
+
+    [Fact]
+    public void Import_FileWithTooManyRows_StopsWithItsOwnMessage()
+    {
+        string path = NewPath();
+        var rows = new List<IReadOnlyList<string?>> { Header(Days, "ID", "이름") };
+        rows.AddRange(Enumerable.Repeat<IReadOnlyList<string?>>(StaffRow("2", "이간호", Days, "N"), 1200));
+        XlsxTestFile.WriteSimpleSheet(path, rows);
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+
+        Assert.Contains("1,000개를 넘어", error.Message);
+    }
+
+    private static List<string?> Header(int days, params string[] leading) =>
+        [.. leading, .. Enumerable.Range(1, days).Select(d => $"{d}일")];
+
+    private static List<string?> StaffRow(string id, string name, int days, params string[] firstDays) =>
+        [id, name, .. Enumerable.Range(1, days).Select(d => d <= firstDays.Length ? firstDays[d - 1] : ShiftCodes.Off)];
+
+    private RosterImportResult ImportRows(int days, params List<string?>[] rows)
+    {
+        string path = NewPath();
+        XlsxTestFile.WriteSimpleSheet(path, [Header(days, "ID", "이름"), .. rows]);
+        return _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+    }
+
+    [Fact]
+    public void Import_ExportedFile_HasNothingSkipped()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+
+        var result = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        // 내보낸 파일 맨 아래의 일별 집계 행은 건너뛴 행으로 세지 않는다.
+        Assert.Empty(result.UnmatchedRows);
+        Assert.Empty(result.DuplicateRows);
+        Assert.Empty(result.UnknownCodes);
+        Assert.Empty(result.MissingStaff);
+    }
+
+    [Fact]
+    public void Import_RejectsFileOfMonthWithDifferentNumberOfDays()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, 2026, 7, Staff, new Dictionary<uint, Dictionary<int, string>>()); // 31일
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff)); // 30일
+
+        Assert.Contains("31일", error.Message);
+        Assert.Contains("30일", error.Message);
+    }
+
+    [Fact]
+    public void Import_RejectsFebruaryFileForLeapYearFebruary()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, 2027, 2, Staff, new Dictionary<uint, Dictionary<int, string>>()); // 28일
+
+        Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, 2028, 2, Staff)); // 29일
+    }
+
+    [Fact]
+    public void Import_CannotTellMonthsWithSameNumberOfDaysApart()
+    {
+        // 파일에 연·월이 없으므로 일수가 같은 달(6월과 9월)은 구분하지 못하고 그대로 읽는다.
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, 2026, 9, Staff, SampleAssignments());
+
+        var result = _service.ImportScheduleFromExcel(path, 2026, 6, Staff);
+
+        Assert.Equal(3, result.Assignments.Count);
+    }
+
+    [Fact]
+    public void Import_MissingFile_ThrowsIOException()
+    {
+        Assert.ThrowsAny<IOException>(() => _service.ImportScheduleFromExcel(NewPath(), Year, Month, Staff));
+    }
+
+    [Fact]
+    public void Import_FileLockedByAnotherProgram_ThrowsIOException()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+
+        // 다른 프로그램이 읽기도 막고 연 파일. 엑셀이 열어 둔 파일(읽기 공유)은 읽을 수 있어야 한다.
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
         {
-            [1] = new() { [31] = ShiftCodes.Night },
-        });
+            Assert.Equal(3, _service.ImportScheduleFromExcel(path, Year, Month, Staff).Assignments.Count);
+        }
 
-        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff); // 30일
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // 유닉스는 공유 모드로 읽기를 막지 않는다.
+        }
 
-        Assert.Equal(Days, imported[1].Count);
-        Assert.False(imported[1].ContainsKey(31));
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+        }
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("text")]
+    [InlineData("truncated")]
+    public void Import_NonXlsxOrCorruptFile_ThrowsReadableError(string kind)
+    {
+        string path = NewPath();
+        switch (kind)
+        {
+            case "empty": File.WriteAllBytes(path, []); break;
+            case "text": File.WriteAllText(path, "이름,ID\n김수간,1\n"); break;
+            default:
+                _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+                byte[] bytes = File.ReadAllBytes(path);
+                File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+                break;
+        }
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+
+        Assert.Contains(".xlsx", error.Message);
+    }
+
+    [Fact]
+    public void Import_FileWithoutNameAndIdColumns_IsRejected()
+    {
+        string path = NewPath();
+        XlsxTestFile.WriteSimpleSheet(path, [Header(Days, "직원", "비고"), ["김수간", "메모"]]);
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+
+        Assert.Contains("'이름' 또는 'ID' 열", error.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Import_FileWithoutContiguousDayColumns_IsRejected(int skippedDay)
+    {
+        string path = NewPath();
+        var header = Header(Days, "ID", "이름");
+        if (skippedDay > 0)
+        {
+            header.Remove($"{skippedDay}일");
+        }
+        else
+        {
+            header.RemoveAll(h => h!.EndsWith('일'));
+        }
+
+        XlsxTestFile.WriteSimpleSheet(path, [header, StaffRow("1", "김수간", header.Count - 2)]);
+
+        var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
+
+        Assert.Contains("날짜 열", error.Message);
+    }
+
+    [Fact]
+    public void Import_ReportsRowsThatMatchNoStaff()
+    {
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            StaffRow("99", "모르는사람", Days, "N"),
+            StaffRow("", "퇴사자", Days, "E"));
+
+        Assert.Equal(["엑셀 3행 모르는사람", "엑셀 4행 퇴사자"], result.UnmatchedRows);
+        Assert.Equal([1u], result.Assignments.Keys);
+    }
+
+    [Fact]
+    public void Import_FileWithNoMatchingStaff_IsRejected()
+    {
+        var error = Assert.Throws<RosterImportException>(() => ImportRows(Days, StaffRow("99", "모르는사람", Days, "N")));
+
+        Assert.Contains("일치하는 직원이 없어", error.Message);
+    }
+
+    [Fact]
+    public void Import_FileWithoutStaffRows_IsRejected()
+    {
+        var error = Assert.Throws<RosterImportException>(() => ImportRows(Days));
+
+        Assert.Contains("직원 행이 없어", error.Message);
+    }
+
+    [Fact]
+    public void Import_ReportsStaffMissingFromFile()
+    {
+        var result = ImportRows(Days, StaffRow("1", "김수간", Days, "D"));
+
+        Assert.Equal([2u, 3u], result.MissingStaff.Select(s => s.Id));
+        Assert.DoesNotContain(2u, result.Assignments.Keys);
+    }
+
+    [Fact]
+    public void Import_ReportsUnknownShiftCodesAndReadsThemAsOff()
+    {
+        var result = ImportRows(Days, StaffRow("2", "이간호", Days, "D", "X", "휴가", "/"));
+
+        Assert.Equal(["이간호 2일 'X'", "이간호 3일 '휴가'"], result.UnknownCodes);
+        Assert.Equal([ShiftCodes.Day, ShiftCodes.Off, ShiftCodes.Off, ShiftCodes.Off], Enumerable.Range(1, 4).Select(d => result.Assignments[2][d]));
+    }
+
+    [Fact]
+    public void Import_ReportsRepeatedStaffRowAndKeepsFirst()
+    {
+        var result = ImportRows(Days,
+            StaffRow("1", "김수간", Days, "D"),
+            StaffRow("1", "김수간", Days, "N"));
+
+        Assert.Equal(["엑셀 3행 김수간"], result.DuplicateRows);
+        Assert.Equal(ShiftCodes.Day, result.Assignments[1][1]);
+    }
+
+    [Fact]
+    public void Import_DoesNotChangeStaffList()
+    {
+        var before = Staff.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)).ToList();
+
+        ImportRows(Days, StaffRow("1", "김수간", Days, "D"), StaffRow("99", "모르는사람", Days, "N"));
+
+        Assert.Equal(before, Staff.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)));
     }
 }
