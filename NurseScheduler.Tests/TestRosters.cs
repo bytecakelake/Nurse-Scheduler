@@ -49,6 +49,7 @@ internal static class TestRosters
                 }
 
                 Assert.True(solved.IsFeasible);
+                Assert.False(solved.IsFairnessSkipped);
                 Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
                 SolvedByMonth[(month, seed)] = solved;
             }
@@ -58,7 +59,7 @@ internal static class TestRosters
     }
 
     // 작업 하나와 정해진 계산량으로 풀어 PC 속도와 상관없이 같은 근무표가 나온다.
-    private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
+    private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 5 };
 
     /// <summary>
     /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
@@ -108,6 +109,7 @@ internal static class TestRosters
         Warnings = [.. source.Warnings],
         IsOptimal = source.IsOptimal,
         StoppedByUser = source.StoppedByUser,
+        IsFairnessSkipped = source.IsFairnessSkipped,
         StopReason = source.StopReason,
         Seed = source.Seed,
     };
