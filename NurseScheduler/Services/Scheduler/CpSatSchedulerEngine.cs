@@ -15,7 +15,8 @@ public class CpSatSchedulerEngine
 
     /// <summary>
     /// 근무표를 생성한다. 두 단계로 푼다.
-    /// 1단계는 목적함수 없이 규칙을 모두 지키는 첫 근무표를 찾는다. 시간·계산량 한도가 없고 멈춤으로만 멈춘다.
+    /// 1단계는 목적함수 없이 규칙을 모두 지키는 첫 근무표를 찾는다. 다음 달 첫 며칠(<see cref="CpSatSolverSettings.LookaheadDays"/>)도 이어 갈 수 있는 근무표를
+    /// 먼저 찾고, 없으면(<see cref="ScheduleResult.NextMonthNotGuaranteed"/>) 그 조건 없이 찾는다. 후자는 시간·계산량 한도가 없고 멈춤으로만 멈춘다.
     /// 2단계는 공정성 목적을 더해 처음부터 다시 풀고, 공정성 단계(<see cref="GenerationOptions.FairnessEffort"/>)에 정한
     /// PC 속도와 상관없는 기준(최적 증명, 모든 비교 그룹 차이 1회 이하, 계산량)으로 끝난다.
     /// 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가 솔버 스레드에서 호출된다.
@@ -57,13 +58,32 @@ public class CpSatSchedulerEngine
 
         var elapsed = Stopwatch.StartNew();
 
-        // 2. 첫 근무표: 한도 없이 규칙만 지키는 해를 찾는다.
-        var feasibility = RosterModel.Build(request, diagnosticMode: false);
+        // 2. 첫 근무표: 규칙만 지키는 해를 찾는다. 다음 달 첫 며칠에도 규칙을 지켜 이어 갈 수 있는 근무표를 먼저 찾고,
+        // 그런 근무표가 없거나 정한 계산량 안에 찾지 못하면 그 조건 없이 한도 없이 찾는다.
+        int lookahead = CpSatSolverSettings.LookaheadDays;
+        var (feasibility, fairness) = BuildPhaseModels(request, lookahead);
         var firstSolver = new CpSolver
         {
-            StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
+            StringParameters = CpSatSolverSettings.BuildLookahead(seed, workers, CpSatSolverSettings.LookaheadBudget)
         };
         var firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
+        switch (JudgeLookahead(firstStatus, cancellationToken.IsCancellationRequested))
+        {
+            case LookaheadOutcome.Stopped:
+                result.StoppedByUser = true;
+                result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
+                return result;
+            case LookaheadOutcome.Fallback:
+                lookahead = 0;
+                (feasibility, fairness) = BuildPhaseModels(request, lookahead);
+                firstSolver = new CpSolver
+                {
+                    StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
+                };
+                firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
+                break;
+        }
+
         if (firstStatus == CpSolverStatus.Infeasible)
         {
             result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다.";
@@ -86,6 +106,8 @@ public class CpSatSchedulerEngine
             return result;
         }
 
+        result.NextMonthNotGuaranteed = lookahead == 0;
+
         // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
         var first = feasibility.ExtractAssignments(v => firstSolver.BooleanValue(v));
         onProgress?.Invoke(new ScheduleProgress
@@ -99,8 +121,7 @@ public class CpSatSchedulerEngine
 
         // 3. 공정성: 공정성 단계의 기준으로 끝난다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 덜 공정해서(실측) 처음부터 풀고,
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
-        var built = RosterModel.Build(request, diagnosticMode: false);
-        AddFairnessObjective(built, request);
+        var built = fairness;
 
         var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
         int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
@@ -112,8 +133,15 @@ public class CpSatSchedulerEngine
                 seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
         };
 
+        // 멈추라고 한 뒤에도 다른 작업이 찾은 근무표가 더 올 수 있다. 목적값은 낮아도 차이가 1회를 넘을 수 있으므로 고른 근무표를 따로 잡아 둔다.
+        Dictionary<uint, Dictionary<int, string>>? balanced = null;
         var callback = new SolutionProgressCallback(cb =>
         {
+            if (balanced is not null)
+            {
+                return;
+            }
+
             var assignments = built.ExtractAssignments(v => cb.BooleanValue(v));
             onProgress?.Invoke(new ScheduleProgress
             {
@@ -126,6 +154,7 @@ public class CpSatSchedulerEngine
 
             if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
             {
+                balanced = assignments;
                 cb.StopSearch();
             }
         });
@@ -133,11 +162,8 @@ public class CpSatSchedulerEngine
         var status = Solve(solver, built.Model, callback, cancellationToken);
         if (status is CpSolverStatus.Optimal or CpSolverStatus.Feasible)
         {
-            result.Assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
-            result.StopReason = status == CpSolverStatus.Optimal ? ScheduleStopReason.ProvenFairest
-                : StopsWhenBalanced(request.Options.FairnessEffort, result.Assignments, request) ? ScheduleStopReason.Balanced
-                : cancellationToken.IsCancellationRequested ? ScheduleStopReason.StoppedByUser
-                : ScheduleStopReason.EffortLimit;
+            (result.Assignments, result.StopReason) = ChooseFairnessRoster(
+                status == CpSolverStatus.Optimal, built.ExtractAssignments(v => solver.BooleanValue(v)), balanced, cancellationToken.IsCancellationRequested);
         }
         else if (status == CpSolverStatus.Unknown)
         {
@@ -290,6 +316,39 @@ public class CpSatSchedulerEngine
         return groups.Where(g => g.Item2.Count >= 2).ToList();
     }
 
+    /// <summary>
+    /// 공정성 단계의 결과와 끝난 이유를 정한다. 고른 근무표를 찾아 멈췄으면 그 뒤에 온 마지막 근무표 대신 그 근무표를 쓴다.
+    /// 가장 공정하다고 증명된 근무표는 언제나 우선한다.
+    /// </summary>
+    internal static (Dictionary<uint, Dictionary<int, string>> Assignments, ScheduleStopReason Reason) ChooseFairnessRoster(
+        bool proven,
+        Dictionary<uint, Dictionary<int, string>> last,
+        Dictionary<uint, Dictionary<int, string>>? balanced,
+        bool cancelled) =>
+        proven ? (last, ScheduleStopReason.ProvenFairest)
+        : balanced is not null ? (balanced, ScheduleStopReason.Balanced)
+        : (last, cancelled ? ScheduleStopReason.StoppedByUser : ScheduleStopReason.EffortLimit);
+
+    /// <summary>미리 보기 풀이의 결과로 이어 갈 길: 그 근무표를 쓰거나, 미리 보기 없이 다시 풀거나, 멈춘 채 끝낸다.</summary>
+    internal enum LookaheadOutcome { Use, Fallback, Stopped }
+
+    /// <summary>
+    /// 미리 보기 풀이가 근무표를 못 찾은 것은 어떤 경우에도 이번 달이 불가능하다는 뜻이 아니다(미리 보기 조건만 못 맞췄을 수 있다).
+    /// 그래서 멈춰 있으면 멈춘 채 끝내고, 아니면 미리 보기 없이 다시 푼다. 불가능 판정은 미리 보기 없는 풀이만 내린다.
+    /// </summary>
+    internal static LookaheadOutcome JudgeLookahead(CpSolverStatus status, bool cancelled) =>
+        status is CpSolverStatus.Feasible or CpSolverStatus.Optimal ? LookaheadOutcome.Use
+        : cancelled ? LookaheadOutcome.Stopped
+        : LookaheadOutcome.Fallback;
+
+    /// <summary>첫 근무표 단계와 공정성 단계의 모델을 같은 미리 보기 일수로 만든다.</summary>
+    internal static (RosterModel Feasibility, RosterModel Fairness) BuildPhaseModels(ScheduleRequest request, int lookaheadDays)
+    {
+        var fairness = RosterModel.Build(request, diagnosticMode: false, lookaheadDays);
+        AddFairnessObjective(fairness, request);
+        return (RosterModel.Build(request, diagnosticMode: false, lookaheadDays), fairness);
+    }
+
     private static void AddFairnessObjective(RosterModel built, ScheduleRequest request)
     {
         var model = built.Model;
@@ -378,9 +437,18 @@ internal sealed class RosterModel
         return assignments;
     }
 
-    public static RosterModel Build(ScheduleRequest request, bool diagnosticMode)
+    /// <summary>
+    /// 규칙을 모델로 옮긴다. <paramref name="lookaheadDays"/>가 있으면 다음 달 첫 며칠을 같은 규칙으로 이어서 모델에 넣는다.
+    /// 그 날들은 근무표에 담지 않고 월 단위 규칙(리더 밤 근무 4회, 월 휴무 균등, 근무 횟수, 공정성)에도 세지 않으며,
+    /// 이번 달 마지막 날의 근무가 다음 달 초에 규칙을 지킬 수 없게 만들지 않는지만 본다.
+    /// 다음 달의 희망 휴무가 요청에 있으면 그 날도 반영한다.
+    /// </summary>
+    public static RosterModel Build(ScheduleRequest request, bool diagnosticMode, int lookaheadDays = 0)
     {
         int days = DateTime.DaysInMonth(request.Year, request.Month);
+        int horizon = days + lookaheadDays;
+        var firstDay = new DateTime(request.Year, request.Month, 1);
+        var nextMonth = firstDay.AddMonths(1);
         var model = new CpModel();
         var staffList = request.StaffMembers;
         var shifts = ShiftCodes.AllShifts; // D, E, N, M, OFF
@@ -388,7 +456,7 @@ internal sealed class RosterModel
         var x = new Dictionary<(uint, int, string), BoolVar>();
         foreach (var staff in staffList)
         {
-            for (int d = 1; d <= days; d++)
+            for (int d = 1; d <= horizon; d++)
             {
                 foreach (var shift in shifts)
                 {
@@ -400,6 +468,9 @@ internal sealed class RosterModel
         var wantedDays = request.WantedRequests
             .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
             .Select(w => (w.StaffMemberId, w.Day))
+            .Concat(request.WantedRequests
+                .Where(w => w.Year == nextMonth.Year && w.Month == nextMonth.Month && w.Day >= 1 && w.Day <= lookaheadDays)
+                .Select(w => (w.StaffMemberId, Day: days + w.Day)))
             .ToHashSet();
 
         var built = new RosterModel
@@ -447,7 +518,7 @@ internal sealed class RosterModel
         // 1. 하루에 근무 하나
         foreach (var staff in staffList)
         {
-            for (int d = 1; d <= days; d++)
+            for (int d = 1; d <= horizon; d++)
             {
                 model.Add(LinearExpr.Sum(shifts.Select(s => x[(staff.Id, d, s)])) == 1);
             }
@@ -461,7 +532,7 @@ internal sealed class RosterModel
         foreach (var team in new[] { NurseTeam.Team1, NurseTeam.Team2 })
         {
             var members = staffList.Where(s => s.Team == team).ToList();
-            for (int d = 1; d <= days; d++)
+            for (int d = 1; d <= horizon; d++)
             {
                 foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
                 {
@@ -471,10 +542,11 @@ internal sealed class RosterModel
         }
 
         // 3. M 근무: 월·금 정확히 1명, 다른 날 0명
-        for (int d = 1; d <= days; d++)
+        for (int d = 1; d <= horizon; d++)
         {
+            var date = firstDay.AddDays(d - 1);
             var mids = LinearExpr.Sum(staffList.Select(s => x[(s.Id, d, ShiftCodes.Mid)]));
-            model.Add(mids == (RosterMath.IsMidShiftDay(request.Year, request.Month, d) ? 1 : 0));
+            model.Add(mids == (RosterMath.IsMidShiftDay(date.Year, date.Month, date.Day) ? 1 : 0));
         }
 
         // 4. 역할: 리더는 저녁 근무 없음, 밤 근무 정확히 4회(2일 연속 2번). 추가 밤 근무자가 아닌 일반·신규는 밤 근무 없음.
@@ -482,7 +554,7 @@ internal sealed class RosterModel
         {
             if (staff.Role == NurseRole.Leader)
             {
-                for (int d = 1; d <= days; d++)
+                for (int d = 1; d <= horizon; d++)
                 {
                     model.Add(x[(staff.Id, d, ShiftCodes.Evening)] == 0);
                 }
@@ -490,8 +562,9 @@ internal sealed class RosterModel
                 var g = Group($"leader_nights_{staff.Id}", $"리더 '{staff.Name}'의 밤 근무 4회(2일 연속 2번)");
                 Add(LinearExpr.Sum(Enumerable.Range(1, days).Select(d => x[(staff.Id, d, ShiftCodes.Night)])) == 4, g);
 
+                // 밤 근무는 2일 연속 묶음이다. 묶음 변수는 다음 달 첫 며칠(미리 보는 날)까지 만든다.
                 var pairs = new List<BoolVar>();
-                for (int d = 1; d < days; d++)
+                for (int d = 1; d < horizon; d++)
                 {
                     var pair = model.NewBoolVar($"leader_pair_{staff.Id}_{d}");
                     pairs.Add(pair);
@@ -500,16 +573,31 @@ internal sealed class RosterModel
                     model.Add(pair >= x[(staff.Id, d, ShiftCodes.Night)] + x[(staff.Id, d + 1, ShiftCodes.Night)] - 1);
                 }
 
-                Add(LinearExpr.Sum(pairs) == 2, g);
+                Add(LinearExpr.Sum(pairs.Take(days - 1)) == 2, g);
                 for (int i = 0; i + 1 < pairs.Count; i++)
                 {
                     Add(pairs[i] + pairs[i + 1] <= 1, g);
+                }
+
+                // 미리 보는 날: 다음 달에도 밤 근무는 4회 안의 2일 연속 묶음이므로, 첫 며칠의 밤 근무도 그 안에 들어야 한다.
+                // 묶음의 짝이 미리 보는 날 밖에 있을 수 있어 마지막 날은 짝을 요구하지 않고, 1일의 짝은 2일뿐이다(전월 마지막 날과는 묶이지 않는다).
+                if (lookaheadDays > 0)
+                {
+                    Add(LinearExpr.Sum(Enumerable.Range(days + 1, lookaheadDays).Select(d => x[(staff.Id, d, ShiftCodes.Night)])) <= 4, g);
+                    Add(LinearExpr.Sum(pairs.Skip(days - 1)) <= 2, g);
+                    for (int d = days + 1; d < horizon; d++)
+                    {
+                        var partner = d == days + 1
+                            ? x[(staff.Id, d + 1, ShiftCodes.Night)]
+                            : x[(staff.Id, d - 1, ShiftCodes.Night)] + x[(staff.Id, d + 1, ShiftCodes.Night)];
+                        Add(x[(staff.Id, d, ShiftCodes.Night)] <= partner, g);
+                    }
                 }
             }
             else if (!request.LeaderNightDelegates.Contains(staff.Id))
             {
                 var g = Group($"no_night_{staff.Id}", $"'{staff.Name}'의 밤 근무 제외(추가 밤 근무자로 선택하지 않음)");
-                for (int d = 1; d <= days; d++)
+                for (int d = 1; d <= horizon; d++)
                 {
                     Add(x[(staff.Id, d, ShiftCodes.Night)] == 0, g);
                 }
@@ -560,7 +648,7 @@ internal sealed class RosterModel
             // 7. 연속 근무: 직원별 최대값까지(전월에서 이어진 날 포함). 길이 max+1인 모든 구간에 휴무가 하루 이상.
             int maxRun = staff.MaxConsecutiveDays;
             var gRun = Group($"max_run_{staff.Id}", $"'{staff.Name}'의 연속 근무 최대 {maxRun}일(전월에서 이어진 날 포함)");
-            for (int d = 1; d + maxRun <= days; d++)
+            for (int d = 1; d + maxRun <= horizon; d++)
             {
                 Add(LinearExpr.Sum(Enumerable.Range(d, maxRun + 1).Select(day => Work(staff.Id, day))) <= maxRun, gRun);
             }
@@ -569,13 +657,13 @@ internal sealed class RosterModel
             {
                 int cPrev = carry.ConsecutiveWorkDaysAtMonthEnd;
                 int allowed = Math.Max(0, maxRun - cPrev);
-                int window = Math.Min(days, Math.Max(1, maxRun + 1 - cPrev));
+                int window = Math.Min(horizon, Math.Max(1, maxRun + 1 - cPrev));
                 Add(LinearExpr.Sum(Enumerable.Range(1, window).Select(day => Work(staff.Id, day))) <= allowed, gRun);
             }
 
             // 8. 밤 근무 3일 연속까지(전월에서 이어진 밤 포함)
             var gNight3 = Group($"night3_{staff.Id}", $"'{staff.Name}'의 밤 근무 3일 연속까지");
-            for (int d = 1; d + 3 <= days; d++)
+            for (int d = 1; d + 3 <= horizon; d++)
             {
                 Add(LinearExpr.Sum(Enumerable.Range(d, 4).Select(day => x[(staff.Id, day, ShiftCodes.Night)])) <= 3, gNight3);
             }
@@ -584,18 +672,18 @@ internal sealed class RosterModel
             if (nPrev > 0)
             {
                 int allowedNights = Math.Max(0, 3 - nPrev);
-                int window = Math.Min(days, allowedNights + 1);
+                int window = Math.Min(horizon, allowedNights + 1);
                 Add(LinearExpr.Sum(Enumerable.Range(1, window).Select(day => x[(staff.Id, day, ShiftCodes.Night)])) <= allowedNights, gNight3);
             }
 
             // 9. 밤 근무가 끝나면 이틀 연속 휴무(전월 말 밤 근무 포함)
             var gRest = Group($"night_rest_{staff.Id}", $"'{staff.Name}'의 밤 근무 뒤 이틀 휴무");
-            for (int d = 1; d < days; d++)
+            for (int d = 1; d < horizon; d++)
             {
                 var endNight = model.NewBoolVar($"end_night_{staff.Id}_{d}");
                 model.Add(endNight >= x[(staff.Id, d, ShiftCodes.Night)] - x[(staff.Id, d + 1, ShiftCodes.Night)]);
                 Add(x[(staff.Id, d + 1, ShiftCodes.Off)] >= endNight, gRest);
-                if (d + 2 <= days)
+                if (d + 2 <= horizon)
                 {
                     Add(x[(staff.Id, d + 2, ShiftCodes.Off)] >= endNight, gRest);
                 }
@@ -606,7 +694,7 @@ internal sealed class RosterModel
                 // 전월이 밤 근무로 끝났다: 1일에 밤 근무를 이어 가지 않으면 1일·2일 휴무.
                 var day1Night = x[(staff.Id, 1, ShiftCodes.Night)];
                 Add(x[(staff.Id, 1, ShiftCodes.Off)] >= 1 - day1Night, gRest);
-                if (days >= 2)
+                if (horizon >= 2)
                 {
                     Add(x[(staff.Id, 2, ShiftCodes.Off)] >= 1 - day1Night, gRest);
                 }
@@ -619,7 +707,7 @@ internal sealed class RosterModel
 
             // 10. 저녁 다음 날 낮 근무 금지(전월 마지막 날 포함)
             var gEd = Group($"e_to_d_{staff.Id}", $"'{staff.Name}'의 저녁 다음 날 낮 근무 금지");
-            for (int d = 1; d < days; d++)
+            for (int d = 1; d < horizon; d++)
             {
                 Add(x[(staff.Id, d, ShiftCodes.Evening)] + x[(staff.Id, d + 1, ShiftCodes.Day)] <= 1, gEd);
             }
@@ -636,7 +724,7 @@ internal sealed class RosterModel
         if (t1Newbies.Count > 0 && t2Newbies.Count > 0)
         {
             var g = Group("newbie_pairing", "1팀 신규와 2팀 신규가 같은 날 같은 근무를 하지 않기");
-            for (int d = 1; d <= days; d++)
+            for (int d = 1; d <= horizon; d++)
             {
                 foreach (var shift in ShiftCodes.WorkingShifts)
                 {

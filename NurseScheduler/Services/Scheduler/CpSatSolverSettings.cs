@@ -31,6 +31,17 @@ public static class CpSatSolverSettings
     public const double ConflictSearchBudget = 30.0;
 
     /// <summary>
+    /// 이번 달을 만들 때 다음 달에서 미리 보는 날 수. 연속 근무 규칙이 월초에 닿는 창은 최대 연속 근무일(4일) + 1일이고,
+    /// 밤 근무 뒤 이틀 휴무와 밤 3일 연속 한도는 그 안에 든다. 미리 보는 날은 근무표에 담지 않는다.
+    /// </summary>
+    public const int LookaheadDays = 5;
+
+    /// <summary>
+    /// 다음 달 첫 며칠까지 이어 갈 수 있는 첫 근무표를 찾는 단계의 계산량(결정적 시간). 다 쓰면 그 조건 없이 다시 찾는다.
+    /// </summary>
+    public const double LookaheadBudget = 10.0;
+
+    /// <summary>
     /// 첫 근무표를 찾은 뒤 공정성을 다듬는 단계의 계산량(결정적 시간). 첫 근무표를 찾는 단계에는 한도가 없다.
     /// </summary>
     public static double FairnessBudget(FairnessEffort effort) => effort switch
@@ -120,6 +131,12 @@ public static class CpSatSolverSettings
     /// <summary>첫 근무표를 찾는 단계: 목적함수 없이, 한도 없이 푼다(멈춤 버튼으로만 멈춘다).</summary>
     public static string BuildFeasibility(int randomSeed, int workers) =>
         $"random_seed:{randomSeed} num_workers:{workers}";
+
+    /// <summary>다음 달 첫 며칠까지 이어 갈 수 있는 첫 근무표를 찾는 단계: 계산량을 다 쓰면 끝나고, 그러면 그 조건 없이 다시 찾는다.</summary>
+    public static string BuildLookahead(int randomSeed, int workers, double deterministicBudget) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"random_seed:{randomSeed} max_deterministic_time:{deterministicBudget:0.0##} num_workers:{workers}");
 
     /// <summary>공정성 단계: 허용치 안에서 증명되거나 계산량을 다 쓰면 끝난다.</summary>
     public static string BuildFairness(int randomSeed, int workers, int absoluteGapLimit, double deterministicBudget) =>

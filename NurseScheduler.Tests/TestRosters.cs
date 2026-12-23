@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Google.OrTools.Sat;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Excel;
@@ -62,40 +63,45 @@ internal static class TestRosters
     private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
 
     /// <summary>
-    /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
-    /// 다음 달을 만들 수 없다.
+    /// 기본 직원의 2026년 <paramref name="month"/>월 근무표 가운데 마지막 7일이 <paramref name="ends"/>(직원 순서대로, O는 휴무)인 것.
+    /// 마지막 날들을 못 박아 어떤 탐색 순서로 풀어도 다음 달을 이어 갈 수 있는지가 같다.
     /// </summary>
-    public static ScheduleResult SolvedWithNextMonth(int month)
+    public static ScheduleResult SolvedEndingWith(int month, string[] ends)
     {
-        for (int seed = 42; seed < 52; seed++)
+        string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+        try
         {
-            var solved = Solved(month, seed);
-            List<StaffMemberEntity> staff;
-            string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
-            using (var db = new DatabaseService(path))
-            {
-                staff = db.GetAllStaff();
-            }
-
-            File.Delete(path);
-            var next = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+            using var db = new DatabaseService(path);
+            var staff = db.GetAllStaff();
+            int days = DateTime.DaysInMonth(2026, month);
+            var request = new ScheduleRequest
             {
                 Year = 2026,
-                Month = month + 1,
+                Month = month,
                 StaffMembers = staff,
                 LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
-                Carryover = staff.ToDictionary(
-                    s => s.Id,
-                    s => CarryoverCalculator.Calculate(s.Id, solved.Assignments[s.Id], DateTime.DaysInMonth(2026, month))),
-                Options = Repeatable(),
-            });
-            if (next.IsFeasible)
+            };
+            var built = RosterModel.Build(request, diagnosticMode: false);
+            for (int i = 0; i < staff.Count; i++)
             {
-                return solved;
+                for (int k = 0; k < 7; k++)
+                {
+                    string shift = ends[i][k] == 'O' ? ShiftCodes.Off : ends[i][k].ToString();
+                    built.Model.Add(built.X[(staff[i].Id, days - 6 + k, shift)] == 1);
+                }
             }
-        }
 
-        throw new InvalidOperationException("다음 달로 이어지는 근무표를 찾지 못했습니다.");
+            var solver = new CpSolver { StringParameters = "num_workers:1 stop_after_first_solution:true random_seed:1" };
+            var status = solver.Solve(built.Model);
+            Assert.True(status is CpSolverStatus.Feasible or CpSolverStatus.Optimal, status.ToString());
+            var assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
+            Assert.DoesNotContain(RosterValidator.ValidateRoster(2026, month, staff, assignments, [], request.LeaderNightDelegates, new Dictionary<uint, PreviousMonthCarryover>()), w => w.IsHardViolation);
+            return new ScheduleResult { Year = 2026, Month = month, IsFeasible = true, Assignments = assignments, StopReason = ScheduleStopReason.Balanced };
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     public static ScheduleResult Copy(ScheduleResult source) => new()
@@ -111,6 +117,7 @@ internal static class TestRosters
         StoppedByUser = source.StoppedByUser,
         IsFairnessSkipped = source.IsFairnessSkipped,
         StopReason = source.StopReason,
+        NextMonthNotGuaranteed = source.NextMonthNotGuaranteed,
         Seed = source.Seed,
     };
 
@@ -234,6 +241,9 @@ internal sealed class ControlledGenerator
 
     public int Calls => _calls;
 
+    /// <summary>마지막 호출이 받은 요청.</summary>
+    public ScheduleRequest? LastRequest { get; private set; }
+
     /// <summary>마지막 호출이 받은 진행 알림. 끝난 뒤에 늦게 알리는 경우를 흉내 내는 데 쓴다.</summary>
     public Action<ScheduleProgress>? LastProgress { get; private set; }
 
@@ -255,6 +265,7 @@ internal sealed class ControlledGenerator
 
     public ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
     {
+        LastRequest = request;
         LastProgress = onProgress;
         Interlocked.Increment(ref _calls); // 호출 수가 늘었으면 LastProgress도 이번 호출의 것이다.
         if (Intermediate is not null)

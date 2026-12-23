@@ -856,6 +856,51 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public void DescribeOutcome_WhenNextMonthIsNotGuaranteed_SaysWhatToCheck()
+    {
+        var result = new ScheduleResult { Year = 2026, Month = 12, IsFeasible = true, StopReason = ScheduleStopReason.EffortLimit, NextMonthNotGuaranteed = true };
+
+        Assert.Equal(
+            "정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다. 다만 1월 1~5일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다. " +
+            "이대로면 1월 근무표를 만들지 못할 수 있으니, 1월 희망 휴무와 추가 밤 근무자를 확인하고 다시 만들어 보세요.",
+            RosterViewModel.DescribeOutcome(result));
+    }
+
+    [Fact]
+    public async Task Generate_WhenNextMonthIsNotGuaranteed_SavesAndTellsTheUser()
+    {
+        var gen = new ControlledGenerator { Result = TestRosters.Solved(Month) };
+        gen.Result.NextMonthNotGuaranteed = true;
+        var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.False(vm.HasError);
+        Assert.NotEmpty(Saved());
+        Assert.Contains("6월 1~5일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_GivesTheSolverTheWantedOffsOfTheNextMonthToo()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+        uint worker = vm.StaffList[0].Id;
+        var shifts = TestRosters.Solved(Month).Assignments[worker]; // 정해 둔 결과가 이미 쉬는 날을 희망 휴무로 정한다.
+        int off = Enumerable.Range(2, 29).First(d => shifts[d] == ShiftCodes.Off && shifts[d - 1] != ShiftCodes.Night);
+        _db.SetWantedOff(worker, Year, Month, off);
+        _db.SetWantedOff(worker, Year, Month + 1, 2);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal([(Month, off), (Month + 1, 2)], gen.LastRequest!.WantedRequests.Select(w => (w.Month, w.Day)).Order());
+        Assert.False(vm.HasError, vm.StatusMessage); // 다음 달 희망 휴무가 섞여도 이번 달 변경 감지는 이번 달 것만 본다.
+        Assert.NotEmpty(Saved());
+    }
+
+    [Fact]
     public async Task Generate_ProgressThatArrivesAfterTheEnd_IsIgnored()
     {
         var gen = new ControlledGenerator();
@@ -1163,10 +1208,14 @@ public class AutoSaveTests : IDisposable
     private static (string, int, int, int) Describe(PreviousMonthCarryover c) =>
         (string.Join(",", c.Last4DaysShifts), c.ConsecutiveWorkDaysAtMonthEnd, c.ConsecutiveNightsAtMonthEnd, c.OffDaysAfterLastNightAtMonthEnd);
 
+    // 4월 마지막 7일(직원 순서대로). 이 끝에서는 5월을 규칙대로 만들 수 있으므로 탐색 순서와 상관없이 같은 결과를 본다.
+    private static readonly string[] AprilEndsThatMayContinues =
+        ["ODOMDDD", "NNNOOEO", "OODDEOO", "DOENOOE", "EEOENNN", "DDDDODO", "MEOOENN", "OOEEOEE", "EONNNOO", "NNOODOD"];
+
     [Fact]
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
-        var generator = new ControlledGenerator { Result = TestRosters.SolvedWithNextMonth(4) };
+        var generator = new ControlledGenerator { Result = TestRosters.SolvedEndingWith(4, AprilEndsThatMayContinues) };
         var april = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = 4 };
         await Within(TestRosters.GenerateAsync(april));
         var staff = _db.GetAllStaff();
