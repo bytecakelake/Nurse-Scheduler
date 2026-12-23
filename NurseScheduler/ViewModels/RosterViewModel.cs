@@ -531,7 +531,7 @@ public partial class RosterViewModel : ViewModelBase
             Year = year,
             Month = month,
             StaffMembers = staff,
-            WantedRequests = _databaseService.GetWantedOffs(year, month),
+            WantedRequests = GetWantedOffsWithNextMonth(year, month),
             LeaderNightDelegates = SelectedNightDelegateIds(),
             Carryover = _databaseService.GetCarryover(year, month, staff),
             RandomSeed = RandomSeed
@@ -571,7 +571,7 @@ public partial class RosterViewModel : ViewModelBase
             changed.Add("직원 정보");
         }
 
-        if (!IsSameWantedOffs(request.WantedRequests, _databaseService.GetWantedOffs(year, month)))
+        if (!IsSameWantedOffs(request.WantedRequests.Where(w => w.Year == year && w.Month == month), _databaseService.GetWantedOffs(year, month)))
         {
             changed.Add("희망 휴무");
         }
@@ -662,6 +662,13 @@ public partial class RosterViewModel : ViewModelBase
         return string.Join("\n", lines);
     }
 
+    // 다음 달 첫 며칠을 이어 갈 수 있는지 볼 때 이미 입력된 다음 달 희망 휴무도 쓴다.
+    private List<WantedOffEntity> GetWantedOffsWithNextMonth(int year, int month)
+    {
+        var following = new DateTime(year, month, 1).AddMonths(1);
+        return [.. _databaseService.GetWantedOffs(year, month), .. _databaseService.GetWantedOffs(following.Year, following.Month)];
+    }
+
     private HashSet<uint> SelectedNightDelegateIds() =>
         NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
 
@@ -669,13 +676,25 @@ public partial class RosterViewModel : ViewModelBase
         before.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()
             .SequenceEqual(after.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order());
 
-    internal static string DescribeOutcome(ScheduleResult result) => result switch
+    internal static string DescribeOutcome(ScheduleResult result)
     {
-        { IsOptimal: true } => "가장 공정한 스케줄을 만들어 저장했습니다.",
-        { StopReason: ScheduleStopReason.Balanced } => "모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들어 저장했습니다.",
-        { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.",
-        _ => "정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다.",
-    };
+        string saved = result switch
+        {
+            { IsOptimal: true } => "가장 공정한 스케줄을 만들어 저장했습니다.",
+            { StopReason: ScheduleStopReason.Balanced } => "모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들어 저장했습니다.",
+            { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 저장했습니다.",
+            _ => "정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다.",
+        };
+
+        if (!result.NextMonthNotGuaranteed)
+        {
+            return saved;
+        }
+
+        int next = new DateTime(result.Year, result.Month, 1).AddMonths(1).Month;
+        return $"{saved} {next}월 1~{CpSatSolverSettings.LookaheadDays}일에 규칙을 지켜 이어 갈 수 있는 근무표를 찾지 못해 " +
+               $"이번 달만 규칙에 맞게 만들었습니다. {next}월을 만들 때 막힐 수 있으니 희망 휴무와 추가 밤 근무자를 확인해 주세요.";
+    }
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
         before.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays))

@@ -60,43 +60,6 @@ internal static class TestRosters
     // 작업 하나와 정해진 계산량으로 풀어 PC 속도와 상관없이 같은 근무표가 나온다.
     private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
 
-    /// <summary>
-    /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
-    /// 다음 달을 만들 수 없다.
-    /// </summary>
-    public static ScheduleResult SolvedWithNextMonth(int month)
-    {
-        for (int seed = 42; seed < 52; seed++)
-        {
-            var solved = Solved(month, seed);
-            List<StaffMemberEntity> staff;
-            string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
-            using (var db = new DatabaseService(path))
-            {
-                staff = db.GetAllStaff();
-            }
-
-            File.Delete(path);
-            var next = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
-            {
-                Year = 2026,
-                Month = month + 1,
-                StaffMembers = staff,
-                LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
-                Carryover = staff.ToDictionary(
-                    s => s.Id,
-                    s => CarryoverCalculator.Calculate(s.Id, solved.Assignments[s.Id], DateTime.DaysInMonth(2026, month))),
-                Options = Repeatable(),
-            });
-            if (next.IsFeasible)
-            {
-                return solved;
-            }
-        }
-
-        throw new InvalidOperationException("다음 달로 이어지는 근무표를 찾지 못했습니다.");
-    }
-
     public static ScheduleResult Copy(ScheduleResult source) => new()
     {
         Year = source.Year,
@@ -109,6 +72,7 @@ internal static class TestRosters
         IsOptimal = source.IsOptimal,
         StoppedByUser = source.StoppedByUser,
         StopReason = source.StopReason,
+        NextMonthNotGuaranteed = source.NextMonthNotGuaranteed,
         Seed = source.Seed,
     };
 
@@ -232,6 +196,9 @@ internal sealed class ControlledGenerator
 
     public int Calls => _calls;
 
+    /// <summary>마지막 호출이 받은 요청.</summary>
+    public ScheduleRequest? LastRequest { get; private set; }
+
     /// <summary>마지막 호출이 받은 진행 알림. 끝난 뒤에 늦게 알리는 경우를 흉내 내는 데 쓴다.</summary>
     public Action<ScheduleProgress>? LastProgress { get; private set; }
 
@@ -253,6 +220,7 @@ internal sealed class ControlledGenerator
 
     public ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
     {
+        LastRequest = request;
         LastProgress = onProgress;
         Interlocked.Increment(ref _calls); // 호출 수가 늘었으면 LastProgress도 이번 호출의 것이다.
         if (Intermediate is not null)

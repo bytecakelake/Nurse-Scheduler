@@ -853,6 +853,47 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public void DescribeOutcome_WhenNextMonthIsNotGuaranteed_SaysWhatToCheck()
+    {
+        var result = new ScheduleResult { Year = 2026, Month = 12, IsFeasible = true, StopReason = ScheduleStopReason.EffortLimit, NextMonthNotGuaranteed = true };
+
+        Assert.Equal(
+            "정해진 계산량 안에서 찾은 가장 공정한 스케줄을 저장했습니다. 1월 1~5일에 규칙을 지켜 이어 갈 수 있는 근무표를 찾지 못해 " +
+            "이번 달만 규칙에 맞게 만들었습니다. 1월을 만들 때 막힐 수 있으니 희망 휴무와 추가 밤 근무자를 확인해 주세요.",
+            RosterViewModel.DescribeOutcome(result));
+    }
+
+    [Fact]
+    public async Task Generate_WhenNextMonthIsNotGuaranteed_SavesAndTellsTheUser()
+    {
+        var gen = new ControlledGenerator { Result = TestRosters.Solved(Month) };
+        gen.Result.NextMonthNotGuaranteed = true;
+        var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.False(vm.HasError);
+        Assert.NotEmpty(Saved());
+        Assert.Contains("6월 1~5일에 규칙을 지켜 이어 갈 수 있는 근무표를 찾지 못해", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_GivesTheSolverTheWantedOffsOfTheNextMonthToo()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+        uint worker = vm.StaffList[0].Id;
+        _db.SetWantedOff(worker, Year, Month, 3);
+        _db.SetWantedOff(worker, Year, Month + 1, 2);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal([(Month, 3), (Month + 1, 2)], gen.LastRequest!.WantedRequests.Select(w => (w.Month, w.Day)).Order());
+    }
+
+    [Fact]
     public async Task Generate_ProgressThatArrivesAfterTheEnd_IsIgnored()
     {
         var gen = new ControlledGenerator();
@@ -1163,7 +1204,7 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
-        var generator = new ControlledGenerator { Result = TestRosters.SolvedWithNextMonth(4) };
+        var generator = new ControlledGenerator { Result = TestRosters.Solved(4) };
         var april = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = 4 };
         await Within(TestRosters.GenerateAsync(april));
         var staff = _db.GetAllStaff();
