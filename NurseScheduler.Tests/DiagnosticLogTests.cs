@@ -331,6 +331,7 @@ public sealed class DiagnosticLogTests : IDisposable
 
         var lines = Lines();
         Assert.Matches(@" INFO app\.start pid=\d+ version=\S+ os=.+ arch=\w+ cpus=\d+$", lines[0]);
+        Assert.EndsWith($" cpus={Environment.ProcessorCount}", lines[0]);
         Assert.DoesNotContain(Environment.MachineName, AllText().Replace("os=", string.Empty), StringComparison.OrdinalIgnoreCase);
         Assert.EndsWith(" INFO app.exit pid=" + Environment.ProcessId + " code=0", lines[1]);
     }
@@ -369,6 +370,21 @@ public sealed class DiagnosticLogTests : IDisposable
         {
             Assert.DoesNotContain(secret, line);
         }
+    }
+
+    private sealed class WithHResult : Exception
+    {
+        public WithHResult(int hresult) => HResult = hresult;
+    }
+
+    [Fact]
+    public void HResultIsAlwaysEightHexDigits()
+    {
+        using var log = Open();
+        log.Error("failure", new WithHResult(0x2A));
+        Assert.True(log.Flush());
+
+        Assert.Contains(" ex0.hresult=0x0000002A ", Assert.Single(Lines()));
     }
 
     [Fact]
