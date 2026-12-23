@@ -157,6 +157,7 @@ public class RosterExcelService
     /// <summary>
     /// 월간 근무표 엑셀 파일을 읽는다. 기존 직원과 맞는 행의 근무만 가져오고 직원 정보는 건드리지 않는다.
     /// 파일에 월 정보가 없어서 날짜 열 수(1일~N일)가 선택한 달의 일수와 같은지로만 다른 달의 파일을 걸러낸다.
+    /// 행은 ID로 직원을 찾되, 같은 행의 이름이 다른 직원을 가리키면 다른 PC에서 만든 파일일 수 있어 가져오지 않는다.
     /// 읽을 수 없는 파일이거나 쓸 만한 행이 없으면 <see cref="RosterImportException"/>을 던지고,
     /// 일부만 건너뛰었으면 건너뛴 내용을 결과에 담아 돌려준다.
     /// </summary>
@@ -167,56 +168,91 @@ public class RosterExcelService
         IReadOnlyList<StaffMemberEntity> staffMembers)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
-        var staffByName = staffMembers.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().Id);
+        var staffByName = staffMembers.ToLookup(s => s.Name);
         var staffById = staffMembers.ToDictionary(s => s.Id);
 
-        List<IDictionary<string, object?>> rows = ReadRows(filePath);
-
-        ValidateColumns(rows, daysInMonth);
+        var rows = ReadRows(filePath);
+        var columns = ReadColumns(rows, daysInMonth);
 
         var assignments = new Dictionary<uint, Dictionary<int, string>>();
         var unmatchedRows = new List<string>();
+        var conflictRows = new List<string>();
+        var ambiguousRows = new List<string>();
+        var renamedRows = new List<string>();
         var duplicateRows = new List<string>();
         var unknownCodes = new List<string>();
 
-        foreach (var row in rows)
+        for (int index = 1; index < rows.Count; index++)
         {
-            string? idText = CellText(row, "ID")?.Trim();
-            string name = CellText(row, "이름")?.Trim() ?? string.Empty;
+            var row = rows[index];
+            int excelRow = index + 1;
 
-            // 빈 행과 내보내기가 맨 아래에 붙이는 일별 집계 행은 직원 행이 아니다.
-            if ((string.IsNullOrEmpty(idText) && string.IsNullOrEmpty(name)) || name.StartsWith(SummaryRowPrefix, StringComparison.Ordinal))
+            // 모든 칸이 빈 행만 빈 행이다. 근무만 있고 이름·ID가 없는 행은 아래에서 알린다.
+            if (row.Values.All(value => string.IsNullOrWhiteSpace(value?.ToString())))
             {
                 continue;
             }
 
-            uint? matchedStaffId = null;
-            if (uint.TryParse(idText, out uint id) && staffById.ContainsKey(id))
-            {
-                matchedStaffId = id;
-            }
-            else if (staffByName.TryGetValue(name, out uint foundId))
-            {
-                matchedStaffId = foundId;
-            }
+            string? idText = CellText(row, columns.Id)?.Trim();
+            string name = CellText(row, columns.Name)?.Trim() ?? string.Empty;
 
-            if (matchedStaffId is not uint staffId)
+            // 내보내기가 맨 아래에 붙이는 일별 집계 행은 직원 행이 아니다.
+            if (name.StartsWith(SummaryRowPrefix, StringComparison.Ordinal))
             {
-                unmatchedRows.Add(string.IsNullOrEmpty(name) ? $"ID {idText}" : name);
                 continue;
             }
 
-            string staffName = staffById[staffId].Name;
-            if (assignments.ContainsKey(staffId))
+            if (string.IsNullOrEmpty(idText) && string.IsNullOrEmpty(name))
             {
-                duplicateRows.Add(staffName);
+                unmatchedRows.Add($"엑셀 {excelRow}행(이름·ID 없음)");
+                continue;
+            }
+
+            StaffMemberEntity? staff = null;
+            if (uint.TryParse(idText, out uint id) && staffById.TryGetValue(id, out var byId))
+            {
+                var sameName = staffByName[name].ToList();
+                if (name.Length > 0 && sameName.Count > 0 && !sameName.Contains(byId))
+                {
+                    // 같은 ID가 다른 사람의 것이다. 어느 쪽이 맞는지 알 수 없으므로 아무도 건드리지 않는다.
+                    conflictRows.Add($"엑셀 {excelRow}행 {name}(ID {id}는 {byId.Name})");
+                    continue;
+                }
+
+                staff = byId;
+                if (name.Length > 0 && sameName.Count == 0)
+                {
+                    renamedRows.Add($"엑셀 {excelRow}행 {name}→{byId.Name}");
+                }
+            }
+            else
+            {
+                var sameName = staffByName[name].ToList();
+                if (sameName.Count > 1)
+                {
+                    ambiguousRows.Add($"엑셀 {excelRow}행 {name}");
+                    continue;
+                }
+
+                staff = sameName.FirstOrDefault();
+            }
+
+            if (staff is null)
+            {
+                unmatchedRows.Add(string.IsNullOrEmpty(name) ? $"엑셀 {excelRow}행(ID {idText})" : $"엑셀 {excelRow}행 {name}");
+                continue;
+            }
+
+            if (assignments.ContainsKey(staff.Id))
+            {
+                duplicateRows.Add($"엑셀 {excelRow}행 {staff.Name}");
                 continue;
             }
 
             var dayMap = new Dictionary<int, string>();
             for (int day = 1; day <= daysInMonth; day++)
             {
-                string raw = CellText(row, $"{day}일")?.Trim().ToUpperInvariant() ?? string.Empty;
+                string raw = CellText(row, columns.Days[day])?.Trim().ToUpperInvariant() ?? string.Empty;
                 if (raw == string.Empty || raw == "/")
                 {
                     dayMap[day] = ShiftCodes.Off;
@@ -229,33 +265,41 @@ public class RosterExcelService
                 {
                     // 알 수 없는 코드는 휴무로 두되 사용자에게 알린다.
                     dayMap[day] = ShiftCodes.Off;
-                    unknownCodes.Add($"{staffName} {day}일 '{raw}'");
+                    unknownCodes.Add($"{staff.Name} {day}일 '{raw}'");
                 }
             }
 
-            assignments[staffId] = dayMap;
+            assignments[staff.Id] = dayMap;
         }
 
         if (assignments.Count == 0)
         {
-            throw new RosterImportException(unmatchedRows.Count == 0
+            int skipped = unmatchedRows.Count + conflictRows.Count + ambiguousRows.Count;
+            throw new RosterImportException(skipped == 0
                 ? "파일에 직원 행이 없어 불러오지 않았습니다."
-                : $"파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 {unmatchedRows.Count}개)");
+                : $"파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 {skipped}개)");
         }
 
         return new RosterImportResult(
             assignments,
             unmatchedRows,
+            conflictRows,
+            ambiguousRows,
+            renamedRows,
             duplicateRows,
             unknownCodes,
             staffMembers.Where(s => !assignments.ContainsKey(s.Id)).ToList());
     }
 
-    private static string? CellText(IDictionary<string, object?> row, string key) =>
-        row.TryGetValue(key, out var value) ? value?.ToString() : null;
+    private static string? CellText(IDictionary<string, object?> row, string? column) =>
+        column is not null && row.TryGetValue(column, out var value) ? value?.ToString() : null;
 
     private const string SummaryRowPrefix = "일일 ";
 
+    // 근무표가 이만큼 길 수는 없다. 엉뚱한 큰 파일을 끝까지 읽느라 멈춘 것처럼 보이지 않게 여기서 멈춘다.
+    private const int MaxRows = 1000;
+
+    // 머리글 행을 포함한 모든 행을 열 문자(A, B, ...)를 키로 읽는다. 머리글만 있는 파일도 머리글을 읽을 수 있다.
     private static List<IDictionary<string, object?>> ReadRows(string filePath)
     {
         try
@@ -264,8 +308,13 @@ public class RosterExcelService
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var rows = new List<IDictionary<string, object?>>();
             // NativeAOT에서는 dynamic 바인딩이 실패하므로 object로 받아 형식을 확인한다.
-            foreach (object? item in MiniExcel.Query(stream, useHeaderRow: true))
+            foreach (object? item in MiniExcel.Query(stream, useHeaderRow: false))
             {
+                if (rows.Count > MaxRows)
+                {
+                    throw new RosterImportException($"행이 {MaxRows:N0}개를 넘어 근무표 파일로 보지 않고 읽기를 멈췄습니다.");
+                }
+
                 if (item is IDictionary<string, object?> row)
                 {
                     rows.Add(row);
@@ -274,38 +323,62 @@ public class RosterExcelService
 
             return rows;
         }
-        catch (Exception e) when (e is not (IOException or UnauthorizedAccessException))
+        catch (Exception e) when (e is not (IOException or UnauthorizedAccessException or RosterImportException))
         {
             throw new RosterImportException("엑셀(.xlsx) 파일이 아니거나 손상되어 읽을 수 없습니다.", e);
         }
     }
 
-    // 이름·ID 열과 1일부터 이어지는 날짜 열이 있어야 하고, 날짜 열 수가 선택한 달의 일수와 같아야 한다.
-    private static void ValidateColumns(List<IDictionary<string, object?>> rows, int daysInMonth)
+    private sealed record Columns(string? Name, string? Id, IReadOnlyDictionary<int, string> Days);
+
+    // 머리글의 앞뒤 공백과 ID의 대소문자는 무시한다. 이름·ID 열 중 하나와 1일부터 이어지는 날짜 열이 있어야 하고,
+    // 날짜 열 수가 선택한 달의 일수와 같아야 한다.
+    private static Columns ReadColumns(List<IDictionary<string, object?>> rows, int daysInMonth)
     {
-        var headers = rows.SelectMany(row => row.Keys).ToHashSet();
-        if (!headers.Contains("이름") && !headers.Contains("ID"))
+        if (rows.Count == 0)
+        {
+            throw new RosterImportException("파일이 비어 있어 근무표 파일로 읽을 수 없습니다.");
+        }
+
+        string? nameColumn = null;
+        string? idColumn = null;
+        var dayColumns = new Dictionary<int, string>();
+        foreach (var (column, value) in rows[0])
+        {
+            string header = value?.ToString()?.Trim() ?? string.Empty;
+            if (header == "이름")
+            {
+                nameColumn ??= column;
+            }
+            else if (header.Equals("ID", StringComparison.OrdinalIgnoreCase))
+            {
+                idColumn ??= column;
+            }
+            else if (header.EndsWith('일') && int.TryParse(header.AsSpan(0, header.Length - 1), out int day) && day >= 1)
+            {
+                if (!dayColumns.TryAdd(day, column))
+                {
+                    throw new RosterImportException($"'{day}일' 열이 두 번 이상 있어 어느 열이 맞는지 알 수 없어 불러오지 않았습니다.");
+                }
+            }
+        }
+
+        if (nameColumn is null && idColumn is null)
         {
             throw new RosterImportException("'이름' 또는 'ID' 열이 없어 근무표 파일로 읽을 수 없습니다.");
         }
 
-        var days = headers
-            .Where(header => header.EndsWith('일') && int.TryParse(header.AsSpan(0, header.Length - 1), out _))
-            .Select(header => int.Parse(header.AsSpan(0, header.Length - 1)))
-            .Where(day => day >= 1)
-            .Distinct()
-            .Order()
-            .ToList();
-
-        if (days.Count == 0 || !days.SequenceEqual(Enumerable.Range(1, days.Count)))
+        if (dayColumns.Count == 0 || !dayColumns.Keys.Order().SequenceEqual(Enumerable.Range(1, dayColumns.Count)))
         {
             throw new RosterImportException("'1일', '2일'처럼 1일부터 이어지는 날짜 열이 없어 근무표 파일로 읽을 수 없습니다.");
         }
 
-        if (days.Count != daysInMonth)
+        if (dayColumns.Count != daysInMonth)
         {
-            throw new RosterImportException($"파일은 {days.Count}일까지 있는데 선택한 달은 {daysInMonth}일까지여서 다른 달의 파일로 보고 불러오지 않았습니다.");
+            throw new RosterImportException($"파일은 {dayColumns.Count}일까지 있는데 선택한 달은 {daysInMonth}일까지여서 다른 달의 파일로 보고 불러오지 않았습니다.");
         }
+
+        return new Columns(nameColumn, idColumn, dayColumns);
     }
 }
 
@@ -313,6 +386,9 @@ public class RosterExcelService
 public sealed record RosterImportResult(
     Dictionary<uint, Dictionary<int, string>> Assignments,
     IReadOnlyList<string> UnmatchedRows,
+    IReadOnlyList<string> ConflictRows,
+    IReadOnlyList<string> AmbiguousRows,
+    IReadOnlyList<string> RenamedRows,
     IReadOnlyList<string> DuplicateRows,
     IReadOnlyList<string> UnknownCodes,
     IReadOnlyList<StaffMemberEntity> MissingStaff);
