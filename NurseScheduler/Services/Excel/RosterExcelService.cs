@@ -164,7 +164,7 @@ public class RosterExcelService
     /// 읽을 수 없는 파일이거나 쓸 만한 행이 없으면 <see cref="RosterImportException"/>을 던지고,
     /// 일부만 건너뛰었으면 건너뛴 내용을 결과에 담아 돌려준다.
     /// </summary>
-    public RosterImportResult ImportScheduleFromExcel(
+    public virtual RosterImportResult ImportScheduleFromExcel(
         string filePath,
         int year,
         int month,

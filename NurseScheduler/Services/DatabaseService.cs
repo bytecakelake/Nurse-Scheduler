@@ -6,6 +6,7 @@ using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
+using SQLite.Framework.Extensions;
 
 namespace NurseScheduler.Services;
 
@@ -106,7 +107,7 @@ public class DatabaseService : IDisposable
         {
             _db.Table<StaffMemberEntity>().Remove(staff);
 
-            // Clean up related wanted-off and confirmed schedule records
+            // Clean up related wanted-off and saved schedule records
             var wanted = _db.Table<WantedOffEntity>().Where(w => w.StaffMemberId == id).ToList();
             foreach (var w in wanted)
             {
@@ -174,7 +175,7 @@ public class DatabaseService : IDisposable
         }
     }
 
-    public List<ConfirmedScheduleEntity> GetConfirmedSchedule(int year, int month)
+    public virtual List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month)
     {
         return _db.Table<ConfirmedScheduleEntity>()
             .Where(c => c.Year == year && c.Month == month)
@@ -183,42 +184,39 @@ public class DatabaseService : IDisposable
             .ToList();
     }
 
-    public void SaveConfirmedSchedule(
-        int year,
-        int month,
-        Dictionary<uint, Dictionary<int, string>> assignments,
-        Dictionary<uint, HashSet<int>>? manualEdits = null)
+    public bool HasSavedSchedule(int year, int month)
     {
-        // Delete existing confirmed schedule for this month
-        var existing = _db.Table<ConfirmedScheduleEntity>()
+        return _db.Table<ConfirmedScheduleEntity>().Any(c => c.Year == year && c.Month == month);
+    }
+
+    /// <summary>
+    /// 그 달의 근무표를 새 근무표로 바꿔 저장한다. 지우기와 넣기를 한 트랜잭션으로 처리하므로
+    /// 도중에 실패하면 기존 근무표가 그대로 남고 예외가 호출한 쪽으로 전달된다.
+    /// </summary>
+    public virtual void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
+    {
+        using var transaction = _db.BeginTransaction();
+
+        _db.Table<ConfirmedScheduleEntity>()
             .Where(c => c.Year == year && c.Month == month)
-            .ToList();
+            .ExecuteDelete();
 
-        foreach (var item in existing)
-        {
-            _db.Table<ConfirmedScheduleEntity>().Remove(item);
-        }
-
-        // Insert new records
         foreach (var (staffId, dayMap) in assignments)
         {
             foreach (var (day, shiftCode) in dayMap)
             {
-                bool isManual = manualEdits != null &&
-                                manualEdits.TryGetValue(staffId, out var days) &&
-                                days.Contains(day);
-
                 _db.Table<ConfirmedScheduleEntity>().Add(new ConfirmedScheduleEntity
                 {
                     Year = year,
                     Month = month,
                     StaffMemberId = staffId,
                     Day = day,
-                    ShiftCode = shiftCode,
-                    IsManualEdit = isManual
+                    ShiftCode = shiftCode
                 });
             }
         }
+
+        transaction.Commit();
     }
 
     /// <summary>사용자가 바꾼 근무 코드 색(코드 → 저장된 값). 값이 올바른지는 읽는 쪽에서 확인한다.</summary>
@@ -259,7 +257,7 @@ public class DatabaseService : IDisposable
     }
 
     /// <summary>
-    /// Computes carryover context from the previous month's confirmed schedule.
+    /// Computes carryover context from the previous month's saved schedule.
     /// </summary>
     public Dictionary<uint, PreviousMonthCarryover> GetCarryover(int targetYear, int targetMonth, IEnumerable<StaffMemberEntity> staffMembers)
     {
@@ -267,7 +265,7 @@ public class DatabaseService : IDisposable
         int prevMonth = targetMonth == 1 ? 12 : targetMonth - 1;
         int prevMonthDays = DateTime.DaysInMonth(prevYear, prevMonth);
 
-        var prevSchedule = GetConfirmedSchedule(prevYear, prevMonth);
+        var prevSchedule = GetSavedSchedule(prevYear, prevMonth);
         var staffScheduleMap = prevSchedule
             .GroupBy(c => c.StaffMemberId)
             .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c.ShiftCode));

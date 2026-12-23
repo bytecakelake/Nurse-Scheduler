@@ -108,6 +108,8 @@ public class UpdateViewModelTests
         vm.RequestInstallCommand.Execute(null);
         Assert.True(vm.IsConfirming);
         Assert.False(vm.CanOfferInstall);
+        Assert.Contains("저장된 근무표는 그대로 남지만", vm.Message);
+        Assert.DoesNotContain("확정", vm.Message);
         Assert.Equal(0, updater.Downloads);
 
         vm.CancelInstallCommand.Execute(null);

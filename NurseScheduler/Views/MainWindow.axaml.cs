@@ -1,10 +1,9 @@
 using System;
 using Avalonia.Controls;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
-using Avalonia.VisualTree;
+using Avalonia.Threading;
 using NurseScheduler.ViewModels;
 
 namespace NurseScheduler.Views;
@@ -15,9 +14,39 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // 칸과 색 입력칸의 글자는 포커스를 잃을 때나 Enter에 뷰모델로 넘어간다. 아래 두 처리기는 입력 방식과 글자 표시만 맡는다.
-        AddHandler(KeyDownEvent, CellKeyDown, RoutingStrategies.Tunnel);
-        AddHandler(LostFocusEvent, CellLostFocus);
+        // 색 입력칸은 포커스를 잃거나 Enter를 누를 때 반영한다.
+        AddHandler(KeyDownEvent, HexInputKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(LostFocusEvent, HexInputLostFocus);
+
+        // 대화상자 밖에서 마지막으로 포커스를 받은 칸을 기억해 두었다가, 대화상자가 닫히면 그곳으로 돌아온다.
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (!PromptScrim.IsVisible && e.Source is InputElement element)
+            {
+                _opener = element;
+                _openerFocusMethod = ((FocusChangedEventArgs)e).NavigationMethod;
+            }
+        });
+
+        // 대화상자가 뜨면 기본 동작인 취소 버튼에 포커스를 둔다. Enter와 Esc가 모두 취소가 된다.
+        // 키보드로 옮겨 온 것처럼 포커스 표시를 보여야 어디에 있는지 알 수 있다.
+        PromptScrim.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty)
+            {
+                return;
+            }
+
+            if (PromptScrim.IsVisible)
+            {
+                PromptCancelButton.Focus(NavigationMethod.Tab);
+            }
+            else
+            {
+                // 탭 안이 다시 켜진 뒤에 포커스를 돌려줘야 하므로 한 박자 늦춘다.
+                Dispatcher.UIThread.Post(() => _opener?.Focus(_openerFocusMethod));
+            }
+        };
 
         // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
         DataContextChanged += (_, _) =>
@@ -33,40 +62,23 @@ public partial class MainWindow : Window
     }
 
     private ShiftColorsViewModel? _colors;
+    private InputElement? _opener;
+    private NavigationMethod _openerFocusMethod;
 
     private void ApplyShiftColors() => ShiftBrushes.Apply(_colors!.Palette);
 
-    // Enter로 입력을 반영하고 같은 행의 다음 날 칸으로 옮긴다. 마지막 날이면 포커스는 그대로 둔다.
-    // 포커스 이동을 화면 탐색에 맡기면 경고 목록이나 탭 버튼으로 가 버려 다음 Enter가 근무표를 잃게 한다.
-    private void CellKeyDown(object? sender, KeyEventArgs e)
+    private static void HexInputKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && e.Source is TextBox { DataContext: RosterCellViewModel cell } box)
-        {
-            BindingOperations.GetBindingExpressionBase(box, TextBox.TextProperty)?.UpdateSource();
-            box.Text = cell.DisplayShiftCode;
-            if (box.FindAncestorOfType<ItemsControl>() is { } cells &&
-                cells.ContainerFromIndex(cells.IndexFromContainer(cells.ContainerFromItem(cell)!) + 1) is { } next)
-            {
-                next.FindDescendantOfType<TextBox>()?.Focus(NavigationMethod.Tab);
-            }
-
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
+        if (e.Key == Key.Enter && e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
         {
             row.CommitHexInput();
             e.Handled = true;
         }
     }
 
-    // 뷰모델이 입력을 받아들이지 않았거나 대소문자만 다르게 받아들여도 저장된 값을 다시 보여 준다.
-    private void CellLostFocus(object? sender, RoutedEventArgs e)
+    private static void HexInputLostFocus(object? sender, RoutedEventArgs e)
     {
-        if (e.Source is TextBox { DataContext: RosterCellViewModel cell } box)
-        {
-            box.Text = cell.DisplayShiftCode;
-        }
-        else if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
+        if (e.Source is TextBox { DataContext: ShiftColorRowViewModel row })
         {
             row.CommitHexInput();
         }
@@ -75,7 +87,7 @@ public partial class MainWindow : Window
     private async void ExportToExcelClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainViewModel mainViewModel ||
-            !mainViewModel.RosterVm.HasCandidate)
+            !mainViewModel.RosterVm.HasRoster)
         {
             return;
         }

@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>뷰모델 테스트가 쓰는 근무표와 대기 도구. 솔버는 월마다 한 번만 돌린다.</summary>
+internal static class TestRosters
+{
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<(int Month, int Seed), ScheduleResult> SolvedByMonth = [];
+
+    /// <summary>기본 직원(희망 휴무 없음, 전월 없음)의 2026년 <paramref name="month"/>월 근무표. 규칙을 모두 지키고, 시드가 다르면 배치도 다르다.</summary>
+    public static ScheduleResult Solved(int month, int seed = 42)
+    {
+        lock (Gate)
+        {
+            if (!SolvedByMonth.TryGetValue((month, seed), out var solved))
+            {
+                string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+                try
+                {
+                    using var db = new DatabaseService(path);
+                    var staff = db.GetAllStaff();
+                    solved = new CpSatSchedulerEngine { MaxTimeInSeconds = 8 }.GenerateSchedule(new ScheduleRequest
+                    {
+                        Year = 2026,
+                        Month = month,
+                        StaffMembers = staff,
+                        LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+                        Carryover = db.GetCarryover(2026, month, staff),
+                        RandomSeed = seed,
+                    });
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
+
+                Assert.True(solved.IsFeasible);
+                Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
+                SolvedByMonth[(month, seed)] = solved;
+            }
+
+            return Copy(solved);
+        }
+    }
+
+    /// <summary>
+    /// 다음 달까지 이어서 만들 수 있는 근무표. 규칙을 모두 지킨 달이라도 월말에 쉬어야 하는 사람이 한 팀에 몰리면
+    /// 다음 달을 만들 수 없고, 어떤 월말이 나오는지는 실행 속도에 따라 다르다.
+    /// </summary>
+    public static ScheduleResult SolvedWithNextMonth(int month)
+    {
+        for (int seed = 42; seed < 52; seed++)
+        {
+            var solved = Solved(month, seed);
+            List<StaffMemberEntity> staff;
+            string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+            using (var db = new DatabaseService(path))
+            {
+                staff = db.GetAllStaff();
+            }
+
+            File.Delete(path);
+            var next = new CpSatSchedulerEngine { MaxTimeInSeconds = 5 }.GenerateSchedule(new ScheduleRequest
+            {
+                Year = 2026,
+                Month = month + 1,
+                StaffMembers = staff,
+                LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+                Carryover = staff.ToDictionary(
+                    s => s.Id,
+                    s => CarryoverCalculator.Calculate(s.Id, solved.Assignments[s.Id], DateTime.DaysInMonth(2026, month))),
+            });
+            if (next.IsFeasible)
+            {
+                return solved;
+            }
+        }
+
+        throw new InvalidOperationException("다음 달로 이어지는 근무표를 찾지 못했습니다.");
+    }
+
+    public static ScheduleResult Copy(ScheduleResult source) => new()
+    {
+        Year = source.Year,
+        Month = source.Month,
+        IsFeasible = source.IsFeasible,
+        ErrorMessage = source.ErrorMessage,
+        DiagnosticBottlenecks = [.. source.DiagnosticBottlenecks],
+        Assignments = source.Assignments.ToDictionary(pair => pair.Key, pair => new Dictionary<int, string>(pair.Value)),
+        Warnings = [.. source.Warnings],
+        IsOptimal = source.IsOptimal,
+        IsFairnessSkipped = source.IsFairnessSkipped,
+        StoppedByUser = source.StoppedByUser,
+    };
+
+    public static async Task WaitUntil(Func<bool> condition)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), "기다리던 상태가 되지 않았습니다.");
+            await Task.Delay(5);
+        }
+    }
+
+    /// <summary>묻는 창이 뜨기를 기다렸다가 대답한다.</summary>
+    public static async Task AnswerPromptAsync(RosterViewModel vm, bool accept)
+    {
+        await WaitUntil(() => vm.IsPromptOpen);
+        (accept ? vm.AcceptPromptCommand : vm.CancelPromptCommand).Execute(null);
+    }
+
+    /// <summary>
+    /// 파일을 불러온다. <paramref name="accept"/>가 null이면 묻지 않아야 하고, 그렇지 않으면 묻는 창에 그 대답을 한다
+    /// (저장된 근무표가 없어 묻지 않으면 그대로 끝난다).
+    /// </summary>
+    public static async Task ImportAsync(RosterViewModel vm, string path, bool? accept)
+    {
+        var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await WaitUntil(() => running.IsCompleted || vm.IsPromptOpen);
+        if (vm.IsPromptOpen)
+        {
+            (accept == true ? vm.AcceptPromptCommand : vm.CancelPromptCommand).Execute(null);
+            await running;
+            Assert.True(accept.HasValue, "묻지 않아야 하는 불러오기에서 물었습니다.");
+            return;
+        }
+
+        await running;
+    }
+}
+
+/// <summary>화면 스레드처럼 await 뒤의 코드를 모아 두었다가, 꺼내 실행할 때만 이어 간다.</summary>
+internal sealed class QueuedContext : SynchronizationContext
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = [];
+
+    public override void Post(SendOrPostCallback d, object? state) => _queue.Add(() => d(state));
+
+    public void RunUntil(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
+            next!();
+        }
+    }
+
+    /// <summary>지금 쌓여 있는 코드를 모두 실행한다. 기다리지 않는다.</summary>
+    public void RunPending()
+    {
+        while (_queue.TryTake(out var next))
+        {
+            next();
+        }
+    }
+}
+
+/// <summary>허락할 때까지 파일 읽기를 붙잡아 두어, 읽는 중인 상태를 확인할 수 있게 한다.</summary>
+internal sealed class HeldExcelService : RosterExcelService
+{
+    private readonly ManualResetEventSlim _release = new();
+
+    public void Let() => _release.Set();
+
+    public override RosterImportResult ImportScheduleFromExcel(string filePath, int year, int month, IReadOnlyList<StaffMemberEntity> staffMembers)
+    {
+        Assert.True(_release.Wait(TimeSpan.FromSeconds(30)));
+        return base.ImportScheduleFromExcel(filePath, year, month, staffMembers);
+    }
+}
+
+/// <summary>솔버를 대신해 정해 둔 결과를 돌려주고, 필요하면 멈춰 세워 계산 중 상태를 만든다.</summary>
+internal sealed class ControlledGenerator
+{
+    private readonly ManualResetEventSlim _release = new(initialState: true);
+    private bool _untilStopped;
+    private int _calls;
+
+    /// <summary>돌려줄 결과. 없으면 요청한 달의 규칙을 지키는 근무표다.</summary>
+    public ScheduleResult? Result { get; set; }
+
+    /// <summary>끝내기 전에 솔버의 중간 결과로 알릴 근무표.</summary>
+    public Dictionary<uint, Dictionary<int, string>>? Intermediate { get; set; }
+
+    public int Calls => _calls;
+
+    /// <summary>마지막 호출이 받은 진행 알림. 끝난 뒤에 늦게 알리는 경우를 흉내 내는 데 쓴다.</summary>
+    public Action<ScheduleProgress>? LastProgress { get; private set; }
+
+    /// <summary>다음 호출이 <see cref="Let"/>을 기다리게 한다.</summary>
+    public void Hold()
+    {
+        _untilStopped = false;
+        _release.Reset();
+    }
+
+    /// <summary>다음 호출이 멈추기 요청을 기다리게 한다. 멈추면 결과에 멈춤 표시를 달아 돌려준다.</summary>
+    public void HoldUntilStopped()
+    {
+        _untilStopped = true;
+        _release.Reset();
+    }
+
+    public void Let() => _release.Set();
+
+    public ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _calls);
+        LastProgress = onProgress;
+        if (Intermediate is not null)
+        {
+            onProgress(new ScheduleProgress { SolutionCount = 1, Assignments = Intermediate });
+        }
+
+        if (_untilStopped)
+        {
+            cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+        }
+        else
+        {
+            _release.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        var result = Result is null ? TestRosters.Solved(request.Month) : TestRosters.Copy(Result);
+        result.StoppedByUser = cancellationToken.IsCancellationRequested && result.IsFeasible;
+        return result;
+    }
+}

@@ -266,7 +266,7 @@ public class ShiftColorTests : IDisposable
         using (var old = new DatabaseService(path))
         {
             old.SetWantedOff(1, Year, Month, 3);
-            old.SaveConfirmedSchedule(Year, Month, new() { [1] = new() { [1] = ShiftCodes.Day } });
+            old.ReplaceSavedSchedule(Year, Month, new() { [1] = new() { [1] = ShiftCodes.Day } });
         }
 
         using (var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(path).Build()))
@@ -280,7 +280,7 @@ public class ShiftColorTests : IDisposable
         Assert.Empty(upgraded.GetShiftColors());
         Assert.NotEmpty(upgraded.GetAllStaff());
         Assert.Single(upgraded.GetWantedOffs(Year, Month));
-        Assert.Single(upgraded.GetConfirmedSchedule(Year, Month));
+        Assert.Single(upgraded.GetSavedSchedule(Year, Month));
         upgraded.SetShiftColor(ShiftCodes.Mid, Rgb("#112233"));
         Assert.Equal("#112233", upgraded.GetShiftColors()[ShiftCodes.Mid]);
     }
@@ -359,15 +359,24 @@ public class ShiftColorTests : IDisposable
         var vm = main.ColorsVm;
         var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
 
-        // 현재 색을 그대로 다시 입력한 경우
-        TypeHex(row, "x");
-        Assert.NotEmpty(vm.HexError);
-        row.CommitHexInput();
-        Assert.Empty(vm.HexError);
-
         // 다시 입력하기 시작한 경우
         TypeHex(row, "x");
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
         row.HexInput = "#1";
+        Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
+
+        // 그 행의 색을 견본이나 되돌리기로 바꾼 경우
+        TypeHex(row, "x");
+        row.ChooseSwatchCommand.Execute("#123456");
+        Assert.Empty(vm.HexError);
+        TypeHex(row, "x");
+        row.ResetCommand.Execute(null);
+        Assert.Empty(vm.HexError);
+
+        // 모두 기본색으로 되돌린 경우
+        TypeHex(row, "x");
+        vm.ResetAllCommand.Execute(null);
         Assert.Empty(vm.HexError);
 
         // 다른 탭에 다녀온 경우
@@ -375,6 +384,48 @@ public class ShiftColorTests : IDisposable
         main.SwitchToRosterTabCommand.Execute(null);
         main.SwitchToColorsTabCommand.Execute(null);
         Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
+    }
+
+    [Fact]
+    public void HexError_StaysWhenAnotherRowChangesOrIsLeft()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var night = vm.Rows.First(r => r.Code == ShiftCodes.Night);
+        var evening = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
+        TypeHex(night, "x");
+        string error = vm.HexError;
+        Assert.StartsWith("N: 'x'", error);
+
+        // 오류가 난 칸에서 Tab으로 나가며 다시 한 번 반영되는 경우
+        night.CommitHexInput();
+        Assert.Equal(error, vm.HexError);
+
+        // 다른 행의 견본이나 되돌리기를 누른 경우
+        evening.ChooseSwatchCommand.Execute("#123456");
+        Assert.Equal(error, vm.HexError);
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
+        evening.ResetCommand.Execute(null);
+        Assert.Equal(error, vm.HexError);
+
+        // 다른 행을 거쳐 지나가는 경우: 바꾸지 않고 나가거나 그 행에서 입력을 시작해도 N의 오류는 그대로다.
+        evening.CommitHexInput();
+        evening.HexInput = "#abcdef";
+        evening.CommitHexInput();
+        Assert.Equal(error, vm.HexError);
+        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
+
+        // 다른 행의 입력이 잘못되면 가장 최근 오류로 바뀌고, 그 오류도 그 행이 정한다.
+        TypeHex(evening, "빨강");
+        Assert.StartsWith("E: '빨강'", vm.HexError);
+        Assert.Equal(ShiftCodes.Evening, vm.HexErrorCode);
+        night.ChooseSwatchCommand.Execute("#654321");
+        Assert.StartsWith("E: '빨강'", vm.HexError);
+
+        // 오류가 난 행을 바꾸면 지워진다.
+        evening.ChooseSwatchCommand.Execute("#123456");
+        Assert.Empty(vm.HexError);
+        Assert.Empty(vm.HexErrorCode);
     }
 
     [Fact]
@@ -509,30 +560,26 @@ public class ShiftColorTests : IDisposable
         Assert.All(evening, c => Assert.True(c.UsesLightText));
         Assert.All(evening, c => Assert.Contains(c, changed));
         Assert.All(others.Where(c => c.ShiftCode is ShiftCodes.Day or ShiftCodes.Night), c => Assert.False(c.UsesLightText));
-
-        // 칸의 근무가 바뀌면 새 근무의 배경 기준으로 다시 판단한다.
-        evening[0].ShiftCode = ShiftCodes.Day;
-        Assert.False(evening[0].UsesLightText);
     }
 
     [Fact]
-    public async Task VisitingColorsTab_KeepsUnsavedRosterButStaffTabReloads()
+    public async Task VisitingColorsTab_ShowsTheSameSavedRosterAndStaffTabChangesAreApplied()
     {
         var main = new MainViewModel(() => { }, _db);
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = 5;
         await roster.GenerateScheduleCommand.ExecuteAsync(null);
-        var rows = roster.RosterRows;
-        Assert.NotEmpty(rows);
+        var shown = roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList();
+        Assert.NotEmpty(shown);
 
         main.SwitchToColorsTabCommand.Execute(null);
         TypeHex(main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night), "#101010");
         main.SwitchToRosterTabCommand.Execute(null);
 
         Assert.True(main.IsRosterTab);
-        Assert.Same(rows, roster.RosterRows);
-        Assert.True(roster.IsUnconfirmedCandidate);
+        Assert.True(roster.HasRoster);
+        Assert.Equal(shown, roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList());
 
         // 직원 탭에서 바꾼 내용은 색상 탭을 거쳐 돌아와도 반영한다.
         main.SwitchToStaffTabCommand.Execute(null);
@@ -545,43 +592,17 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
-    public void VisitingWantedOffTab_ReloadsTheRosterLikeTheStaffTab()
-    {
-        var main = new MainViewModel(() => { }, _db);
-        var roster = main.RosterVm;
-        roster.SelectedYear = Year;
-        roster.SelectedMonth = 5;
-        var staffList = roster.StaffList;
-
-        main.SwitchToWantedOffTabCommand.Execute(null);
-        main.SwitchToColorsTabCommand.Execute(null);
-        main.SwitchToRosterTabCommand.Execute(null);
-
-        Assert.NotSame(staffList, roster.StaffList);
-
-        // 색상 탭만 다녀온 경우에는 다시 불러오지 않는다.
-        staffList = roster.StaffList;
-        main.SwitchToColorsTabCommand.Execute(null);
-        main.SwitchToRosterTabCommand.Execute(null);
-
-        Assert.Same(staffList, roster.StaffList);
-    }
-
-    [Fact]
-    public async Task ColorChange_KeepsAnUnsavedRosterItsManualMarksAndItsState()
+    public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await vm.GenerateScheduleCommand.ExecuteAsync(null);
-        var cell = vm.RosterRows[0].Cells.First(c => c.Day == 10);
-        string other = cell.ShiftCode == ShiftCodes.Day ? ShiftCodes.Evening : ShiftCodes.Day;
-        Assert.True(vm.TryEditCell(cell, other));
+        Assert.True(vm.HasRoster);
 
         var rows = vm.RosterRows;
-        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.IsManualEdit, c.HasWarning)).ToList();
+        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList();
         string status = vm.StatusMessage;
         var warnings = vm.ValidationWarnings.Select(w => w.Message).ToList();
-        Assert.True(vm.HasCandidate);
-        Assert.False(vm.HasConfirmedSchedule);
+        var saved = _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
 
         int notifications = 0;
         vm.Colors.PaletteChanged += () => notifications++;
@@ -592,27 +613,10 @@ public class ShiftColorTests : IDisposable
 
         Assert.Equal(4, notifications);
         Assert.Same(rows, vm.RosterRows);
-        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.IsManualEdit, c.HasWarning)).ToList());
-        Assert.True(cell.IsManualEdit);
-        Assert.True(vm.HasCandidate);
-        Assert.False(vm.HasConfirmedSchedule);
+        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList());
+        Assert.True(vm.HasRoster);
         Assert.Equal(status, vm.StatusMessage);
         Assert.Equal(warnings, vm.ValidationWarnings.Select(w => w.Message).ToList());
-        Assert.Empty(_db.GetConfirmedSchedule(Year, 5));
-    }
-
-    [Fact]
-    public async Task ColorChange_KeepsAConfirmedRosterConfirmed()
-    {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.ConfirmScheduleCommand.Execute(null);
-        Assert.True(vm.HasConfirmedSchedule);
-
-        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
-
-        Assert.True(vm.HasConfirmedSchedule);
-        Assert.True(vm.HasCandidate);
-        Assert.NotEmpty(_db.GetConfirmedSchedule(Year, 5));
+        Assert.Equal(saved, _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
     }
 }
