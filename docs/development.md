@@ -72,15 +72,16 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 ## 오류 처리
 
-예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 지금은 저장 오류와 파일(엑셀) 오류가 이 방식입니다.
+예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 저장, 파일(엑셀), 근무표 만들기, 직원 등록 오류가 이 방식입니다.
 
 - `AppError`는 코드, 심각도, 화면용 값(`Screen`), 로그용 값(`Log`), 원인 예외(`Cause`)를 담습니다. 코드는 `file.import-empty`처럼 `기능.이름` 꼴의 고정 문자열이고, 한번 정하면 뜻을 바꾸거나 다른 곳에 다시 쓰지 않습니다.
-- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
-- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
+- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`, `GenerationErrors.cs`, `StaffErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
+- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`, `GenerationErrorTexts.cs`, `StaffErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
 - 문구는 구체적으로 씁니다. 직원 이름, 날짜, 건수, 경로를 값으로 담아 문구에 그대로 넣습니다. 이름이나 숫자가 빠지지 않는지 테스트로 확인합니다.
 - 화면용 값과 로그용 값을 나눕니다. 로그용 값에는 직원 이름 대신 ID만 담고 파일 경로는 담지 않습니다. 예외 메시지에도 경로가 들어갈 수 있으므로, 로그에는 `Cause`의 메시지를 빼고 종류와 HResult, 호출 위치만 남깁니다.
 - 예상한 실패만 오류 객체로 바꿉니다. 파일이 잠겼거나 저장소가 거부한 것처럼 일어날 수 있는 실패가 대상이고, 예상하지 못한 예외는 바꾸지 않고 원본 그대로 둡니다. 어쩔 수 없이 모든 예외를 잡는 곳(근무표 저장, 직원 삭제)은 앱이 멈추지 않게 하려는 것이므로, 오류의 `Cause`에 원본 예외를 담습니다.
-- 근무표를 만들 수 없다는 결과와 규칙 위반 경고는 오류가 아니라 결과입니다. 오류 객체에 담지 않습니다.
+- 근무표를 만들 수 없다는 결과와 규칙 위반 경고는 오류가 아니라 결과입니다. 오류 객체에 담지 않습니다. 모든 규칙을 지키는 근무표가 없음, 사전 점검 실패, 부딪히는 조건 목록, 사용자가 멈춤, 규칙 경고, 가져오기 안내가 여기에 듭니다. 이런 결과는 `ScheduleResult.ErrorMessage`와 `DiagnosticBottlenecks`에 문장으로 담고, 설정 오류, 솔버 모델 결함, 규칙 검사기의 위반처럼 프로그램이나 설정의 잘못일 때만 `ScheduleResult.Error`에 오류 객체를 담습니다. 화면은 `Error`가 있으면 그 문구를, 없으면 `ErrorMessage`를 보여 줍니다. 원인 목록(`DiagnosticBottlenecks`)은 오류 객체에 넣지 않습니다.
+- 규칙 검사에서 나온 위반을 담는 오류는 로그용 값에 건수, 위반한 직원의 ID, 규칙 이름만 남기고 이름과 메시지는 남기지 않습니다.
 - 상태 줄에는 `RosterViewModel.ShowError`로 보여 줍니다. 이때 원인 목록은 이 오류를 위해 비우므로, 이전 실패의 원인이 새 오류 밑에 남지 않습니다. 직원 관리 화면은 `ErrorTexts.Describe`의 결과를 상태 줄에 씁니다.
 - 입력칸 옆의 짧은 안내는 오류 객체로 다루지 않습니다.
 

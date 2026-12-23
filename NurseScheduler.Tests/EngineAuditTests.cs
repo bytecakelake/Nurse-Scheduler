@@ -1,6 +1,7 @@
 using System.Globalization;
 using Google.OrTools.Sat;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
 using Xunit;
@@ -344,7 +345,8 @@ public class EngineAuditTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
         Assert.False(result.IsFeasible);
-        Assert.Equal("근무표 만들기 설정이 올바르지 않습니다.", result.ErrorMessage);
+        Assert.Equal(GenerationErrors.InvalidSettingsCode, result.Error?.Code);
+        Assert.Null(result.ErrorMessage);
         Assert.Single(result.DiagnosticBottlenecks);
     }
 
@@ -571,8 +573,10 @@ public class EngineAuditTests
         Assert.False(result.IsFeasible);
         Assert.Empty(result.Assignments);
         Assert.Equal(ScheduleStopReason.None, result.StopReason);
-        Assert.StartsWith("근무표를 만들었지만 규칙 검사에서 위반이 나와", result.ErrorMessage);
+        Assert.Equal(GenerationErrors.RuleCheckFailedCode, result.Error?.Code);
         Assert.Contains(result.DiagnosticBottlenecks, m => m.Contains("리더 '김리더'에게 10일 저녁(E) 근무"));
+        Assert.Equal(result.DiagnosticBottlenecks.Count, result.Error!.Log["count"]);
+        Assert.DoesNotContain(result.Error.Log.Values, v => v.ToString()!.Contains("김리더"));
     }
 
     [Fact]
@@ -598,7 +602,7 @@ public class EngineAuditTests
 
         Assert.False(result.IsFeasible);
         Assert.Empty(result.Assignments);
-        Assert.StartsWith("근무표를 만들었지만 규칙 검사에서 위반이 나와", result.ErrorMessage);
+        Assert.Equal(GenerationErrors.RuleCheckFailedCode, result.Error?.Code);
     }
 
     [Fact]

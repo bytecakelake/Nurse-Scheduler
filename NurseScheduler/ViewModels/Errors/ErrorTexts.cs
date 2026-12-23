@@ -8,5 +8,7 @@ public static class ErrorTexts
     public static string Describe(AppError error) =>
         StorageErrorTexts.Describe(error)
         ?? FileErrorTexts.Describe(error)
+        ?? GenerationErrorTexts.Describe(error)
+        ?? StaffErrorTexts.Describe(error)
         ?? $"알 수 없는 오류입니다. (코드: {error.Code})";
 }

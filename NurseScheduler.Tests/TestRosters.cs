@@ -110,6 +110,7 @@ internal static class TestRosters
         Month = source.Month,
         IsFeasible = source.IsFeasible,
         ErrorMessage = source.ErrorMessage,
+        Error = source.Error,
         DiagnosticBottlenecks = [.. source.DiagnosticBottlenecks],
         Assignments = source.Assignments.ToDictionary(pair => pair.Key, pair => new Dictionary<int, string>(pair.Value)),
         Warnings = [.. source.Warnings],

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using NurseScheduler.Services.Errors;
 using SQLite.Framework.Attributes;
 
 namespace NurseScheduler.Models;
@@ -278,6 +279,12 @@ public class ScheduleResult
     public int DaysInMonth => DateTime.DaysInMonth(Year, Month);
     public bool IsFeasible { get; set; }
     public string? ErrorMessage { get; set; }
+
+    /// <summary>
+    /// 만들기가 프로그램 오류나 잘못된 설정으로 실패했을 때의 오류 객체. 문구는 화면이 만든다.
+    /// "규칙을 지키는 근무표가 없음", 사전 점검 실패, 멈춤은 오류가 아니라 결과이므로 <see cref="ErrorMessage"/>에 문장으로 담고 이 값은 비워 둔다.
+    /// </summary>
+    public AppError? Error { get; set; }
     public List<string> DiagnosticBottlenecks { get; set; } = [];
 
     /// <summary>

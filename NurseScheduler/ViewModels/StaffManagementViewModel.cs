@@ -63,13 +63,13 @@ public partial class StaffManagementViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(NameInput))
         {
-            StatusMessage = "간호사 이름을 입력해 주세요.";
+            StatusMessage = ErrorTexts.Describe(StaffErrors.NameMissing());
             return;
         }
 
         if (MaxConsecutiveDaysInput < 1 || MaxConsecutiveDaysInput > StaffMemberEntity.ConsecutiveDaysLimit)
         {
-            StatusMessage = $"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다.";
+            StatusMessage = ErrorTexts.Describe(StaffErrors.MaxConsecutiveDaysOutOfRange(MaxConsecutiveDaysInput, StaffMemberEntity.ConsecutiveDaysLimit));
             return;
         }
 

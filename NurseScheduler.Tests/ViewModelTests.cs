@@ -23,6 +23,27 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
+    public void StaffManagementViewModel_InvalidInput_ShowsTheExactErrorAndSavesNothing()
+    {
+        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        int count = vm.StaffList.Count;
+
+        vm.NameInput = "  ";
+        vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("간호사 이름을 입력해 주세요.", vm.StatusMessage);
+
+        vm.NameInput = "새로운간호사";
+        vm.MaxConsecutiveDaysInput = 0;
+        vm.SaveStaffCommand.Execute(null);
+        Assert.Equal($"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다.", vm.StatusMessage);
+
+        vm.MaxConsecutiveDaysInput = StaffMemberEntity.ConsecutiveDaysLimit + 1;
+        vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("최대 연속 근무일은 1~4일 사이여야 합니다.", vm.StatusMessage);
+        Assert.Equal(count, vm.StaffList.Count);
+    }
+
+    [Fact]
     public async Task StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
     {
         var prompt = new PromptViewModel();

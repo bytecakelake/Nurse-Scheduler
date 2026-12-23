@@ -487,6 +487,9 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
+    // 근무표를 만들 수 있는 최소 직원 수.
+    private const int MinimumStaff = 6;
+
     private async Task RunGenerationAsync()
     {
         if (IsBusy)
@@ -494,9 +497,9 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (StaffList.Count < 6)
+        if (StaffList.Count < MinimumStaff)
         {
-            SetStatus("최소 6명 이상의 간호사가 필요합니다.", isError: true);
+            ShowError(GenerationErrors.TooFewStaff(StaffList.Count, MinimumStaff));
             return;
         }
 
@@ -522,7 +525,7 @@ public partial class RosterViewModel : ViewModelBase
 
             if (!IsUnchanged(year, month, staff))
             {
-                SetStatus("묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요.", isError: true);
+                ShowError(GenerationErrors.InputChangedWhileAsking());
                 return;
             }
         }
@@ -570,24 +573,24 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         // 계산하는 동안 입력이 바뀌었으면 결과는 지금 입력으로는 규칙을 어길 수 있으므로 쓰지 않는다. 저장된 근무표는 그대로다.
-        var changed = new List<string>();
+        GenerationErrors.ChangedInput changed = 0;
         bool sameStaff = IsSameStaff(request.StaffMembers, _databaseService.GetAllStaff());
         if (!sameStaff)
         {
-            changed.Add("직원 정보");
+            changed |= GenerationErrors.ChangedInput.Staff;
         }
 
         if (!IsSameWantedOffs(request.WantedRequests.Where(w => w.Year == year && w.Month == month), _databaseService.GetWantedOffs(year, month)))
         {
-            changed.Add("희망 휴무");
+            changed |= GenerationErrors.ChangedInput.WantedOffs;
         }
 
         if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds()))
         {
-            changed.Add("추가 밤 근무자 선택");
+            changed |= GenerationErrors.ChangedInput.NightDelegates;
         }
 
-        if (changed.Count > 0)
+        if (changed != 0)
         {
             if (sameStaff)
             {
@@ -603,8 +606,7 @@ public partial class RosterViewModel : ViewModelBase
                 }
             }
 
-            string josa = changed[^1] == "추가 밤 근무자 선택" ? "이" : "가";
-            SetStatus($"스케줄을 계산하는 동안 {string.Join(", ", changed)}{josa} 바뀌어 결과를 쓰지 않았습니다.{(RosterRows.Count > 0 ? " 저장된 근무표를 그대로 보여 줍니다." : string.Empty)} 다시 만들어 주세요.", isError: true);
+            ShowError(GenerationErrors.InputChangedWhileCalculating(changed, savedRosterKept: RosterRows.Count > 0));
             return;
         }
 
@@ -617,7 +619,7 @@ public partial class RosterViewModel : ViewModelBase
             if (hardViolations.Count > 0)
             {
                 LoadSavedSchedule();
-                SetStatus($"만든 근무표가 근무 규칙을 {hardViolations.Count}건 어겨 저장하지 않았습니다.{(RosterRows.Count > 0 ? " 저장된 근무표는 그대로입니다." : string.Empty)} {hardViolations[0].Message}", isError: true);
+                ShowError(GenerationErrors.ResultBreaksRules(hardViolations, year, month, savedRosterKept: RosterRows.Count > 0));
                 return;
             }
 
@@ -632,9 +634,8 @@ public partial class RosterViewModel : ViewModelBase
         {
             // 실패해도 저장된 근무표는 그대로이므로 다시 불러와 화면과 저장 상태를 맞춘다.
             LoadSavedSchedule();
-            SetStatus(RosterRows.Count > 0
-                ? $"{result.ErrorMessage ?? "스케줄 생성 실패"} 저장된 근무표를 그대로 보여 줍니다."
-                : result.ErrorMessage ?? "스케줄 생성 실패", isError: true);
+            string reason = result.Error is { } error ? ErrorTexts.Describe(error) : result.ErrorMessage ?? "스케줄 생성 실패";
+            SetStatus(RosterRows.Count > 0 ? $"{reason} 저장된 근무표를 그대로 보여 줍니다." : reason, isError: true);
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
     }
