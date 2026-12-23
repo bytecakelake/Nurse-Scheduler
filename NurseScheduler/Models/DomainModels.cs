@@ -305,6 +305,12 @@ public class ScheduleResult
     /// <summary>근무표를 돌려줄 때 만들기가 끝난 이유.</summary>
     public ScheduleStopReason StopReason { get; set; }
 
+    /// <summary>
+    /// 다음 달 첫 며칠에 규칙을 지켜 이어 갈 수 있다는 것을 확인하지 못한 채 이번 달만 규칙에 맞게 만들었는지.
+    /// 이어 갈 수 있는 근무표가 없거나 정한 계산량 안에 찾지 못했을 때 true이고, 근무표가 없으면 false.
+    /// </summary>
+    public bool NextMonthNotGuaranteed { get; set; }
+
     /// <summary>솔버에 실제로 넘긴 시드.</summary>
     public int Seed { get; set; }
 }
