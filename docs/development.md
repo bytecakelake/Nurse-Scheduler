@@ -43,9 +43,9 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 `Services/Scheduler/`는 다음 순서로 동작합니다.
 
 1. `InfeasibilityDiagnostics.PreValidate`가 입력만 보고 확실히 불가능한 조건을 찾습니다. 만들 수 있는 근무표를 막지 않도록 필요조건만 검사합니다.
-2. `RosterModel.Build`가 모든 규칙을 CP-SAT 제약으로 옮기고, `CpSatSchedulerEngine`이 목적함수 없이 첫 근무표를 찾습니다(`CpSatSolverSettings.BuildFeasibility`). 한도가 없고 취소로만 멈춥니다.
+2. `RosterModel.Build`가 모든 규칙을 CP-SAT 제약으로 옮기고, `CpSatSchedulerEngine`이 목적함수 없이 첫 근무표를 찾습니다. 먼저 다음 달 첫 `CpSatSolverSettings.LookaheadDays`일을 같은 코드로 이어 붙인 모델(`Build`의 `lookaheadDays`)을 계산량 `LookaheadBudget`으로 풉니다(`BuildLookahead`). 그 근무표가 없거나 계산량을 다 쓰면 미리 보기 없이 한도 없이 풀고(`BuildFeasibility`) `ScheduleResult.NextMonthNotGuaranteed`를 켭니다. 미리 보는 날은 날 단위 규칙만 `horizon`(이번 달 일수 + 미리 보는 날)까지 적용하고, 월 단위 규칙(리더 밤 4회, 월 휴무 균등, 근무 횟수, 공정성 목적)은 이번 달 일수까지만 셉니다. 다음 달 희망 휴무는 요청에 있을 때만 쓰고, 미리 보는 날은 결과에 담지 않습니다. 사전 점검, 진단 모드, 규칙 검사기는 미리 보는 날을 모릅니다. 취소는 두 풀이 모두에서 듣습니다. 팀 수를 둘로 가정하는 코드를 새로 넣지 않습니다.
 3. 근무표가 없다고 증명되면 `FindConflicts`가 사용자가 바꿀 수 있는 조건마다 켜고 끄는 변수를 붙여 다시 풀고, 함께 지킬 수 없는 조건을 직원 이름과 희망 휴무 날짜로 알려 줍니다. 계산량은 `ConflictSearchBudget`이고, 가장 작은 묶음이라는 보장은 없습니다.
-4. 공정성 목적을 더해 처음부터 다시 풉니다(`BuildFairness`). 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 같은 계산량에서 덜 공정하므로 힌트로 쓰지 않고, 이 단계가 근무표를 내기 전에 끝날 때만 첫 근무표를 씁니다. 공정성 보장 허용치(`absolute_gap_limit`) 안에서 증명되거나 공정성 단계의 계산량(`FairnessBudget`)을 다 쓰면 끝나고, 보통 단계는 해를 찾을 때마다 `MaxFairnessSpread`가 1 이하인지 보고 멈춥니다. 끝난 이유는 `ScheduleResult.StopReason`에 담습니다.
+4. 공정성 목적을 더해 처음부터 다시 풉니다(`BuildFairness`). 첫 근무표와 같은 미리 보기 설정으로 만듭니다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 같은 계산량에서 덜 공정하므로 힌트로 쓰지 않고, 이 단계가 근무표를 내기 전에 끝날 때만 첫 근무표를 씁니다. 공정성 보장 허용치(`absolute_gap_limit`) 안에서 증명되거나 공정성 단계의 계산량(`FairnessBudget`)을 다 쓰면 끝나고, 보통 단계는 해를 찾을 때마다 `MaxFairnessSpread`가 1 이하인지 보고 멈춥니다. 끝난 이유는 `ScheduleResult.StopReason`에 담습니다.
 5. `Verify`가 `RosterValidator`로 결과를 다시 검사합니다. 모델에서 빠진 규칙을 찾는 안전망이므로 모델 코드를 함께 쓰지 않고, 하드 제약 위반이 있으면 근무표 대신 내부 오류를 돌려줍니다.
 
 만들기 설정은 `ScheduleRequest.Options`(`GenerationOptions`)로 받습니다. `CpSatSolverSettings.Validate`가 범위를 확인하고 `Resolve*`가 자동값을 채웁니다. 설정에 하드 제약을 끄거나 바꾸는 항목을 두지 않습니다.
