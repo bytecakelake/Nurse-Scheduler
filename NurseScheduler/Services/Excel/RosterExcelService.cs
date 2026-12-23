@@ -31,8 +31,8 @@ public class RosterExcelService
             {
                 ["ID"] = staff.Id,
                 ["이름"] = staff.Name,
-                ["팀"] = staff.Team.ToString(),
-                ["역할"] = staff.Role.ToString()
+                ["팀"] = staff.TeamDisplayName,
+                ["역할"] = staff.RoleDisplayName
             };
 
             int dCount = 0, eCount = 0, nCount = 0, mCount = 0, offCount = 0;

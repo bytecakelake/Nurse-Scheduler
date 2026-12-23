@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
@@ -12,9 +13,13 @@ public partial class StaffManagementViewModel : ViewModelBase
 {
     private readonly DatabaseService _databaseService;
 
-    public StaffManagementViewModel(DatabaseService databaseService)
+    private readonly PromptViewModel _prompt;
+
+    /// <param name="prompt">삭제하기 전에 묻는 대화상자. 근무표 화면과 같은 것을 쓴다.</param>
+    public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null)
     {
         _databaseService = databaseService;
+        _prompt = prompt ?? new PromptViewModel();
         LoadStaffList();
     }
 
@@ -108,12 +113,30 @@ public partial class StaffManagementViewModel : ViewModelBase
         StatusMessage = $"'{staff.Name}' 정보 수정 모드";
     }
 
+    // 직원을 지우면 그 직원의 희망 휴무와 저장된 모든 달의 근무 기록도 함께 사라지므로, 무엇이 사라지는지 알리고 먼저 묻는다.
     [RelayCommand]
-    private void DeleteStaff(StaffMemberEntity? staff)
+    private async Task DeleteStaffAsync(StaffMemberEntity? staff)
     {
         if (staff == null) return;
 
-        _databaseService.DeleteStaff(staff.Id);
+        if (!await _prompt.AskAsync(
+            "직원을 삭제할까요?",
+            $"'{staff.Name}'의 희망 휴무와\n저장된 모든 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?",
+            "삭제"))
+        {
+            return;
+        }
+
+        try
+        {
+            _databaseService.DeleteStaff(staff.Id);
+        }
+        catch (Exception e)
+        {
+            StatusMessage = $"'{staff.Name}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {e.Message})";
+            return;
+        }
+
         StatusMessage = $"'{staff.Name}'이(가) 삭제되었습니다.";
 
         if (SelectedStaff?.Id == staff.Id)

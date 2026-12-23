@@ -23,9 +23,10 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public void StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
+    public async Task StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
     {
-        var vm = new StaffManagementViewModel(_dbService);
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_dbService, prompt);
         int initialCount = vm.StaffList.Count;
 
         // Add
@@ -54,8 +55,138 @@ public class ViewModelTests : IDisposable
 
         // Delete
         var toDelete = vm.StaffList.First(s => s.Name == "변경된이름");
-        vm.DeleteStaffCommand.Execute(toDelete);
+        var deleting = vm.DeleteStaffCommand.ExecuteAsync(toDelete);
+        Assert.True(prompt.IsOpen);
+        prompt.AcceptCommand.Execute(null);
+        await deleting;
         Assert.Equal(initialCount, vm.StaffList.Count);
+    }
+
+    private (StaffManagementViewModel Vm, PromptViewModel Prompt, StaffMemberEntity Target) StaffWithHistory()
+    {
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_dbService, prompt);
+        var target = vm.StaffList.First(s => s.Role == NurseRole.General);
+        var other = vm.StaffList.First(s => s.Role == NurseRole.Newbie);
+        foreach (int month in new[] { 4, 5 })
+        {
+            _dbService.SetWantedOff(target.Id, 2026, month, 3);
+            _dbService.SetWantedOff(other.Id, 2026, month, 3);
+            _dbService.ReplaceSavedSchedule(2026, month, new()
+            {
+                [target.Id] = new() { [1] = ShiftCodes.Day },
+                [other.Id] = new() { [1] = ShiftCodes.Day },
+            });
+        }
+
+        return (vm, prompt, target);
+    }
+
+    [Fact]
+    public async Task DeleteStaff_AsksFirstNamingThePersonAndWhatDisappears_AndCancelDeletesNothing()
+    {
+        var (vm, prompt, target) = StaffWithHistory();
+        int count = vm.StaffList.Count;
+
+        var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
+
+        Assert.True(prompt.IsOpen);
+        Assert.Equal("직원을 삭제할까요?", prompt.Title);
+        Assert.Equal($"'{target.Name}'의 희망 휴무와\n저장된 모든 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?", prompt.Message);
+        Assert.Equal("삭제", prompt.AcceptLabel);
+        Assert.Equal(count, _dbService.GetAllStaff().Count); // 묻는 동안에는 아무것도 지우지 않았다.
+
+        prompt.CancelCommand.Execute(null);
+        await deleting;
+
+        Assert.False(prompt.IsOpen);
+        Assert.Equal(count, _dbService.GetAllStaff().Count);
+        Assert.Equal(count, vm.StaffList.Count);
+        Assert.Equal(2, _dbService.GetWantedOffs(2026, 4).Count);
+        Assert.Equal(2, _dbService.GetWantedOffs(2026, 5).Count);
+        Assert.Contains(_dbService.GetSavedSchedule(2026, 4), c => c.StaffMemberId == target.Id);
+        Assert.Contains(_dbService.GetSavedSchedule(2026, 5), c => c.StaffMemberId == target.Id);
+        Assert.DoesNotContain("삭제되었습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task DeleteStaff_Accepted_RemovesThePersonWantedOffsAndEveryMonthsRecords_ButNobodyElses()
+    {
+        var (vm, prompt, target) = StaffWithHistory();
+        int count = vm.StaffList.Count;
+
+        var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
+        prompt.AcceptCommand.Execute(null);
+        await deleting;
+
+        Assert.Equal(count - 1, vm.StaffList.Count);
+        Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Id == target.Id);
+        foreach (int month in new[] { 4, 5 })
+        {
+            Assert.DoesNotContain(_dbService.GetWantedOffs(2026, month), w => w.StaffMemberId == target.Id);
+            Assert.DoesNotContain(_dbService.GetSavedSchedule(2026, month), c => c.StaffMemberId == target.Id);
+            Assert.Single(_dbService.GetWantedOffs(2026, month)); // 다른 직원의 것은 남는다.
+            Assert.Single(_dbService.GetSavedSchedule(2026, month));
+        }
+
+        Assert.Contains("삭제되었습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void DeleteStaff_IsOneTransaction_ARefusalPartwayLeavesEverythingInPlace()
+    {
+        var (_, _, target) = StaffWithHistory();
+        using (var raw = new SQLite.Framework.SQLiteDatabase(new SQLite.Framework.SQLiteOptionsBuilder(_testDbPath).Build()))
+        {
+            raw.OpenConnection();
+            raw.Execute("CREATE TRIGGER RefuseStaffDelete BEFORE DELETE ON StaffMemberEntity BEGIN SELECT RAISE(ABORT, '직원 삭제 거부 시험'); END");
+        }
+
+        Assert.ThrowsAny<Exception>(() => _dbService.DeleteStaff(target.Id));
+
+        Assert.Contains(_dbService.GetAllStaff(), s => s.Id == target.Id);
+        Assert.Equal(2, _dbService.GetWantedOffs(2026, 4).Count);
+        Assert.Equal(2, _dbService.GetWantedOffs(2026, 5).Count);
+        Assert.Equal(2, _dbService.GetSavedSchedule(2026, 4).Count);
+        Assert.Equal(2, _dbService.GetSavedSchedule(2026, 5).Count);
+    }
+
+    [Fact]
+    public async Task DeleteStaff_WhenTheDatabaseRefuses_SaysNothingWasDeletedAndDoesNotCrash()
+    {
+        var (vm, prompt, target) = StaffWithHistory();
+        using (var raw = new SQLite.Framework.SQLiteDatabase(new SQLite.Framework.SQLiteOptionsBuilder(_testDbPath).Build()))
+        {
+            raw.OpenConnection();
+            raw.Execute("CREATE TRIGGER RefuseStaffDelete BEFORE DELETE ON StaffMemberEntity BEGIN SELECT RAISE(ABORT, '직원 삭제 거부 시험'); END");
+        }
+
+        var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
+        prompt.AcceptCommand.Execute(null);
+        await deleting;
+
+        Assert.Contains("삭제하지 못했습니다", vm.StatusMessage);
+        Assert.Contains("아무것도 지우지 않았습니다", vm.StatusMessage);
+        Assert.Contains(vm.StaffList, s => s.Id == target.Id);
+        Assert.Equal(2, _dbService.GetSavedSchedule(2026, 5).Count);
+    }
+
+    [Fact]
+    public void DeleteStaff_UsesTheSameDialogAsTheRoster_SoTheRosterWaitsForTheAnswer()
+    {
+        var main = new MainViewModel(() => { }, _dbService);
+        var target = main.StaffManagementVm.StaffList[0];
+        Assert.False(main.RosterVm.IsBusy);
+
+        _ = main.StaffManagementVm.DeleteStaffCommand.ExecuteAsync(target);
+
+        Assert.True(main.Prompt.IsOpen);
+        Assert.True(main.RosterVm.IsBusy);
+        Assert.False(main.RosterVm.CanImport);
+        Assert.False(main.RosterVm.RefreshMonthCommand.CanExecute(null));
+        main.Prompt.CancelCommand.Execute(null);
+        Assert.False(main.RosterVm.IsBusy);
+        Assert.True(main.RosterVm.RefreshMonthCommand.CanExecute(null));
     }
 
     [Fact]
@@ -117,7 +248,7 @@ public class ViewModelTests : IDisposable
             RandomSeed = 42
         };
 
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(vm);
 
         var row = vm.RosterRows.First(item => item.Staff.Id == staff.Id);
         var cell = row.Cells.First(item => item.Day == 10);
@@ -172,7 +303,7 @@ public class ViewModelTests : IDisposable
     private async Task<RosterViewModel> GenerateAsync(int month, ControlledGenerator? generator = null)
     {
         var vm = new RosterViewModel(_dbService, (generator ?? new ControlledGenerator()).Generate) { SelectedYear = 2026, SelectedMonth = month };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(vm);
         Assert.True(vm.HasRoster);
         Assert.True(_dbService.HasSavedSchedule(2026, month));
         return vm;
@@ -702,7 +833,7 @@ public class ViewModelTests : IDisposable
         _dbService.SetWantedOff(_dbService.GetAllStaff()[0].Id, 2026, 5, 10);
         // 희망 휴무를 지키는 근무표여야 하므로 실제 솔버로 만든다.
         var source = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5, RandomSeed = 42 };
-        await source.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(source);
         Assert.True(source.HasRoster);
         var expected = Snapshot(source);
         Assert.Contains(expected, c => c.Code == ShiftCodes.WantedOff);
@@ -798,16 +929,16 @@ public class ViewModelTests : IDisposable
         string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D", "X"]), ("999", "아무개", ["D"]));
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
 
-        var lines = vm.PromptMessage.Split('\n');
+        var lines = vm.Prompt.Message.Split('\n');
         Assert.Equal("2026년 5월 근무표가 이미 있습니다.", lines[0]);
         Assert.Equal("파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.", lines[1]);
         Assert.Contains("· 건너뛰는 행 1건", lines);
         Assert.Contains(lines, line => line.StartsWith($"· 파일에 없어 휴무로 채울 직원 {vm.StaffList.Count - 1}명: ") && line.Contains(" 외 "));
         Assert.Contains("· 알 수 없는 근무 코드라 휴무로 읽는 칸 1칸", lines);
         Assert.Equal("계속할까요?", lines[^1]);
-        vm.CancelPromptCommand.Execute(null);
+        vm.Prompt.CancelCommand.Execute(null);
         await importing;
     }
 
@@ -818,10 +949,10 @@ public class ViewModelTests : IDisposable
         string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
 
-        Assert.Equal("2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?", vm.PromptMessage);
-        vm.CancelPromptCommand.Execute(null);
+        Assert.Equal("2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?", vm.Prompt.Message);
+        vm.Prompt.CancelCommand.Execute(null);
         await importing;
     }
 
@@ -838,6 +969,19 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.IsMonthMismatch);
         vm.StopGenerationCommand.Execute(null);
         await generation;
+    }
+
+    [Fact]
+    public void NurseNames_AreKoreanOnScreenExcelAndDropdowns()
+    {
+        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, Team = NurseTeam.Team2 };
+        var convert = Views.NurseNameConverter.Instance;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        Assert.Equal("신규", staff.RoleDisplayName);
+        Assert.Equal("2팀", staff.TeamDisplayName);
+        Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(role => convert.Convert(role, typeof(string), null, culture)));
+        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => convert.Convert(team, typeof(string), null, culture)));
     }
 
     public void Dispose()

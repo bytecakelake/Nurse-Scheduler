@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:NurseScheduler.ViewModels"
         xmlns:m="using:NurseScheduler.Models"
+        xmlns:v="using:NurseScheduler.Views"
         xmlns:mi="using:Material.Icons.Avalonia"
         xmlns:icons="using:Material.Icons"
         xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
@@ -22,7 +23,7 @@
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- 상단 앱 바 -->
         <Border Grid.Row="0" Background="{DynamicResource MaterialPrimaryMidBrush}" Padding="20,10"
-                BoxShadow="{StaticResource AppBarShadow}" IsEnabled="{Binding !RosterVm.IsPromptOpen}">
+                BoxShadow="{StaticResource AppBarShadow}" IsEnabled="{Binding !Prompt.IsOpen}">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="24" Height="24"
@@ -82,7 +83,7 @@
         </Border>
 
         <!-- 대화상자가 떠 있는 동안에는 탭 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
-        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" IsEnabled="{Binding !RosterVm.IsPromptOpen}">
+        <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
             <!-- 탭 0: 월간 스케줄 -->
             <Grid Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
@@ -459,22 +460,34 @@
                         <StackPanel Spacing="16">
                             <TextBlock Classes="title" Text="간호사 등록 / 수정" />
 
-                            <TextBox Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
+                            <TextBox x:Name="StaffNameBox" Text="{Binding NameInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                      assists:TextFieldAssist.Label="이름" />
 
                             <StackPanel Spacing="4">
                                 <ComboBox ItemsSource="{Binding AvailableRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch"
-                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할" />
+                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="m:NurseRole">
+                                            <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                                 <TextBlock Classes="caption" Text="* 리더는 저녁 근무를 하지 않으며, 한 달에 밤 근무 4회를 합니다." />
                             </StackPanel>
 
                             <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch"
-                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀" />
+                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:NurseTeam">
+                                        <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
 
                             <StackPanel Spacing="4">
                                 <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
                                          assists:TextFieldAssist.Label="최대 연속 근무일" />
-                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
+                                <TextBlock Classes="caption" Text="* 1~4일로 정할 수 있고 기본값은 4일입니다.&#10;이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -576,22 +589,22 @@
             </Grid>
         </Carousel>
 
-        <!-- 기존 근무표를 지워도 되는지 묻는 대화상자. 취소가 기본 동작이고 Esc도 취소다. -->
+        <!-- 데이터를 지워도 되는지 묻는 대화상자. 취소가 기본 동작이고 Esc도 취소다. -->
         <Border x:Name="PromptScrim" Grid.RowSpan="3" Background="{DynamicResource DialogScrimBrush}"
-                DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel" IsVisible="{Binding IsPromptOpen}"
+                DataContext="{Binding Prompt}" x:DataType="vm:PromptViewModel" IsVisible="{Binding IsOpen}"
                 KeyboardNavigation.TabNavigation="Cycle">
             <Border Classes="card" Padding="24" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    AutomationProperties.Name="기존 근무표 삭제 확인">
+                    AutomationProperties.Name="{Binding Title}">
                 <StackPanel Spacing="16">
-                    <TextBlock Classes="title" Text="기존 근무표를 삭제할까요?" />
-                    <!-- 줄은 뷰모델이 문장마다 나눈다. 카드 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
-                    <TextBlock Text="{Binding PromptMessage}" TextWrapping="Wrap" />
+                    <TextBlock Classes="title" Text="{Binding Title}" />
+                    <!-- 줄은 질문을 만드는 쪽이 문장마다 나눈다. 카드 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                         <!-- 포커스가 취소에 놓이면 낭독기가 도움말로 질문을 함께 읽는다. -->
                         <Button x:Name="PromptCancelButton" Classes="outline" Content="취소" IsDefault="True" IsCancel="True"
-                                AutomationProperties.HelpText="{Binding PromptMessage}"
-                                Command="{Binding CancelPromptCommand}" />
-                        <Button Classes="danger" Content="{Binding PromptAcceptLabel}" Command="{Binding AcceptPromptCommand}" />
+                                AutomationProperties.HelpText="{Binding Message}"
+                                Command="{Binding CancelCommand}" />
+                        <Button Classes="danger" Content="{Binding AcceptLabel}" Command="{Binding AcceptCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

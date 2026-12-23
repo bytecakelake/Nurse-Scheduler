@@ -10,6 +10,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly DatabaseService _databaseService;
 
+    /// <summary>지우기 전에 묻는 대화상자. 근무표와 직원 삭제가 하나를 같이 쓴다.</summary>
+    public PromptViewModel Prompt { get; } = new();
+
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
@@ -44,8 +47,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         _databaseService = databaseService;
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp);
-        StaffManagementVm = new StaffManagementViewModel(_databaseService);
-        RosterVm = new RosterViewModel(_databaseService);
+        StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt);
+        RosterVm = new RosterViewModel(_databaseService, Prompt);
         WantedOffVm = new WantedOffViewModel(_databaseService);
     }
 

@@ -44,7 +44,14 @@ public partial class MainWindow : Window
             else
             {
                 // 탭 안이 다시 켜진 뒤에 포커스를 돌려줘야 하므로 한 박자 늦춘다.
-                Dispatcher.UIThread.Post(() => _opener?.Focus(_openerFocusMethod));
+                Dispatcher.UIThread.Post(() =>
+                {
+                    // 직원을 지웠으면 눌렀던 삭제 버튼도 없어졌으므로 이름 입력칸으로 보낸다.
+                    if (_opener?.Focus(_openerFocusMethod) != true)
+                    {
+                        StaffNameBox.Focus(_openerFocusMethod);
+                    }
+                });
             }
         };
 

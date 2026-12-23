@@ -100,26 +100,19 @@ public class DatabaseService : IDisposable
         _db.Table<StaffMemberEntity>().Update(staff);
     }
 
+    /// <summary>
+    /// 직원과 그 직원의 희망 휴무, 저장된 모든 달의 근무 기록을 한 트랜잭션으로 지운다.
+    /// 도중에 실패하면 아무것도 지워지지 않고 예외가 호출한 쪽으로 전달된다.
+    /// </summary>
     public void DeleteStaff(uint id)
     {
-        var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
-        if (staff != null)
-        {
-            _db.Table<StaffMemberEntity>().Remove(staff);
+        using var transaction = _db.BeginTransaction();
 
-            // Clean up related wanted-off and saved schedule records
-            var wanted = _db.Table<WantedOffEntity>().Where(w => w.StaffMemberId == id).ToList();
-            foreach (var w in wanted)
-            {
-                _db.Table<WantedOffEntity>().Remove(w);
-            }
+        _db.Table<WantedOffEntity>().Where(w => w.StaffMemberId == id).ExecuteDelete();
+        _db.Table<ConfirmedScheduleEntity>().Where(c => c.StaffMemberId == id).ExecuteDelete();
+        _db.Table<StaffMemberEntity>().Where(s => s.Id == id).ExecuteDelete();
 
-            var confirmed = _db.Table<ConfirmedScheduleEntity>().Where(c => c.StaffMemberId == id).ToList();
-            foreach (var c in confirmed)
-            {
-                _db.Table<ConfirmedScheduleEntity>().Remove(c);
-            }
-        }
+        transaction.Commit();
     }
 
     public List<WantedOffEntity> GetWantedOffs(int year, int month)

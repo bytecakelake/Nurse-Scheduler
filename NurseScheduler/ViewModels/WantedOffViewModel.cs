@@ -106,7 +106,7 @@ public partial class WantedOffViewModel : ViewModelBase
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
-    public int[] AvailableYears { get; } = [2025, 2026, 2027, 2028, 2029, 2030];
+    public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
     public WantedOffViewModel(DatabaseService databaseService)
