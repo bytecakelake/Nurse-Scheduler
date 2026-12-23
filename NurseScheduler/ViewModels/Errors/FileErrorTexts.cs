@@ -1,0 +1,40 @@
+using NurseScheduler.Services.Errors;
+
+namespace NurseScheduler.ViewModels.Errors;
+
+/// <summary>엑셀 파일 오류의 문구. 코드와 값은 <see cref="FileErrors"/>가 정한다.</summary>
+public static class FileErrorTexts
+{
+    // 불러오기가 실패해도 화면과 저장된 근무표는 바뀌지 않는다는 말.
+    private const string ScreenKept = " 화면의 스케줄은 그대로 두었습니다.";
+
+    public static string? Describe(AppError error) => error.Code switch
+    {
+        FileErrors.ExportEmptyCode => "내보낼 스케줄이 없습니다.",
+        FileErrors.ExportWriteFailedCode =>
+            $"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {error.Screen["path"]}",
+        FileErrors.ImportBusyCode => "스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.",
+        FileErrors.ImportNotFoundCode => "지정한 파일이 존재하지 않습니다.",
+        FileErrors.ImportReadFailedCode =>
+            $"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {error.Screen["path"]}{ScreenKept}",
+        FileErrors.ImportNotXlsxCode => $"엑셀(.xlsx) 파일이 아니거나 손상되어 읽을 수 없습니다.{ScreenKept}",
+        FileErrors.ImportTooManyRowsCode =>
+            $"행이 {(int)error.Screen["maxRows"]:N0}개를 넘어 근무표 파일로 보지 않고 읽기를 멈췄습니다.{ScreenKept}",
+        FileErrors.ImportEmptyCode => $"파일이 비어 있어 근무표 파일로 읽을 수 없습니다.{ScreenKept}",
+        FileErrors.ImportDuplicateDayColumnCode =>
+            $"'{error.Screen["day"]}일' 열이 두 번 이상 있어 어느 열이 맞는지 알 수 없어 불러오지 않았습니다.{ScreenKept}",
+        FileErrors.ImportNoNameOrIdColumnCode => $"'이름' 또는 'ID' 열이 없어 근무표 파일로 읽을 수 없습니다.{ScreenKept}",
+        FileErrors.ImportNoDayColumnsCode =>
+            $"'1일', '2일'처럼 1일부터 이어지는 날짜 열이 없어 근무표 파일로 읽을 수 없습니다.{ScreenKept}",
+        FileErrors.ImportWrongMonthCode =>
+            $"파일은 {error.Screen["fileDays"]}일까지 있는데 선택한 달은 {error.Screen["daysInMonth"]}일까지여서 다른 달의 파일로 보고 불러오지 않았습니다.{ScreenKept}",
+        FileErrors.ImportNoStaffRowsCode => $"파일에 직원 행이 없어 불러오지 않았습니다.{ScreenKept}",
+        FileErrors.ImportNoMatchingStaffCode =>
+            $"파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 {error.Screen["skippedRows"]}개){ScreenKept}",
+        FileErrors.ImportChangedWhileReadingCode =>
+            $"파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다.{ScreenKept}",
+        FileErrors.ImportPromptOpenCode => "다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요.",
+        FileErrors.ImportChangedWhileAskingCode => "묻는 동안 달이나 직원 정보가 바뀌어 불러오지 않았습니다. 파일을 다시 불러와 주세요.",
+        _ => null,
+    };
+}

@@ -1,0 +1,35 @@
+using System;
+
+namespace NurseScheduler.Services.Errors;
+
+/// <summary>저장소(SQLite)를 읽고 쓰다 난 오류의 코드와 값. 문구는 <c>ViewModels/Errors/StorageErrorTexts.cs</c>가 만든다.</summary>
+public static class StorageErrors
+{
+    public const string SaveRosterFailedCode = "storage.save-roster-failed";
+    public const string DeleteStaffFailedCode = "storage.delete-staff-failed";
+
+    /// <summary>근무표를 저장하고 난 뒤 화면에 남은 것.</summary>
+    public enum ShownAfterSaveFailure
+    {
+        /// <summary>저장된 근무표가 없어 아무것도 보여 줄 것이 없다.</summary>
+        Nothing,
+
+        /// <summary>이전에 저장된 근무표를 그대로 보여 준다.</summary>
+        PreviousRoster,
+
+        /// <summary>저장소를 읽지도 못해 화면을 비웠다.</summary>
+        Cleared,
+    }
+
+    public static AppError SaveRosterFailed(int year, int month, ShownAfterSaveFailure shown, Exception cause) =>
+        new(SaveRosterFailedCode,
+            screen: AppError.Values(("shown", shown)),
+            log: AppError.Values(("year", year), ("month", month), ("shown", shown.ToString())),
+            cause: cause);
+
+    public static AppError DeleteStaffFailed(uint staffId, string staffName, Exception cause) =>
+        new(DeleteStaffFailedCode,
+            screen: AppError.Values(("staffName", staffName)),
+            log: AppError.Values(("staffId", staffId)),
+            cause: cause);
+}

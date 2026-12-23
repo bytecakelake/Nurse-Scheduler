@@ -6,6 +6,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
+using NurseScheduler.ViewModels.Errors;
 
 namespace NurseScheduler.ViewModels;
 
@@ -133,7 +135,7 @@ public partial class StaffManagementViewModel : ViewModelBase
         }
         catch (Exception e)
         {
-            StatusMessage = $"'{staff.Name}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {e.Message})";
+            StatusMessage = ErrorTexts.Describe(StorageErrors.DeleteStaffFailed(staff.Id, staff.Name, e));
             return;
         }
 

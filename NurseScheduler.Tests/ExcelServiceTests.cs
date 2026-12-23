@@ -1,4 +1,5 @@
 using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using Xunit;
 
@@ -603,7 +604,8 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
 
-        Assert.Contains("'5일' 열이 두 번 이상", error.Message);
+        Assert.Equal(FileErrors.ImportDuplicateDayColumnCode, error.Error.Code);
+        Assert.Equal(5, error.Error.Screen["day"]);
     }
 
     [Fact]
@@ -616,7 +618,8 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
 
-        Assert.Contains("1,000개를 넘어", error.Message);
+        Assert.Equal(FileErrors.ImportTooManyRowsCode, error.Error.Code);
+        Assert.Equal(1000, error.Error.Screen["maxRows"]);
     }
 
     private static List<string?> Header(int days, params string[] leading) =>
@@ -655,8 +658,9 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff)); // 30일
 
-        Assert.Contains("31일", error.Message);
-        Assert.Contains("30일", error.Message);
+        Assert.Equal(FileErrors.ImportWrongMonthCode, error.Error.Code);
+        Assert.Equal(31, error.Error.Screen["fileDays"]);
+        Assert.Equal(30, error.Error.Screen["daysInMonth"]);
     }
 
     [Fact]
@@ -729,7 +733,10 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
 
-        Assert.Contains(".xlsx", error.Message);
+        Assert.Equal(FileErrors.ImportNotXlsxCode, error.Error.Code);
+        Assert.NotNull(error.Error.Cause); // 읽기 라이브러리의 원본 예외를 버리지 않는다.
+        Assert.NotNull(error.Error.Cause.StackTrace); // 새로 만든 예외가 아니라 실제로 던져진 예외다.
+        Assert.Same(error.Error.Cause, error.InnerException);
     }
 
     [Fact]
@@ -740,7 +747,7 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
 
-        Assert.Contains("'이름' 또는 'ID' 열", error.Message);
+        Assert.Equal(FileErrors.ImportNoNameOrIdColumnCode, error.Error.Code);
     }
 
     [Theory]
@@ -763,7 +770,7 @@ public class ExcelServiceTests : IDisposable
 
         var error = Assert.Throws<RosterImportException>(() => _service.ImportScheduleFromExcel(path, Year, Month, Staff));
 
-        Assert.Contains("날짜 열", error.Message);
+        Assert.Equal(FileErrors.ImportNoDayColumnsCode, error.Error.Code);
     }
 
     [Fact]
@@ -783,7 +790,19 @@ public class ExcelServiceTests : IDisposable
     {
         var error = Assert.Throws<RosterImportException>(() => ImportRows(Days, StaffRow("99", "모르는사람", Days, "N")));
 
-        Assert.Contains("일치하는 직원이 없어", error.Message);
+        Assert.Equal(FileErrors.ImportNoMatchingStaffCode, error.Error.Code);
+        Assert.Equal(1, error.Error.Screen["skippedRows"]);
+    }
+
+    [Fact]
+    public void Import_FileWithOnlySkippedRows_CountsEveryKindOfSkippedRow()
+    {
+        var error = Assert.Throws<RosterImportException>(() => ImportRows(Days,
+            StaffRow("99", "모르는사람", Days, "N"), // 일치하는 직원 없음
+            StaffRow("3", "이간호", Days, "N"))); // 이름은 이간호, ID는 박신입의 것
+
+        Assert.Equal(FileErrors.ImportNoMatchingStaffCode, error.Error.Code);
+        Assert.Equal(2, error.Error.Screen["skippedRows"]);
     }
 
     [Fact]
@@ -791,7 +810,7 @@ public class ExcelServiceTests : IDisposable
     {
         var error = Assert.Throws<RosterImportException>(() => ImportRows(Days));
 
-        Assert.Contains("직원 행이 없어", error.Message);
+        Assert.Equal(FileErrors.ImportNoStaffRowsCode, error.Error.Code);
     }
 
     [Fact]

@@ -47,7 +47,8 @@ public class AutoSaveTests : IDisposable
     private RosterViewModel NewVm(ControlledGenerator generator, int month = Month) =>
         new(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = month };
 
-    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromSeconds(60));
+    // 끝나지 않는 테스트를 막는 한도일 뿐이다. 실제 솔버를 쓰는 테스트는 느린 환경에서 1분을 넘길 수 있다.
+    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromMinutes(5));
 
     private List<(uint Staff, int Day, string Code)> Saved(int month = Month) =>
         _db.GetSavedSchedule(Year, month).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day).ToList();
@@ -378,9 +379,8 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
         Assert.True(vm.HasError);
-        Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
+        Assert.StartsWith("근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 이전에 저장된 근무표를 그대로 보여 줍니다. (원인: ", vm.StatusMessage);
         Assert.Contains("저장 실패 시험", vm.StatusMessage);
-        Assert.DoesNotContain("저장했습니다", vm.StatusMessage);
     }
 
     [Fact]
@@ -719,6 +719,24 @@ public class AutoSaveTests : IDisposable
         vm.RefreshMonthCommand.Execute(null);
         vm.LoadStaffAndSetupMonth();
         Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public async Task FileError_ReplacesTheCausesOfAnEarlierFailure()
+    {
+        var generator = new ControlledGenerator
+        {
+            Result = new ScheduleResult { Year = Year, Month = Month, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] },
+        };
+        var vm = new RosterViewModel(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = Month };
+        await Within(TestRosters.GenerateAsync(vm));
+        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+
+        await Within(TestRosters.ImportAsync(vm, Path.Combine(_directory, "없는 파일.xlsx"), accept: null));
+
+        Assert.True(vm.HasError);
+        Assert.Equal("지정한 파일이 존재하지 않습니다.", vm.StatusMessage);
         Assert.Empty(vm.DiagnosticBottlenecks);
     }
 
@@ -1087,9 +1105,11 @@ public class AutoSaveTests : IDisposable
         await Within(TestRosters.GenerateAsync(vm)); // 예외가 나오면 여기서 실패한다.
 
         Assert.True(vm.HasError);
-        Assert.StartsWith("근무표를 저장하지 못했습니다. ", vm.StatusMessage);
-        Assert.DoesNotContain("저장했습니다", vm.StatusMessage);
-        Assert.EndsWith("(원인: disk quota exceeded)", vm.StatusMessage);
+        Assert.Equal(
+            "근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요."
+            + (readingFailsToo ? " 저장된 근무표도 읽지 못해 화면을 비웠습니다." : string.Empty)
+            + " (원인: disk quota exceeded)",
+            vm.StatusMessage);
         Assert.False(vm.IsGenerating);
         Assert.False(vm.IsBusy);
         Assert.False(db.HasSavedSchedule(Year, Month)); // 저장은 일어나지 않았다.

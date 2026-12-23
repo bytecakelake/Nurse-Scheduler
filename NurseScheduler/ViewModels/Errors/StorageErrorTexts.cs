@@ -1,0 +1,24 @@
+using System;
+using NurseScheduler.Services.Errors;
+
+namespace NurseScheduler.ViewModels.Errors;
+
+/// <summary>저장 오류의 문구. 코드와 값은 <see cref="StorageErrors"/>가 정한다.</summary>
+public static class StorageErrorTexts
+{
+    public static string? Describe(AppError error) => error.Code switch
+    {
+        StorageErrors.SaveRosterFailedCode =>
+            $"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{Shown((StorageErrors.ShownAfterSaveFailure)error.Screen["shown"])} (원인: {error.Cause?.Message})",
+        StorageErrors.DeleteStaffFailedCode =>
+            $"'{error.Screen["staffName"]}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {error.Cause?.Message})",
+        _ => null,
+    };
+
+    private static string Shown(StorageErrors.ShownAfterSaveFailure shown) => shown switch
+    {
+        StorageErrors.ShownAfterSaveFailure.PreviousRoster => " 이전에 저장된 근무표를 그대로 보여 줍니다.",
+        StorageErrors.ShownAfterSaveFailure.Cleared => " 저장된 근무표도 읽지 못해 화면을 비웠습니다.",
+        _ => string.Empty,
+    };
+}
