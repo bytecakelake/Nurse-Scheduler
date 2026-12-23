@@ -497,6 +497,29 @@ public class EngineAuditTests
     }
 
     [Fact]
+    public void Thorough_ProvesFairestRosterAndBalancesSameGroupWithinOne()
+    {
+        // 이 입력은 꼼꼼하게 단계의 기본 계산량보다 훨씬 적은 계산으로 최적이 증명된다. 계산량으로 끝나므로 PC 속도와 상관없다.
+        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        {
+            Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, RandomSeed = 300,
+            Options = new GenerationOptions { FairnessEffort = FairnessEffort.Thorough, FairnessBudget = 100 },
+        });
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Equal(ScheduleStopReason.ProvenFairest, result.StopReason);
+        Assert.True(result.IsOptimal);
+        foreach (var team in new uint[][] { [2, 3, 4, 5], [7, 8, 9, 10] })
+        {
+            foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
+            {
+                var counts = team.Select(id => result.Assignments[id].Values.Count(v => v == shift)).ToList();
+                Assert.True(counts.Max() - counts.Min() <= 1, $"{shift}: {string.Join(", ", counts)}");
+            }
+        }
+    }
+
+    [Fact]
     public void FairnessSpread_CountsWeekendShiftsLikeWeekdays()
     {
         // 2026년 5월 2일은 토요일, 3일은 일요일, 4일은 월요일이다. 어느 요일의 근무든 똑같이 1회로 센다.
