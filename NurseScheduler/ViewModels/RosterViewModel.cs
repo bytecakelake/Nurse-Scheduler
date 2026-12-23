@@ -137,15 +137,17 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     /// <param name="generate">근무표를 만드는 동작. 테스트가 솔버 대신 정해 둔 결과를 돌려주려고 바꿔 끼운다.</param>
+    /// <param name="excelService">엑셀 입출력. 테스트가 읽는 중인 상태를 붙잡아 두려고 바꿔 끼운다.</param>
     internal RosterViewModel(
         DatabaseService databaseService,
-        Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> generate)
+        Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> generate,
+        RosterExcelService? excelService = null)
     {
         _databaseService = databaseService;
         _generate = generate;
         Colors = new ShiftColorsViewModel(databaseService);
         Colors.PaletteChanged += RefreshCellAppearance;
-        _excelService = new RosterExcelService();
+        _excelService = excelService ?? new RosterExcelService();
 
         var today = DateTime.Today;
         _selectedYear = today.Year;
@@ -521,11 +523,11 @@ public partial class RosterViewModel : ViewModelBase
                 return;
             }
 
-            ValidationWarnings = new ObservableCollection<ValidationWarning>(result.Warnings);
+            // 경고는 화면에 칸 표시와 함께 이미 계산해 두었다. 계산하는 동안 희망 휴무가 바뀌었으면 그 경고도 들어 있다.
             string outcome = DescribeOutcome(result);
-            SetStatus(result.Warnings.Count == 0
+            SetStatus(ValidationWarnings.Count == 0
                 ? $"{SelectedYear}년 {SelectedMonth}월: {outcome} 저장했습니다."
-                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 저장했습니다. 확인할 내용 {result.Warnings.Count}건이 있습니다.");
+                : $"{SelectedYear}년 {SelectedMonth}월: {outcome} 저장했습니다. 확인할 내용 {ValidationWarnings.Count}건이 있습니다.");
         }
         else
         {

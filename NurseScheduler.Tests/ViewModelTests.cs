@@ -440,7 +440,8 @@ public class ViewModelTests : IDisposable
     [Fact]
     public async Task Import_IsDisabledWhileFileIsBeingRead()
     {
-        var vm = await GenerateAsync(5);
+        var excel = new HeldExcelService();
+        var vm = new RosterViewModel(_dbService, new ControlledGenerator().Generate, excel) { SelectedYear = 2026, SelectedMonth = 5 };
         var a = vm.StaffList[0];
         string path = WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D"]));
 
@@ -448,7 +449,7 @@ public class ViewModelTests : IDisposable
         bool duringImport = vm.IsImporting;
         bool canImportDuring = vm.CanImport;
         bool canExecuteDuring = vm.ImportFromExcelCommand.CanExecute(path);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
+        excel.Let();
         await running;
 
         Assert.True(duringImport);
@@ -759,7 +760,8 @@ public class ViewModelTests : IDisposable
     [InlineData(false)]
     public void Import_WhenMonthOrStaffChangesWhileReading_IsDiscarded(bool changeMonth)
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var excel = new HeldExcelService();
+        var vm = new RosterViewModel(_dbService, new ControlledGenerator().Generate, excel) { SelectedYear = 2026, SelectedMonth = 5 };
         string path = WriteRosterFile(31, (vm.StaffList[0].Id.ToString(), vm.StaffList[0].Name, ["D"]));
         var previous = System.Threading.SynchronizationContext.Current;
         var ui = new QueuedContext();
@@ -784,6 +786,7 @@ public class ViewModelTests : IDisposable
                 vm.LoadStaffAndSetupMonth(); // 직원 탭에서 지우고 돌아온 경우
             }
 
+            excel.Let();
             ui.RunUntil(running);
         }
         finally

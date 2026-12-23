@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
 using Xunit;
@@ -103,6 +104,20 @@ internal static class TestRosters
         }
 
         await running;
+    }
+}
+
+/// <summary>허락할 때까지 파일 읽기를 붙잡아 두어, 읽는 중인 상태를 확인할 수 있게 한다.</summary>
+internal sealed class HeldExcelService : RosterExcelService
+{
+    private readonly ManualResetEventSlim _release = new();
+
+    public void Let() => _release.Set();
+
+    public override RosterImportResult ImportScheduleFromExcel(string filePath, int year, int month, IReadOnlyList<StaffMemberEntity> staffMembers)
+    {
+        Assert.True(_release.Wait(TimeSpan.FromSeconds(30)));
+        return base.ImportScheduleFromExcel(filePath, year, month, staffMembers);
     }
 }
 
