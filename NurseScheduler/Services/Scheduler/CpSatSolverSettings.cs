@@ -1,15 +1,19 @@
 using System;
+using System.Collections.Generic;
+using NurseScheduler.Models;
 
 namespace NurseScheduler.Services.Scheduler;
 
 /// <summary>
-/// CP-SAT 솔버 파라미터 계산. 워커 수와 조기 종료 허용치를 한곳에서 정한다.
+/// CP-SAT 솔버 파라미터 계산. 워커 수, 조기 종료 허용치, 계산량을 한곳에서 정한다.
+/// 계산량은 벽시계 시간이 아니라 CP-SAT의 결정적 시간(deterministic time)으로 정해, PC 속도와 상관없이
+/// 같은 만큼 탐색하고 끝난다. 느린 PC는 같은 계산을 더 오래 할 뿐 결과가 나빠지지 않는다.
 /// </summary>
 public static class CpSatSolverSettings
 {
     /// <summary>
     /// CP-SAT 포트폴리오가 최적 증명용 LP 하한 워커(max_lp)를 포함하는 최소 워커 수.
-    /// 4 이하로 줄이면 하한이 개선되지 않아 시간 한도를 모두 쓴다(실측).
+    /// 4 이하로 줄이면 하한이 개선되지 않아 계산량을 모두 쓴다(실측).
     /// 코어가 이보다 적어도 이 값을 유지한다.
     /// </summary>
     public const int MinWorkers = 8;
@@ -20,10 +24,60 @@ public static class CpSatSolverSettings
     /// </summary>
     public const int MaxWorkers = 16;
 
-    public const double MaxTimeInSeconds = 15.0;
+    /// <summary>
+    /// 근무표를 만들 수 없을 때 부딪히는 조건을 찾는 추가 탐색의 계산량(결정적 시간).
+    /// 근무표가 없다는 결론은 그 전에 이미 나 있으므로, 이 탐색이 끝나지 않아도 결과는 바뀌지 않는다.
+    /// </summary>
+    public const double ConflictSearchBudget = 30.0;
+
+    /// <summary>
+    /// 첫 근무표를 찾은 뒤 공정성을 다듬는 단계의 계산량(결정적 시간). 첫 근무표를 찾는 단계에는 한도가 없다.
+    /// </summary>
+    public static double FairnessBudget(FairnessEffort effort) => effort switch
+    {
+        FairnessEffort.Fast => 1.0,
+        FairnessEffort.Thorough => 12.0,
+        _ => 4.0,
+    };
+
+    /// <summary>공정성 단계 계산량을 직접 정할 때의 범위(결정적 시간).</summary>
+    public const double MinFairnessBudget = 0.01;
+
+    public const double MaxFairnessBudget = 600.0;
 
     public static int ResolveWorkerCount(int processorCount) =>
         Math.Clamp(processorCount, MinWorkers, MaxWorkers);
+
+    /// <summary>근무표 만들기 설정의 범위를 확인한다. 문제가 없으면 빈 목록.</summary>
+    public static List<string> Validate(GenerationOptions options, int processorCount)
+    {
+        var issues = new List<string>();
+        if (!Enum.IsDefined(options.FairnessEffort))
+        {
+            issues.Add($"알 수 없는 공정성 단계입니다({(int)options.FairnessEffort}).");
+        }
+
+        if (options.Workers is int workers && (workers < 1 || workers > processorCount))
+        {
+            issues.Add($"CPU 작업 수는 1~{processorCount} 사이여야 합니다(지금 {workers}).");
+        }
+
+        if (options.FairnessBudget is double budget && !(budget >= MinFairnessBudget && budget <= MaxFairnessBudget))
+        {
+            issues.Add($"공정성 계산량은 {MinFairnessBudget}~{MaxFairnessBudget} 사이여야 합니다(지금 {budget}).");
+        }
+
+        return issues;
+    }
+
+    public static int ResolveWorkers(GenerationOptions options, int processorCount) =>
+        options.Workers ?? ResolveWorkerCount(processorCount);
+
+    public static int ResolveSeed(ScheduleRequest request) =>
+        request.Options.FixedSeed ?? request.RandomSeed;
+
+    public static double ResolveFairnessBudget(GenerationOptions options) =>
+        options.FairnessBudget ?? FairnessBudget(options.FairnessEffort);
 
     /// <summary>
     /// 목적함수에서 근무 형태별 공정성 편차 합에 곱하는 가중치.
@@ -63,8 +117,19 @@ public static class CpSatSolverSettings
         return gap > 0 ? (int)gap : 0;
     }
 
-    public static string Build(int randomSeed, int workers, int absoluteGapLimit, double maxTimeInSeconds = MaxTimeInSeconds) =>
+    /// <summary>첫 근무표를 찾는 단계: 목적함수 없이, 한도 없이 푼다(멈춤 버튼으로만 멈춘다).</summary>
+    public static string BuildFeasibility(int randomSeed, int workers) =>
+        $"random_seed:{randomSeed} num_workers:{workers}";
+
+    /// <summary>공정성 단계: 허용치 안에서 증명되거나 계산량을 다 쓰면 끝난다.</summary>
+    public static string BuildFairness(int randomSeed, int workers, int absoluteGapLimit, double deterministicBudget) =>
         string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"random_seed:{randomSeed} max_time_in_seconds:{maxTimeInSeconds:0.0##} num_workers:{workers} absolute_gap_limit:{absoluteGapLimit} relative_gap_limit:0");
+            $"random_seed:{randomSeed} max_deterministic_time:{deterministicBudget:0.0##} num_workers:{workers} absolute_gap_limit:{absoluteGapLimit} relative_gap_limit:0");
+
+    /// <summary>부딪히는 조건 찾기: 가정 핵심은 워커 하나로 찾고, 계산량을 넘기면 끝난다.</summary>
+    public static string BuildConflictSearch(int randomSeed, double deterministicBudget) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"random_seed:{randomSeed} max_deterministic_time:{deterministicBudget:0.0##} num_workers:1");
 }

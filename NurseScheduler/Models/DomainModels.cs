@@ -18,6 +18,58 @@ public enum NurseTeam
     Team2 = 2
 }
 
+/// <summary>
+/// 근무표를 만들 때 공정성을 얼마나 다듬을지. 어느 단계든 모든 하드 제약을 지키고 같은 규칙 검사를 거치며,
+/// 첫 근무표를 찾는 과정은 같다. 저장할 수 있도록 값을 고정한다.
+/// </summary>
+public enum FairnessEffort
+{
+    /// <summary>빠르게: 적은 계산량만 쓰고 멈춘다.</summary>
+    Fast = 1,
+
+    /// <summary>보통: 모든 비교 그룹의 횟수 차이가 1회 이하가 되면 멈추고, 아니면 중간 계산량에서 멈춘다.</summary>
+    Normal = 2,
+
+    /// <summary>꼼꼼하게: 더 공정한 근무표가 없다는 증명이나 큰 계산량까지 계속한다.</summary>
+    Thorough = 3
+}
+
+/// <summary>
+/// 근무표 만들기 설정. 요청마다 받으며, 값이 없으면 자동값을 쓴다. 하드 제약은 여기서 바꿀 수 없다.
+/// 범위는 <c>CpSatSolverSettings.Validate</c>가 확인한다.
+/// </summary>
+public sealed class GenerationOptions
+{
+    public FairnessEffort FairnessEffort { get; set; } = FairnessEffort.Normal;
+
+    /// <summary>CPU 작업 수. 없으면 자동(코어 수와 상관없이 8~16), 정하면 1~코어 수.</summary>
+    public int? Workers { get; set; }
+
+    /// <summary>고정 시드. 없으면 요청의 <see cref="ScheduleRequest.RandomSeed"/>(만들 때마다 새로 정함)를 쓴다.</summary>
+    public int? FixedSeed { get; set; }
+
+    /// <summary>공정성 단계의 계산량(결정적 시간)을 직접 정한다. 없으면 공정성 단계의 기본값.</summary>
+    public double? FairnessBudget { get; set; }
+}
+
+/// <summary>근무표 만들기가 끝난 이유. 근무표가 없으면 <see cref="None"/>.</summary>
+public enum ScheduleStopReason
+{
+    None = 0,
+
+    /// <summary>더 공정한 근무표가 없다고 증명했다.</summary>
+    ProvenFairest = 1,
+
+    /// <summary>모든 비교 그룹에서 근무별 횟수 차이가 1회 이하가 되어 멈췄다(보통).</summary>
+    Balanced = 2,
+
+    /// <summary>공정성 단계에 정한 계산량을 다 썼다.</summary>
+    EffortLimit = 3,
+
+    /// <summary>사용자가 멈춰 그때까지 찾은 가장 공정한 근무표를 돌려준다.</summary>
+    StoppedByUser = 4
+}
+
 public static class ShiftCodes
 {
     public const string Day = "D";
@@ -189,6 +241,7 @@ public class ScheduleRequest
     public HashSet<uint> LeaderNightDelegates { get; set; } = [];
     public Dictionary<uint, PreviousMonthCarryover> Carryover { get; set; } = [];
     public int RandomSeed { get; set; } = 42;
+    public GenerationOptions Options { get; set; } = new();
 }
 
 /// <summary>
@@ -216,14 +269,15 @@ public class ScheduleResult
     public bool IsOptimal { get; set; }
 
     /// <summary>
-    /// 규칙만 지키고 근무 횟수는 고르게 맞추지 못한 근무표인지(시간 한도 안에 원인 찾기에서만 근무표가 나온 경우).
-    /// </summary>
-    public bool IsFairnessSkipped { get; set; }
-
-    /// <summary>
-    /// 사용자가 생성을 멈춰 그 시점의 최선해를 돌려받았는지.
+    /// 사용자가 생성을 멈춰 그 시점의 최선해를 돌려받았는지(근무표를 찾기 전에 멈췄으면 근무표 없이 true).
     /// </summary>
     public bool StoppedByUser { get; set; }
+
+    /// <summary>근무표를 돌려줄 때 만들기가 끝난 이유.</summary>
+    public ScheduleStopReason StopReason { get; set; }
+
+    /// <summary>솔버에 실제로 넘긴 시드.</summary>
+    public int Seed { get; set; }
 }
 
 /// <summary>

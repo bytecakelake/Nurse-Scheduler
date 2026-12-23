@@ -470,10 +470,10 @@ public partial class RosterViewModel : ViewModelBase
 
     internal static string DescribeOutcome(ScheduleResult result) => result switch
     {
-        { IsFairnessSkipped: true } => "규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄입니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.",
         { IsOptimal: true } => "가장 공정한 스케줄을 만들었습니다.",
+        { StopReason: ScheduleStopReason.Balanced } => "모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들었습니다.",
         { StoppedByUser: true } => "생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.",
-        _ => $"시간 한도({CpSatSolverSettings.MaxTimeInSeconds:0}초) 안에서 찾은 가장 공정한 스케줄입니다.",
+        _ => "정해진 계산량 안에서 찾은 가장 공정한 스케줄입니다.",
     };
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>

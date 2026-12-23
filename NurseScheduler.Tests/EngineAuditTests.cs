@@ -4,14 +4,13 @@ using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace NurseScheduler.Tests;
 
 /// <summary>
 /// 희망 휴무가 많거나 인원이 적을 때도 규칙을 지키고, 만들 수 없으면 원인을 알려 주는지 확인하는 테스트.
 /// </summary>
-public class EngineAuditTests(ITestOutputHelper output)
+public class EngineAuditTests
 {
     private static List<StaffMemberEntity> StandardStaff(int maxRun = 4) =>
     [
@@ -279,6 +278,20 @@ public class EngineAuditTests(ITestOutputHelper output)
     {
         // 사전 점검은 통과하지만 불가능한 경우: 1팀 추가 밤 근무자(이일반·박일반)가 둘 다 10~12일에 희망 휴무를 내면
         // 그 사흘의 1팀 밤 근무는 리더가 연속 3일 맡아야 하는데, 리더 밤 근무는 2일 연속 2번이어야 한다.
+        var request = InfeasibleRequest();
+        Assert.Empty(PreIssues(request));
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+
+        Assert.False(result.IsFeasible);
+        Assert.Equal(ScheduleStopReason.None, result.StopReason);
+        Assert.Contains("- '이일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+        Assert.Contains("- '박일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+    }
+
+    /// <summary>사전 점검은 통과하지만 근무표가 없는 입력(1팀 추가 밤 근무자 둘이 10~12일에 모두 희망 휴무).</summary>
+    private static ScheduleRequest InfeasibleRequest()
+    {
         var wanted = new List<WantedOffEntity>();
         foreach (uint id in new uint[] { 2, 3 })
         {
@@ -288,43 +301,89 @@ public class EngineAuditTests(ITestOutputHelper output)
             }
         }
 
-        var request = new ScheduleRequest
+        return new ScheduleRequest
         {
             Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = [2, 3, 7, 8, 9, 10],
             WantedRequests = wanted, RandomSeed = 3,
         };
-        Assert.Empty(PreIssues(request));
+    }
+
+    [Fact]
+    public void ConflictSearch_SaysHonestlyWhenBudgetRunsOut()
+    {
+        // 계산량을 다 쓰면 근무표가 없다는 결론은 그대로 두고, 조건을 좁히지 못했다고만 알린다.
+        var messages = CpSatSchedulerEngine.FindConflicts(InfeasibleRequest(), CancellationToken.None, budget: 0);
+
+        Assert.Equal(["부딪히는 조건을 정해진 계산량 안에서 좁히지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."], messages);
+    }
+
+    [Fact]
+    public void Generate_WhenFairnessBudgetRunsOut_ReturnsFirstRosterAndSaysSo()
+    {
+        // 공정성 단계의 계산량이 아주 작아도 첫 근무표는 이미 있으므로 근무표를 돌려준다.
+        var request = StandardRequest(6);
+        request.Options = new GenerationOptions { FairnessBudget = CpSatSolverSettings.MinFairnessBudget };
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.Empty(result.Warnings);
+        Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
+        Assert.False(result.IsOptimal);
+        Assert.False(result.StoppedByUser);
+        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄입니다.", RosterViewModel.DescribeOutcome(result));
+    }
+
+    [Fact]
+    public void Generate_RejectsInvalidOptionsBeforeSolving()
+    {
+        var request = StandardRequest(6);
+        request.Options = new GenerationOptions { Workers = 0 };
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
         Assert.False(result.IsFeasible);
-        Assert.Contains("- '이일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
-        Assert.Contains("- '박일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+        Assert.Equal("근무표 만들기 설정이 올바르지 않습니다.", result.ErrorMessage);
+        Assert.Single(result.DiagnosticBottlenecks);
     }
 
     [Fact]
-    public void ConflictSearch_KeepsRosterItFinds()
+    public void Generate_FixedSeedWithOneWorkerReproducesRoster()
     {
-        // 첫 풀이가 시간 안에 못 찾은 근무표를 원인 찾기에서 찾으면 버리지 않는다.
-        var request = StandardRequest(6);
-        var (messages, assignments) = CpSatSchedulerEngine.FindConflicts(request, CancellationToken.None);
+        // 작업 하나면 같은 입력과 고정 시드에서 같은 근무표가 나온다. 끝나는 조건이 계산량이라 PC 속도와도 상관없다.
+        ScheduleResult Run(int randomSeed)
+        {
+            var request = StandardRequest(6);
+            request.RandomSeed = randomSeed;
+            request.Options = new GenerationOptions { FairnessEffort = FairnessEffort.Fast, Workers = 1, FixedSeed = 11 };
+            return new CpSatSchedulerEngine().GenerateSchedule(request);
+        }
 
-        Assert.Empty(messages);
-        Assert.NotNull(assignments);
-        Assert.Empty(RosterValidator.ValidateRoster(request.Year, request.Month, request.StaffMembers, assignments,
-            request.WantedRequests, request.LeaderNightDelegates, request.Carryover));
+        var first = Run(1);
+        var second = Run(2);
+
+        Assert.True(first.IsFeasible, first.ErrorMessage);
+        Assert.Equal(11, first.Seed);
+        Assert.Equal(11, second.Seed);
+        Assert.Equal(
+            first.Assignments.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value.OrderBy(d => d.Key).Select(d => d.Value)),
+            second.Assignments.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value.OrderBy(d => d.Key).Select(d => d.Value)));
     }
 
     [Fact]
-    public void Generate_WhenTimeRunsOut_ReturnsConflictSearchRosterAndSaysItIsNotBalanced()
+    public void DescribeOutcome_ExplainsWhyGenerationEnded()
     {
-        var result = new CpSatSchedulerEngine { MaxTimeInSeconds = 0.001 }.GenerateSchedule(StandardRequest(6));
+        static string Describe(ScheduleStopReason reason) => RosterViewModel.DescribeOutcome(new ScheduleResult
+        {
+            StopReason = reason,
+            IsOptimal = reason == ScheduleStopReason.ProvenFairest,
+            StoppedByUser = reason == ScheduleStopReason.StoppedByUser,
+        });
 
-        Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.Empty(result.Warnings);
-        Assert.False(result.IsOptimal);
-        Assert.True(result.IsFairnessSkipped);
-        Assert.StartsWith("규칙은 모두 지키지만", RosterViewModel.DescribeOutcome(result));
+        Assert.Equal("가장 공정한 스케줄을 만들었습니다.", Describe(ScheduleStopReason.ProvenFairest));
+        Assert.Equal("모든 비교 그룹에서 근무 횟수 차이가 1회 이하인 스케줄을 만들었습니다.", Describe(ScheduleStopReason.Balanced));
+        Assert.Equal("정해진 계산량 안에서 찾은 가장 공정한 스케줄입니다.", Describe(ScheduleStopReason.EffortLimit));
+        Assert.Equal("생성을 멈추고 지금까지 찾은 가장 공정한 스케줄을 사용합니다.", Describe(ScheduleStopReason.StoppedByUser));
     }
 
     [Fact]
@@ -335,7 +394,7 @@ public class EngineAuditTests(ITestOutputHelper output)
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
         try
         {
-            Assert.NotNull(CpSatSchedulerEngine.FindConflicts(StandardRequest(6), CancellationToken.None).Assignments);
+            Assert.Contains("- '이일반'의 희망 휴무(10, 11, 12일)", CpSatSchedulerEngine.FindConflicts(InfeasibleRequest(), CancellationToken.None));
         }
         finally
         {
@@ -346,9 +405,8 @@ public class EngineAuditTests(ITestOutputHelper output)
     [Fact]
     public void ConflictSearch_DoesNotStartWhenAlreadyCancelled()
     {
-        var (messages, assignments) = CpSatSchedulerEngine.FindConflicts(StandardRequest(6), new CancellationToken(canceled: true));
+        var messages = CpSatSchedulerEngine.FindConflicts(InfeasibleRequest(), new CancellationToken(canceled: true));
 
-        Assert.Null(assignments);
         Assert.Equal(["부딪히는 조건을 찾기 전에 멈췄습니다."], messages);
     }
 
@@ -439,29 +497,61 @@ public class EngineAuditTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Fairness_OptimalScheduleBalancesSameGroupWithinOne()
+    public void FairnessSpread_CountsWeekendShiftsLikeWeekdays()
     {
-        // 최적 증명까지 간 결과에서만 확인한다. CI처럼 코어가 적거나 병렬 테스트로 바쁠 때도 증명할 수 있게
-        // 시간 한도를 늘리고, 그래도 못 미치면 단언하지 않는다.
-        var result = new CpSatSchedulerEngine { MaxTimeInSeconds = 60 }.GenerateSchedule(new ScheduleRequest
+        // 2026년 5월 2일은 토요일, 3일은 일요일, 4일은 월요일이다. 어느 요일의 근무든 똑같이 1회로 센다.
+        var request = new ScheduleRequest
         {
-            Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders, RandomSeed = 300,
-        });
+            Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders,
+        };
+        var assignments = StandardStaff().ToDictionary(s => s.Id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Off));
 
-        Assert.True(result.IsFeasible, result.ErrorMessage);
-        if (!result.IsOptimal)
-        {
-            output.WriteLine("시간 한도 안에 최적을 증명하지 못해 횟수 균형을 확인하지 않았습니다.");
-            return;
-        }
+        assignments[2][2] = ShiftCodes.Day; // 이일반: 토요일 낮
+        assignments[3][4] = ShiftCodes.Day; // 박일반: 월요일 낮
+        assignments[4][3] = ShiftCodes.Day; // 최일반: 일요일 낮
+        assignments[5][5] = ShiftCodes.Day; // 정신규: 화요일 낮
+        Assert.Equal(0, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
 
-        foreach (var team in new uint[][] { [2, 3, 4, 5], [7, 8, 9, 10] })
-        {
-            foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
-            {
-                var counts = team.Select(id => result.Assignments[id].Values.Count(v => v == shift)).ToList();
-                Assert.True(counts.Max() - counts.Min() <= 1, $"{shift}: {string.Join(", ", counts)}");
-            }
-        }
+        assignments[2][3] = ShiftCodes.Day; // 이일반: 일요일 낮을 하나 더
+        Assert.Equal(1, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
+    }
+
+    // ── 결과 검사 ──────────────────────────────────────────────────
+
+    [Fact]
+    public void Verify_ReplacesRosterWithHardViolationByInternalError()
+    {
+        // 모델에 결함이 있어 규칙을 어긴 근무표가 나와도 근무표로 돌려주지 않는다.
+        var request = StandardRequest(6);
+        var roster = new CpSatSchedulerEngine().GenerateSchedule(request);
+        Assert.True(roster.IsFeasible, roster.ErrorMessage);
+        roster.Assignments[1][10] = ShiftCodes.Evening; // 리더에게 저녁 근무
+
+        var result = CpSatSchedulerEngine.Verify(
+            new ScheduleResult { Year = 2026, Month = 6, Assignments = roster.Assignments, StopReason = ScheduleStopReason.Balanced },
+            request);
+
+        Assert.False(result.IsFeasible);
+        Assert.Empty(result.Assignments);
+        Assert.Equal(ScheduleStopReason.None, result.StopReason);
+        Assert.StartsWith("근무표를 만들었지만 규칙 검사에서 위반이 나와", result.ErrorMessage);
+        Assert.Contains(result.DiagnosticBottlenecks, m => m.Contains("리더 '김리더'에게 10일 저녁(E) 근무"));
+    }
+
+    [Fact]
+    public void Verify_KeepsValidRosterAndItsReason()
+    {
+        var request = StandardRequest(6);
+        var roster = new CpSatSchedulerEngine().GenerateSchedule(request);
+        Assert.True(roster.IsFeasible, roster.ErrorMessage);
+
+        var result = CpSatSchedulerEngine.Verify(
+            new ScheduleResult { Year = 2026, Month = 6, Assignments = roster.Assignments, StopReason = ScheduleStopReason.EffortLimit },
+            request);
+
+        Assert.True(result.IsFeasible);
+        Assert.Same(roster.Assignments, result.Assignments);
+        Assert.Equal(ScheduleStopReason.EffortLimit, result.StopReason);
+        Assert.Empty(result.Warnings);
     }
 }

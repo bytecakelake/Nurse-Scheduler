@@ -1,3 +1,7 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using Xunit;
 
@@ -38,8 +42,91 @@ public class CpSatSolverSettingsTests
     [Fact]
     public void Build_UsesInvariantFormatting()
     {
-        Assert.Equal(
-            "random_seed:7 max_time_in_seconds:15.0 num_workers:8 absolute_gap_limit:21 relative_gap_limit:0",
-            CpSatSolverSettings.Build(7, 8, 21));
+        // 솔버 설정에 "10,0"처럼 쓰면 솔버가 프로세스를 끝낸다.
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            Assert.Equal(
+                "random_seed:7 max_deterministic_time:2.5 num_workers:8 absolute_gap_limit:21 relative_gap_limit:0",
+                CpSatSolverSettings.BuildFairness(7, 8, 21, 2.5));
+            Assert.Equal("random_seed:7 max_deterministic_time:30.0 num_workers:1", CpSatSolverSettings.BuildConflictSearch(7, 30));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void NoStepUsesWallClockLimit()
+    {
+        // 벽시계 한도는 느린 PC에서 근무표를 찾기 전에 멈출 수 있다. 첫 근무표 단계에는 어떤 한도도 없다.
+        Assert.Equal("random_seed:7 num_workers:8", CpSatSolverSettings.BuildFeasibility(7, 8));
+        Assert.DoesNotContain("max_time_in_seconds", CpSatSolverSettings.BuildFairness(7, 8, 21, 2.5));
+        Assert.DoesNotContain("max_time_in_seconds", CpSatSolverSettings.BuildConflictSearch(7, 30));
+    }
+
+    [Fact]
+    public void FairnessBudget_GrowsWithEffort()
+    {
+        double fast = CpSatSolverSettings.FairnessBudget(FairnessEffort.Fast);
+        double normal = CpSatSolverSettings.FairnessBudget(FairnessEffort.Normal);
+        double thorough = CpSatSolverSettings.FairnessBudget(FairnessEffort.Thorough);
+
+        Assert.True(0 < fast && fast < normal && normal < thorough, $"{fast} < {normal} < {thorough}");
+    }
+
+    [Fact]
+    public void FairnessEffort_DefaultsToNormalAndKeepsStoredValues()
+    {
+        // 사용자의 선택을 저장할 수 있도록 값이 바뀌지 않아야 한다.
+        Assert.Equal(FairnessEffort.Normal, new ScheduleRequest().Options.FairnessEffort);
+        Assert.Equal([1, 2, 3], Enum.GetValues<FairnessEffort>().Select(e => (int)e));
+    }
+
+    [Fact]
+    public void Options_DefaultsAreAutomatic()
+    {
+        var request = new ScheduleRequest { RandomSeed = 123 };
+
+        Assert.Empty(CpSatSolverSettings.Validate(request.Options, processorCount: 2));
+        Assert.Equal(CpSatSolverSettings.MinWorkers, CpSatSolverSettings.ResolveWorkers(request.Options, processorCount: 2));
+        Assert.Equal(123, CpSatSolverSettings.ResolveSeed(request));
+        Assert.Equal(CpSatSolverSettings.FairnessBudget(FairnessEffort.Normal), CpSatSolverSettings.ResolveFairnessBudget(request.Options));
+    }
+
+    [Fact]
+    public void Options_OverridesWinOverDefaults()
+    {
+        var request = new ScheduleRequest
+        {
+            RandomSeed = 123,
+            Options = new GenerationOptions { FairnessEffort = FairnessEffort.Fast, Workers = 2, FixedSeed = 7, FairnessBudget = 3.5 },
+        };
+
+        Assert.Empty(CpSatSolverSettings.Validate(request.Options, processorCount: 2));
+        Assert.Equal(2, CpSatSolverSettings.ResolveWorkers(request.Options, processorCount: 2));
+        Assert.Equal(7, CpSatSolverSettings.ResolveSeed(request));
+        Assert.Equal(3.5, CpSatSolverSettings.ResolveFairnessBudget(request.Options));
+    }
+
+    [Theory]
+    [InlineData(0, null, 2)]
+    [InlineData(3, null, 2)]
+    [InlineData(null, 0.0, 2)]
+    [InlineData(null, 601.0, 2)]
+    [InlineData(null, double.NaN, 2)]
+    public void Options_OutOfRangeIsRejected(int? workers, double? budget, int processorCount)
+    {
+        var options = new GenerationOptions { Workers = workers, FairnessBudget = budget };
+
+        Assert.Single(CpSatSolverSettings.Validate(options, processorCount));
+    }
+
+    [Fact]
+    public void Options_UnknownEffortIsRejected()
+    {
+        Assert.Single(CpSatSolverSettings.Validate(new GenerationOptions { FairnessEffort = (FairnessEffort)9 }, processorCount: 8));
     }
 }
