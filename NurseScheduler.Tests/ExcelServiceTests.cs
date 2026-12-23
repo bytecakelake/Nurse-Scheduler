@@ -97,6 +97,38 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(expected, header);
     }
 
+    [Theory]
+    [InlineData("1팀", "리더")] // 지금 버전이 쓰는 이름
+    [InlineData("Team1", "Leader")] // 이전 버전이 쓴 열거형 이름
+    [InlineData("", "")] // 팀과 역할 열이 비어 있거나 알 수 없어도 직원은 ID와 이름으로 맞춘다.
+    public void Import_ReadsFilesWithEitherKindOfTeamAndRoleNames(string team, string role)
+    {
+        string path = NewPath();
+        List<string?> header = ["ID", "이름", "팀", "역할", .. Enumerable.Range(1, Days).Select(d => $"{d}일")];
+        List<string?> row = ["1", "김수간", team, role, ShiftCodes.Day, ShiftCodes.Night, .. Enumerable.Repeat<string?>(ShiftCodes.Off, Days - 2)];
+        XlsxTestFile.WriteSimpleSheet(path, [header, row]);
+
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        Assert.Equal(ShiftCodes.Day, imported.Assignments[1][1]);
+        Assert.Equal(ShiftCodes.Night, imported.Assignments[1][2]);
+        Assert.Empty(imported.UnmatchedRows);
+        Assert.Empty(imported.ConflictRows);
+    }
+
+    [Fact]
+    public void ExportedFileWithKoreanNames_ImportsBackToTheSameRoster()
+    {
+        string path = NewPath();
+        _service.ExportScheduleToExcel(path, Year, Month, Staff, SampleAssignments());
+
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, Staff);
+
+        Assert.Equal(ShiftCodes.Mid, imported.Assignments[1][4]);
+        Assert.Equal(ShiftCodes.Evening, imported.Assignments[3][5]);
+        Assert.Empty(imported.UnmatchedRows);
+    }
+
     [Fact]
     public void Export_WritesStaffRowsWithPerPersonTotals()
     {
@@ -107,9 +139,13 @@ public class ExcelServiceTests : IDisposable
         // 머리글 다음에 직원이 입력 순서대로 나온다.
         Assert.Equal(["1", "2", "3"], new[] { Value(1, "ID"), Value(2, "ID"), Value(3, "ID") });
         Assert.Equal("김수간", Value(1, "이름"));
-        Assert.Equal("Team1", Value(1, "팀"));
-        Assert.Equal("Leader", Value(1, "역할"));
-        Assert.Equal("Newbie", Value(3, "역할"));
+        // 팀과 역할은 화면과 같은 한국어 이름으로 쓴다.
+        Assert.Equal("1팀", Value(1, "팀"));
+        Assert.Equal("리더", Value(1, "역할"));
+        Assert.Equal("2팀", Value(3, "팀"));
+        Assert.Equal("신규", Value(3, "역할"));
+        Assert.Equal("일반", Value(2, "역할"));
+        Assert.DoesNotContain(rows.Skip(1).Take(3).SelectMany(row => row), cell => cell is "Team1" or "Team2" or "Leader" or "General" or "Newbie");
 
         // 2번 직원: E, D, N, W + 나머지 26일 OFF. W는 휴무 합계에 들어간다.
         Assert.Equal("W", Value(2, "4일"));

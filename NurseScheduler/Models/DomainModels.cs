@@ -97,7 +97,15 @@ public class StaffMemberEntity
         set => field = Math.Clamp(value, 1, ConsecutiveDaysLimit);
     } = ConsecutiveDaysLimit;
 
-    public string RoleDisplayName => Role switch
+    public string RoleDisplayName => NurseNames.Role(Role);
+
+    public string TeamDisplayName => NurseNames.Team(Team);
+}
+
+/// <summary>화면과 엑셀이 함께 쓰는 역할과 팀의 한국어 이름.</summary>
+public static class NurseNames
+{
+    public static string Role(NurseRole role) => role switch
     {
         NurseRole.Leader => "리더",
         NurseRole.General => "일반",
@@ -105,7 +113,7 @@ public class StaffMemberEntity
         _ => string.Empty
     };
 
-    public string TeamDisplayName => Team == NurseTeam.Team1 ? "1팀" : "2팀";
+    public static string Team(NurseTeam team) => team == NurseTeam.Team1 ? "1팀" : "2팀";
 }
 
 public class WantedOffEntity

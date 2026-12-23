@@ -840,6 +840,19 @@ public class ViewModelTests : IDisposable
         await generation;
     }
 
+    [Fact]
+    public void NurseNames_AreKoreanOnScreenExcelAndDropdowns()
+    {
+        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, Team = NurseTeam.Team2 };
+        var convert = Views.NurseNameConverter.Instance;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        Assert.Equal("신규", staff.RoleDisplayName);
+        Assert.Equal("2팀", staff.TeamDisplayName);
+        Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(role => convert.Convert(role, typeof(string), null, culture)));
+        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => convert.Convert(team, typeof(string), null, culture)));
+    }
+
     public void Dispose()
     {
         _dbService.Dispose();

@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:NurseScheduler.ViewModels"
         xmlns:m="using:NurseScheduler.Models"
+        xmlns:v="using:NurseScheduler.Views"
         xmlns:mi="using:Material.Icons.Avalonia"
         xmlns:icons="using:Material.Icons"
         xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
@@ -464,12 +465,24 @@
 
                             <StackPanel Spacing="4">
                                 <ComboBox ItemsSource="{Binding AvailableRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch"
-                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할" />
+                                          Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="역할">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="m:NurseRole">
+                                            <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                                 <TextBlock Classes="caption" Text="* 리더는 저녁 근무를 하지 않으며, 한 달에 밤 근무 4회를 합니다." />
                             </StackPanel>
 
                             <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch"
-                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀" />
+                                      Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:NurseTeam">
+                                        <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
 
                             <StackPanel Spacing="4">
                                 <TextBox Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" Classes="outline" UseFloatingPlaceholder="True"
