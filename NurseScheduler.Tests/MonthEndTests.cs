@@ -41,32 +41,6 @@ public class MonthEndTests
         Options = Repeatable(seed, budget),
     };
 
-    // 팀마다 5명이면 연속 근무를 다 채운 사람과 밤 근무를 마친 사람이 4월 말에 한 팀에 몰려, 5월 1일에 일할 사람이 모자라는 근무표가 나왔다.
-    // 아래 시드와 계산량은 미리 보지 않던 때 4월 근무표가 규칙을 모두 지키는데도 5월을 만들 수 없던 것들이다.
-    // 계산량이 큰 둘은 공정성 단계의 근무표도 미리 보아야 이어 갈 수 있다는 것을 본다.
-    [Theory]
-    [InlineData(19, 0.05)]
-    [InlineData(74, 0.05)]
-    [InlineData(17, 0.5)]
-    [InlineData(27, 0.5)]
-    public void Generate_FivePerTeam_NextMonthCanBeGenerated(int seed, double budget)
-    {
-        var staff = Staff(5);
-        var engine = new CpSatSchedulerEngine();
-
-        var april = engine.GenerateSchedule(Request(staff, 4, seed, budget));
-
-        Assert.True(april.IsFeasible, april.ErrorMessage);
-        Assert.False(april.NextMonthNotGuaranteed);
-        Assert.All(april.Assignments.Values, days => Assert.Equal(30, days.Count));
-        var may = Request(staff, 5, 1, budget);
-        may.Carryover = staff.ToDictionary(s => s.Id, s => CarryoverCalculator.Calculate(s.Id, april.Assignments[s.Id], 30));
-        var result = engine.GenerateSchedule(may);
-
-        Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.Empty(result.Warnings);
-    }
-
     // 6월 1일(월요일)에는 낮·저녁·밤 6명과 M 1명이 일해야 하는데 직원 10명 중 4명이 그날 쉬기를 원하면 6월을 만들 수 없다.
     // 5월 자체는 만들 수 있으므로 5월은 규칙대로 만들되, 6월 초를 이어 갈 수 없다고 알린다.
     [Fact]
@@ -133,6 +107,117 @@ public class MonthEndTests
         Assert.False(result.NextMonthNotGuaranteed);
     }
 
+    // ── 고정한 근무로 보는 미리 보기 규칙 ─────────────────────────────
+    // 날 번호가 이번 달 일수보다 크면 다음 달 날이다. 모델은 근무 몇 칸만 못 박고 나머지는 솔버가 찾게 하므로,
+    // 가능한 쪽은 "그 근무가 규칙에 어긋나지 않는다"는 것을, 불가능한 쪽은 "그 규칙 하나가 미리 보는 날에도 적용된다"는 것을 보인다.
+    // 쌍마다 불가능한 쪽과 가능한 쪽은 못 박은 근무 한두 칸만 다르다.
+
+    private static bool CanBeSolved(ScheduleRequest request, int lookaheadDays, params (uint Staff, int Day, string Shift)[] pins)
+    {
+        var built = RosterModel.Build(request, diagnosticMode: false, lookaheadDays);
+        foreach (var (staff, day, shift) in pins)
+        {
+            built.Model.Add(built.X[(staff, day, shift)] == 1);
+        }
+
+        return Solvable(built); // 계산량 한도 없이 푼다. 모델은 작아서 증명까지 금방 끝난다.
+    }
+
+    // 12월 → 1월(해가 바뀜). 직원 id: 1팀 리더 1, 신규 2, 일반 3~5 / 2팀 리더 6, 신규 7, 일반 8~10.
+    private const int December = 12;
+    private const int DaysInDecember = 31;
+    private const uint Leader1 = 1, Newbie1 = 2, General1 = 3, General2 = 4, General3 = 5, Leader2 = 6;
+
+    private static ScheduleRequest December2026() => Request(Staff(5), December, 1);
+
+    [Fact]
+    public void Lookahead_NightOnTheLastDayConflictsWithAWantedOffOnTheNextMonthFirstDay()
+    {
+        var request = December2026();
+        request.WantedRequests = [new WantedOffEntity { StaffMemberId = General1, Year = 2027, Month = 1, Day = 1 }];
+
+        Assert.False(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Night)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember - 1, ShiftCodes.Night)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Day)));
+    }
+
+    [Fact]
+    public void Lookahead_WantedOffOfAnotherMonthIsNotTakenForTheNextMonth()
+    {
+        var request = December2026();
+        request.WantedRequests = [new WantedOffEntity { StaffMemberId = General1, Year = 2027, Month = 2, Day = 1 }];
+
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Night)));
+    }
+
+    [Fact]
+    public void Lookahead_MiddleDutyFollowsTheCalendarOfTheNextMonth()
+    {
+        var request = December2026();
+
+        // 2027년 1월 1일은 금요일, 2일은 토요일, 4일은 월요일이다.
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember + 1, ShiftCodes.Mid)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember + 4, ShiftCodes.Mid)));
+        Assert.False(CanBeSolved(request, 5, (General1, DaysInDecember + 2, ShiftCodes.Mid)));
+        Assert.False(CanBeSolved(request, 5, (General1, DaysInDecember + 5, ShiftCodes.Mid)));
+    }
+
+    [Fact]
+    public void Lookahead_ALeaderNightOnTheLastLookaheadDayNeedsNoPartnerInsideIt()
+    {
+        var request = December2026();
+
+        // 5일 밤 근무의 짝(6일)은 미리 보는 날 밖이라 혼자여도 된다. 3일 밤 근무는 짝이 2일이나 4일에 있어야 한다.
+        Assert.True(CanBeSolved(request, 5, (Leader1, DaysInDecember + 5, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Off)));
+        Assert.False(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 2, ShiftCodes.Off), (Leader1, DaysInDecember + 4, ShiftCodes.Off)));
+        Assert.True(CanBeSolved(request, 5, (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Night)));
+    }
+
+    [Fact]
+    public void Lookahead_ALeaderNightBlockThatRunsPastTheMonthEndBreaksTheRules()
+    {
+        var request = December2026();
+
+        // 30·31일 밤 근무 한 묶음에 1일 밤 근무를 더하면 밤 근무가 2일 묶음이 아니게 된다.
+        Assert.False(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night), (Leader1, DaysInDecember + 1, ShiftCodes.Night)));
+        Assert.True(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night), (Leader1, DaysInDecember + 1, ShiftCodes.Off)));
+        // 쉬는 이틀 뒤의 새 묶음은 괜찮다.
+        Assert.True(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night),
+            (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Night)));
+    }
+
+    [Fact]
+    public void Lookahead_AppliesTheDayRulesAcrossTheMonthEnd()
+    {
+        var request = December2026();
+
+        // 밤 근무 뒤 이틀 휴무
+        Assert.False(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Night), (General1, DaysInDecember + 2, ShiftCodes.Day)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Night), (General1, DaysInDecember + 3, ShiftCodes.Day)));
+        // 저녁 다음 날 낮 금지
+        Assert.False(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Evening), (General1, DaysInDecember + 1, ShiftCodes.Day)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember, ShiftCodes.Evening), (General1, DaysInDecember + 1, ShiftCodes.Evening)));
+        // 연속 근무 최대 4일(이번 달 28~31일 근무 뒤 1일 근무는 5일째)
+        (uint, int, string)[] run = [.. Enumerable.Range(DaysInDecember - 3, 4).Select(d => (General1, d, ShiftCodes.Day))];
+        Assert.False(CanBeSolved(request, 5, [.. run, (General1, DaysInDecember + 1, ShiftCodes.Day)]));
+        Assert.True(CanBeSolved(request, 5, [.. run, (General1, DaysInDecember + 1, ShiftCodes.Off)]));
+    }
+
+    [Fact]
+    public void Lookahead_KeepsTheDailyHeadcountOfTheNextMonthStart()
+    {
+        var request = December2026();
+
+        // 1팀 다섯 명 중 셋이 1일에 쉬면 낮·저녁·밤 셋을 채울 수 없다. 둘이면 남은 셋으로 채운다.
+        Assert.False(CanBeSolved(request, 5,
+            (Newbie1, DaysInDecember + 1, ShiftCodes.Off), (General1, DaysInDecember + 1, ShiftCodes.Off), (General2, DaysInDecember + 1, ShiftCodes.Off)));
+        Assert.True(CanBeSolved(request, 5, (General1, DaysInDecember + 1, ShiftCodes.Off), (General2, DaysInDecember + 1, ShiftCodes.Off)));
+    }
+
     // 미리 보지 않던 때 나온 4월 근무표의 마지막 7일(24~30일)이다. 규칙은 모두 지키지만 5월을 만들 수 없다.
     // 월 단위 규칙을 세지 않는 미리 보기도 리더의 밤 근무가 2일 묶음이라는 규칙을 지켜야 이것을 알아본다.
     // 순서는 팀마다 리더, 신규, 일반 셋이고 O는 휴무다.
@@ -142,9 +227,8 @@ public class MonthEndTests
         "MDDOODD", "ENOOEON", "OONNNOO", "DEEEONO", "NOODDEE",
     ];
 
-    private static RosterModel PinAprilEnds(ScheduleRequest april, int lookaheadDays)
+    private static void PinAprilEnds(RosterModel built, ScheduleRequest april)
     {
-        var built = RosterModel.Build(april, diagnosticMode: false, lookaheadDays);
         for (int i = 0; i < april.StaffMembers.Count; i++)
         {
             for (int k = 0; k < 7; k++)
@@ -153,15 +237,28 @@ public class MonthEndTests
                 built.Model.Add(built.X[(april.StaffMembers[i].Id, 24 + k, shift)] == 1);
             }
         }
+    }
 
-        return built;
+    private static bool Solvable(RosterModel built)
+    {
+        var status = new CpSolver { StringParameters = "num_workers:1 stop_after_first_solution:true random_seed:1" }.Solve(built.Model);
+        Assert.True(status is CpSolverStatus.Feasible or CpSolverStatus.Optimal or CpSolverStatus.Infeasible, status.ToString());
+        return status != CpSolverStatus.Infeasible;
+    }
+
+    private static (bool Feasibility, bool Fairness) PhasesCanBeSolved(int lookaheadDays)
+    {
+        var april = Request(Staff(5), 4, 1);
+        var (feasibility, fairness) = CpSatSchedulerEngine.BuildPhaseModels(april, lookaheadDays);
+        PinAprilEnds(feasibility, april);
+        PinAprilEnds(fairness, april);
+        return (Solvable(feasibility), Solvable(fairness));
     }
 
     [Fact]
     public void Lookahead_RejectsAnAprilEndThatMakesMayImpossible()
     {
         var staff = Staff(5);
-        var april = Request(staff, 4, 1);
         var carryover = staff.Select((s, i) => (s.Id, Days: TrappedAprilEnds[i]))
             .ToDictionary(
                 x => x.Id,
@@ -171,14 +268,21 @@ public class MonthEndTests
 
         Assert.False(new CpSatSchedulerEngine().GenerateSchedule(may).IsFeasible); // 이 4월 끝은 5월을 막는다.
 
-        Assert.True(CanBeSolved(PinAprilEnds(april, 0))); // 4월만 보면 규칙을 모두 지킨다.
-        Assert.False(CanBeSolved(PinAprilEnds(april, CpSatSolverSettings.LookaheadDays)));
+        Assert.Equal((true, true), PhasesCanBeSolved(0)); // 4월만 보면 규칙을 모두 지킨다.
+        Assert.Equal((false, false), PhasesCanBeSolved(CpSatSolverSettings.LookaheadDays)); // 첫 근무표 단계도 공정성 단계도 이 끝을 거절한다.
     }
 
-    private static bool CanBeSolved(RosterModel built)
+    [Theory]
+    [InlineData(CpSolverStatus.Feasible, false, "Use")]
+    [InlineData(CpSolverStatus.Optimal, false, "Use")]
+    [InlineData(CpSolverStatus.Optimal, true, "Use")]
+    [InlineData(CpSolverStatus.Infeasible, false, "Fallback")]
+    [InlineData(CpSolverStatus.Unknown, false, "Fallback")]
+    [InlineData(CpSolverStatus.ModelInvalid, false, "Fallback")]
+    [InlineData(CpSolverStatus.Infeasible, true, "Stopped")]
+    [InlineData(CpSolverStatus.Unknown, true, "Stopped")]
+    public void JudgeLookahead_NeverTurnsAFailedLookaheadIntoAnImpossibleMonth(CpSolverStatus status, bool cancelled, string expected)
     {
-        var status = new CpSolver { StringParameters = "num_workers:1 stop_after_first_solution:true random_seed:1" }.Solve(built.Model);
-        Assert.NotEqual(CpSolverStatus.Unknown, status);
-        return status is CpSolverStatus.Feasible or CpSolverStatus.Optimal;
+        Assert.Equal(expected, CpSatSchedulerEngine.JudgeLookahead(status, cancelled).ToString());
     }
 }

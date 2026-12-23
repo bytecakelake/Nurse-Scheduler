@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Google.OrTools.Sat;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Excel;
@@ -60,6 +61,48 @@ internal static class TestRosters
 
     // 작업 하나와 정해진 계산량으로 풀어 같은 환경에서는 PC 속도와 상관없이 같은 근무표가 나온다.
     private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
+
+    /// <summary>
+    /// 기본 직원의 2026년 <paramref name="month"/>월 근무표 가운데 마지막 7일이 <paramref name="ends"/>(직원 순서대로, O는 휴무)인 것.
+    /// 마지막 날들을 못 박아 어떤 탐색 순서로 풀어도 다음 달을 이어 갈 수 있는지가 같다.
+    /// </summary>
+    public static ScheduleResult SolvedEndingWith(int month, string[] ends)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+        try
+        {
+            using var db = new DatabaseService(path);
+            var staff = db.GetAllStaff();
+            int days = DateTime.DaysInMonth(2026, month);
+            var request = new ScheduleRequest
+            {
+                Year = 2026,
+                Month = month,
+                StaffMembers = staff,
+                LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            };
+            var built = RosterModel.Build(request, diagnosticMode: false);
+            for (int i = 0; i < staff.Count; i++)
+            {
+                for (int k = 0; k < 7; k++)
+                {
+                    string shift = ends[i][k] == 'O' ? ShiftCodes.Off : ends[i][k].ToString();
+                    built.Model.Add(built.X[(staff[i].Id, days - 6 + k, shift)] == 1);
+                }
+            }
+
+            var solver = new CpSolver { StringParameters = "num_workers:1 stop_after_first_solution:true random_seed:1" };
+            var status = solver.Solve(built.Model);
+            Assert.True(status is CpSolverStatus.Feasible or CpSolverStatus.Optimal, status.ToString());
+            var assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
+            Assert.DoesNotContain(RosterValidator.ValidateRoster(2026, month, staff, assignments, [], request.LeaderNightDelegates, new Dictionary<uint, PreviousMonthCarryover>()), w => w.IsHardViolation);
+            return new ScheduleResult { Year = 2026, Month = month, IsFeasible = true, Assignments = assignments, StopReason = ScheduleStopReason.Balanced };
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 
     public static ScheduleResult Copy(ScheduleResult source) => new()
     {

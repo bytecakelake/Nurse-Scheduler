@@ -694,8 +694,8 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         int next = new DateTime(result.Year, result.Month, 1).AddMonths(1).Month;
-        return $"{saved} {next}월 1~{CpSatSolverSettings.LookaheadDays}일에 규칙을 지켜 이어 갈 수 있는 근무표를 찾지 못해 " +
-               $"이번 달만 규칙에 맞게 만들었습니다. {next}월을 만들 때 막힐 수 있으니 희망 휴무와 추가 밤 근무자를 확인해 주세요.";
+        return $"{saved} 다만 {next}월 1~{CpSatSolverSettings.LookaheadDays}일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다. " +
+               $"이대로면 {next}월 근무표를 만들지 못할 수 있으니, {next}월 희망 휴무와 추가 밤 근무자를 확인하고 다시 만들어 보세요.";
     }
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>

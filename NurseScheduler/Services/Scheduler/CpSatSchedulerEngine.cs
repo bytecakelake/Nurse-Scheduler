@@ -61,21 +61,27 @@ public class CpSatSchedulerEngine
         // 2. 첫 근무표: 규칙만 지키는 해를 찾는다. 다음 달 첫 며칠에도 규칙을 지켜 이어 갈 수 있는 근무표를 먼저 찾고,
         // 그런 근무표가 없거나 정한 계산량 안에 찾지 못하면 그 조건 없이 한도 없이 찾는다.
         int lookahead = CpSatSolverSettings.LookaheadDays;
-        var feasibility = RosterModel.Build(request, diagnosticMode: false, lookahead);
+        var (feasibility, fairness) = BuildPhaseModels(request, lookahead);
         var firstSolver = new CpSolver
         {
             StringParameters = CpSatSolverSettings.BuildLookahead(seed, workers, CpSatSolverSettings.LookaheadBudget)
         };
         var firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
-        if (firstStatus is not (CpSolverStatus.Feasible or CpSolverStatus.Optimal) && !cancellationToken.IsCancellationRequested)
+        switch (JudgeLookahead(firstStatus, cancellationToken.IsCancellationRequested))
         {
-            lookahead = 0;
-            feasibility = RosterModel.Build(request, diagnosticMode: false);
-            firstSolver = new CpSolver
-            {
-                StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
-            };
-            firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
+            case LookaheadOutcome.Stopped:
+                result.StoppedByUser = true;
+                result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
+                return result;
+            case LookaheadOutcome.Fallback:
+                lookahead = 0;
+                (feasibility, fairness) = BuildPhaseModels(request, lookahead);
+                firstSolver = new CpSolver
+                {
+                    StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
+                };
+                firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
+                break;
         }
 
         if (firstStatus == CpSolverStatus.Infeasible)
@@ -115,8 +121,7 @@ public class CpSatSchedulerEngine
 
         // 3. 공정성: 공정성 단계의 기준으로 끝난다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 덜 공정해서(실측) 처음부터 풀고,
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
-        var built = RosterModel.Build(request, diagnosticMode: false, lookahead);
-        AddFairnessObjective(built, request);
+        var built = fairness;
 
         var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
         int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
@@ -304,6 +309,26 @@ public class CpSatSchedulerEngine
         groups.Add((ShiftCodes.Mid, leaders));
 
         return groups.Where(g => g.Item2.Count >= 2).ToList();
+    }
+
+    /// <summary>미리 보기 풀이의 결과로 이어 갈 길: 그 근무표를 쓰거나, 미리 보기 없이 다시 풀거나, 멈춘 채 끝낸다.</summary>
+    internal enum LookaheadOutcome { Use, Fallback, Stopped }
+
+    /// <summary>
+    /// 미리 보기 풀이가 근무표를 못 찾은 것은 어떤 경우에도 이번 달이 불가능하다는 뜻이 아니다(미리 보기 조건만 못 맞췄을 수 있다).
+    /// 그래서 멈춰 있으면 멈춘 채 끝내고, 아니면 미리 보기 없이 다시 푼다. 불가능 판정은 미리 보기 없는 풀이만 내린다.
+    /// </summary>
+    internal static LookaheadOutcome JudgeLookahead(CpSolverStatus status, bool cancelled) =>
+        status is CpSolverStatus.Feasible or CpSolverStatus.Optimal ? LookaheadOutcome.Use
+        : cancelled ? LookaheadOutcome.Stopped
+        : LookaheadOutcome.Fallback;
+
+    /// <summary>첫 근무표 단계와 공정성 단계의 모델을 같은 미리 보기 일수로 만든다.</summary>
+    internal static (RosterModel Feasibility, RosterModel Fairness) BuildPhaseModels(ScheduleRequest request, int lookaheadDays)
+    {
+        var fairness = RosterModel.Build(request, diagnosticMode: false, lookaheadDays);
+        AddFairnessObjective(fairness, request);
+        return (RosterModel.Build(request, diagnosticMode: false, lookaheadDays), fairness);
     }
 
     private static void AddFairnessObjective(RosterModel built, ScheduleRequest request)
