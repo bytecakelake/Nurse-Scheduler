@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Google.OrTools.Sat;
 using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
 using Xunit;
@@ -12,7 +13,7 @@ namespace NurseScheduler.Tests;
 public class MonthEndTests
 {
     // 작업 하나, 고정 시드, 정해진 계산량: PC 속도와 상관없이 같은 근무표가 나온다.
-    private static GenerationOptions Repeatable(int seed) => new() { Workers = 1, FixedSeed = seed, FairnessBudget = 0.05 };
+    private static GenerationOptions Repeatable(int seed, double budget = 0.05) => new() { Workers = 1, FixedSeed = seed, FairnessBudget = budget };
 
     // 팀마다 리더 1명, 신규 1명, 나머지 일반. 리더가 아닌 모든 직원이 추가 밤 근무자다.
     private static List<StaffMemberEntity> Staff(int perTeam)
@@ -31,31 +32,34 @@ public class MonthEndTests
         return staff;
     }
 
-    private static ScheduleRequest Request(List<StaffMemberEntity> staff, int month, int seed) => new()
+    private static ScheduleRequest Request(List<StaffMemberEntity> staff, int month, int seed, double budget = 0.05) => new()
     {
         Year = 2026,
         Month = month,
         StaffMembers = staff,
         LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
-        Options = Repeatable(seed),
+        Options = Repeatable(seed, budget),
     };
 
     // 팀마다 5명이면 연속 근무를 다 채운 사람과 밤 근무를 마친 사람이 4월 말에 한 팀에 몰려, 5월 1일에 일할 사람이 모자라는 근무표가 나왔다.
-    // 아래 시드는 미리 보지 않던 때 4월 근무표가 규칙을 모두 지키는데도 5월을 만들 수 없던 것들이다.
+    // 아래 시드와 계산량은 미리 보지 않던 때 4월 근무표가 규칙을 모두 지키는데도 5월을 만들 수 없던 것들이다.
+    // 계산량이 큰 둘은 공정성 단계의 근무표도 미리 보아야 이어 갈 수 있다는 것을 본다.
     [Theory]
-    [InlineData(19)]
-    [InlineData(74)]
-    public void Generate_FivePerTeam_NextMonthCanBeGenerated(int seed)
+    [InlineData(19, 0.05)]
+    [InlineData(74, 0.05)]
+    [InlineData(17, 0.5)]
+    [InlineData(27, 0.5)]
+    public void Generate_FivePerTeam_NextMonthCanBeGenerated(int seed, double budget)
     {
         var staff = Staff(5);
         var engine = new CpSatSchedulerEngine();
 
-        var april = engine.GenerateSchedule(Request(staff, 4, seed));
+        var april = engine.GenerateSchedule(Request(staff, 4, seed, budget));
 
         Assert.True(april.IsFeasible, april.ErrorMessage);
         Assert.False(april.NextMonthNotGuaranteed);
         Assert.All(april.Assignments.Values, days => Assert.Equal(30, days.Count));
-        var may = Request(staff, 5, 1);
+        var may = Request(staff, 5, 1, budget);
         may.Carryover = staff.ToDictionary(s => s.Id, s => CarryoverCalculator.Calculate(s.Id, april.Assignments[s.Id], 30));
         var result = engine.GenerateSchedule(may);
 
@@ -127,5 +131,54 @@ public class MonthEndTests
         Assert.False(result.IsFeasible);
         Assert.True(result.StoppedByUser);
         Assert.False(result.NextMonthNotGuaranteed);
+    }
+
+    // 미리 보지 않던 때 나온 4월 근무표의 마지막 7일(24~30일)이다. 규칙은 모두 지키지만 5월을 만들 수 없다.
+    // 월 단위 규칙을 세지 않는 미리 보기도 리더의 밤 근무가 2일 묶음이라는 규칙을 지켜야 이것을 알아본다.
+    // 순서는 팀마다 리더, 신규, 일반 셋이고 O는 휴무다.
+    private static readonly string[] TrappedAprilEnds =
+    [
+        "DDDOONN", "NOOENOO", "OEODDDD", "ENNNOOE", "OOEMEEO",
+        "MDDOODD", "ENOOEON", "OONNNOO", "DEEEONO", "NOODDEE",
+    ];
+
+    private static RosterModel PinAprilEnds(ScheduleRequest april, int lookaheadDays)
+    {
+        var built = RosterModel.Build(april, diagnosticMode: false, lookaheadDays);
+        for (int i = 0; i < april.StaffMembers.Count; i++)
+        {
+            for (int k = 0; k < 7; k++)
+            {
+                string shift = TrappedAprilEnds[i][k] == 'O' ? ShiftCodes.Off : TrappedAprilEnds[i][k].ToString();
+                built.Model.Add(built.X[(april.StaffMembers[i].Id, 24 + k, shift)] == 1);
+            }
+        }
+
+        return built;
+    }
+
+    [Fact]
+    public void Lookahead_RejectsAnAprilEndThatMakesMayImpossible()
+    {
+        var staff = Staff(5);
+        var april = Request(staff, 4, 1);
+        var carryover = staff.Select((s, i) => (s.Id, Days: TrappedAprilEnds[i]))
+            .ToDictionary(
+                x => x.Id,
+                x => CarryoverCalculator.Calculate(x.Id, x.Days.Select((c, k) => (Day: 24 + k, Shift: c == 'O' ? ShiftCodes.Off : c.ToString())).ToDictionary(d => d.Day, d => d.Shift), 30));
+        var may = Request(staff, 5, 1);
+        may.Carryover = carryover;
+
+        Assert.False(new CpSatSchedulerEngine().GenerateSchedule(may).IsFeasible); // 이 4월 끝은 5월을 막는다.
+
+        Assert.True(CanBeSolved(PinAprilEnds(april, 0))); // 4월만 보면 규칙을 모두 지킨다.
+        Assert.False(CanBeSolved(PinAprilEnds(april, CpSatSolverSettings.LookaheadDays)));
+    }
+
+    private static bool CanBeSolved(RosterModel built)
+    {
+        var status = new CpSolver { StringParameters = "num_workers:1 stop_after_first_solution:true random_seed:1" }.Solve(built.Model);
+        Assert.NotEqual(CpSolverStatus.Unknown, status);
+        return status is CpSolverStatus.Feasible or CpSolverStatus.Optimal;
     }
 }
