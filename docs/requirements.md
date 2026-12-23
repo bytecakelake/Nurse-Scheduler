@@ -17,6 +17,7 @@ C#/.NET 10과 Avalonia UI로 만든 크로스플랫폼 데스크톱 앱이며, �
 |---|---|
 | 런타임 | .NET 10, NativeAOT 게시 |
 | 화면 | Avalonia UI, CommunityToolkit.Mvvm(MVVM) |
+| 테마 | Material.Avalonia(밝은 테마). 색·모양 토큰은 `NurseScheduler/Styles/Tokens.axaml`에 둡니다 |
 | 아이콘 | Material.Icons.Avalonia |
 | 글꼴 | `NurseScheduler/Assets/fonts/Pretendard`의 Pretendard만 사용 |
 | 솔버 | Google OR-Tools CP-SAT |

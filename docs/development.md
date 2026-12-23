@@ -34,7 +34,8 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
 - 근무표 후보와 확정 근무표를 섞지 않습니다. 확정본만 저장하고, 직접 고칠 때도 규칙 검사를 거칩니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 후보, 확정, 검증 경고 상태를 모두 보여 줍니다.
-- 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다.
+- 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
+- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰과 `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다.
 
 ## 근무표 생성
 
