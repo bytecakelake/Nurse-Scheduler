@@ -516,6 +516,27 @@ public class EngineAuditTests
         Assert.Equal(1, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
     }
 
+    [Theory]
+    [InlineData(FairnessEffort.Normal, 1, true)]
+    [InlineData(FairnessEffort.Normal, 2, false)]
+    [InlineData(FairnessEffort.Fast, 0, false)]
+    [InlineData(FairnessEffort.Thorough, 0, false)]
+    public void StopsWhenBalanced_OnlyNormalAndOnlyWithinOne(FairnessEffort effort, int extraDays, bool expected)
+    {
+        // 이일반에게만 낮 근무를 더 주어 낮 근무 비교 그룹의 차이를 정한다.
+        var request = new ScheduleRequest
+        {
+            Year = 2026, Month = 5, StaffMembers = StandardStaff(), LeaderNightDelegates = AllNonLeaders,
+        };
+        var assignments = StandardStaff().ToDictionary(s => s.Id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Off));
+        for (int d = 1; d <= extraDays; d++)
+        {
+            assignments[2][d] = ShiftCodes.Day;
+        }
+
+        Assert.Equal(expected, CpSatSchedulerEngine.StopsWhenBalanced(effort, assignments, request));
+    }
+
     // ── 결과 검사 ──────────────────────────────────────────────────
 
     [Fact]

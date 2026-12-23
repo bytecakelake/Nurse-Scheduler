@@ -100,7 +100,6 @@ public class CpSatSchedulerEngine
                 seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
         };
 
-        bool stopWhenBalanced = request.Options.FairnessEffort == FairnessEffort.Normal;
         bool balanced = false;
         var callback = new SolutionProgressCallback(cb =>
         {
@@ -114,7 +113,7 @@ public class CpSatSchedulerEngine
                 Assignments = assignments
             });
 
-            if (stopWhenBalanced && MaxFairnessSpread(request, assignments) <= 1)
+            if (StopsWhenBalanced(request.Options.FairnessEffort, assignments, request))
             {
                 balanced = true;
                 cb.StopSearch();
@@ -223,6 +222,10 @@ public class CpSatSchedulerEngine
             ? ["근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요."]
             : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. labels];
     }
+
+    /// <summary>보통 단계는 모든 비교 그룹의 차이가 1회 이하인 근무표를 찾으면 멈춘다. 다른 단계는 이 기준으로 멈추지 않는다.</summary>
+    internal static bool StopsWhenBalanced(FairnessEffort effort, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments, ScheduleRequest request) =>
+        effort == FairnessEffort.Normal && MaxFairnessSpread(request, assignments) <= 1;
 
     /// <summary>
     /// 비교 그룹마다 근무별 횟수의 최댓값과 최솟값 차이를 재서 가장 큰 차이를 돌려준다. 평일·주말을 가리지 않고 모든 날의 근무를 똑같이 센다.

@@ -95,7 +95,10 @@ public class SchedulerProgressTests
         Assert.True(result.IsFeasible, result.ErrorMessage);
         Assert.Contains(result.StopReason, new[] { ScheduleStopReason.Balanced, ScheduleStopReason.ProvenFairest });
         Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
-        Assert.Contains(spreads, spread => spread <= 1);
+        // 고른 근무표에서 멈췄으면 그 뒤로 더 찾지 않았어야 한다(최적 증명과 겹친 경우만 예외).
+        Assert.True(
+            result.StopReason == ScheduleStopReason.Balanced || spreads.FindIndex(spread => spread <= 1) == spreads.Count - 1,
+            $"{result.StopReason}: {string.Join(", ", spreads)}");
     }
 
     [Fact]
