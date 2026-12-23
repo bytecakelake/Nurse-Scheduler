@@ -264,7 +264,7 @@ public class ShiftColorTests : IDisposable
         using (var old = new DatabaseService(path))
         {
             old.SetWantedOff(1, Year, Month, 3);
-            old.SaveConfirmedSchedule(Year, Month, new() { [1] = new() { [1] = ShiftCodes.Day } });
+            old.ReplaceSavedSchedule(Year, Month, new() { [1] = new() { [1] = ShiftCodes.Day } });
         }
 
         using (var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(path).Build()))
@@ -278,7 +278,7 @@ public class ShiftColorTests : IDisposable
         Assert.Empty(upgraded.GetShiftColors());
         Assert.NotEmpty(upgraded.GetAllStaff());
         Assert.Single(upgraded.GetWantedOffs(Year, Month));
-        Assert.Single(upgraded.GetConfirmedSchedule(Year, Month));
+        Assert.Single(upgraded.GetSavedSchedule(Year, Month));
         upgraded.SetShiftColor(ShiftCodes.Mid, Rgb("#112233"));
         Assert.Equal("#112233", upgraded.GetShiftColors()[ShiftCodes.Mid]);
     }
@@ -368,7 +368,8 @@ public class ShiftColorTests : IDisposable
     public void CellAppearance_FollowsTheBackgroundBrightness()
     {
         var vm = new RosterViewModel(_db);
-        var cell = new RosterCellViewModel(1, 1, ShiftCodes.Evening, prefersLightText: code => vm.Colors.Palette.ScreenPrefersLightText(code));
+        var cell = new RosterCellViewModel(1, "김수간", 1, ShiftCodes.Evening, code => vm.Colors.Palette.ScreenPrefersLightText(code));
+        var night = new RosterCellViewModel(1, "김수간", 2, ShiftCodes.Night, code => vm.Colors.Palette.ScreenPrefersLightText(code));
         Assert.False(cell.UsesLightText);
 
         var changed = new List<string?>();
@@ -378,28 +379,27 @@ public class ShiftColorTests : IDisposable
 
         Assert.True(cell.UsesLightText);
         Assert.Contains(nameof(RosterCellViewModel.UsesLightText), changed);
-        cell.ShiftCode = ShiftCodes.Night;
-        Assert.False(cell.UsesLightText);
+        Assert.False(night.UsesLightText);
     }
 
     [Fact]
-    public async Task VisitingColorsTab_KeepsUnsavedRosterButStaffTabReloads()
+    public async Task VisitingColorsTab_ShowsTheSameSavedRosterAndStaffTabChangesAreApplied()
     {
         var main = new MainViewModel(() => { }, _db);
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = 5;
         await roster.GenerateScheduleCommand.ExecuteAsync(null);
-        var rows = roster.RosterRows;
-        Assert.NotEmpty(rows);
+        var shown = roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList();
+        Assert.NotEmpty(shown);
 
         main.SwitchToColorsTabCommand.Execute(null);
         main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night).HexInput = "#101010";
         main.SwitchToRosterTabCommand.Execute(null);
 
         Assert.True(main.IsRosterTab);
-        Assert.Same(rows, roster.RosterRows);
-        Assert.True(roster.IsUnconfirmedCandidate);
+        Assert.True(roster.HasRoster);
+        Assert.Equal(shown, roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList());
 
         // 직원 탭에서 바꾼 내용은 색상 탭을 거쳐 돌아와도 반영한다.
         main.SwitchToStaffTabCommand.Execute(null);
@@ -412,20 +412,17 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
-    public async Task ColorChange_KeepsAnUnsavedRosterItsManualMarksAndItsState()
+    public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await vm.GenerateScheduleCommand.ExecuteAsync(null);
-        var cell = vm.RosterRows[0].Cells.First(c => c.Day == 10);
-        string other = cell.ShiftCode == ShiftCodes.Day ? ShiftCodes.Evening : ShiftCodes.Day;
-        Assert.True(vm.TryEditCell(cell, other));
+        Assert.True(vm.HasRoster);
 
         var rows = vm.RosterRows;
-        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.IsManualEdit, c.HasWarning)).ToList();
+        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList();
         string status = vm.StatusMessage;
         var warnings = vm.ValidationWarnings.Select(w => w.Message).ToList();
-        Assert.True(vm.HasCandidate);
-        Assert.False(vm.HasConfirmedSchedule);
+        var saved = _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
 
         int notifications = 0;
         vm.Colors.PaletteChanged += () => notifications++;
@@ -436,27 +433,10 @@ public class ShiftColorTests : IDisposable
 
         Assert.Equal(4, notifications);
         Assert.Same(rows, vm.RosterRows);
-        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.IsManualEdit, c.HasWarning)).ToList());
-        Assert.True(cell.IsManualEdit);
-        Assert.True(vm.HasCandidate);
-        Assert.False(vm.HasConfirmedSchedule);
+        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList());
+        Assert.True(vm.HasRoster);
         Assert.Equal(status, vm.StatusMessage);
         Assert.Equal(warnings, vm.ValidationWarnings.Select(w => w.Message).ToList());
-        Assert.Empty(_db.GetConfirmedSchedule(Year, 5));
-    }
-
-    [Fact]
-    public async Task ColorChange_KeepsAConfirmedRosterConfirmed()
-    {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.ConfirmScheduleCommand.Execute(null);
-        Assert.True(vm.HasConfirmedSchedule);
-
-        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
-
-        Assert.True(vm.HasConfirmedSchedule);
-        Assert.True(vm.HasCandidate);
-        Assert.NotEmpty(_db.GetConfirmedSchedule(Year, 5));
+        Assert.Equal(saved, _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
     }
 }

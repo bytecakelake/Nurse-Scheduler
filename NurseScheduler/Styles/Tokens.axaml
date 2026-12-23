@@ -32,7 +32,6 @@
     <!-- 근무 코드 칸 위의 글자와 표시. 칸의 배경이 밝은지 어두운지에 따라 스타일 클래스가 고른다. -->
     <SolidColorBrush x:Key="OnShiftBrush" Color="#1B1C22" />
     <SolidColorBrush x:Key="OnShiftLightBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="ShiftMarkOnDarkBrush" Color="#FFFF00" />
     <!-- 희망 휴무 입력 화면에서 선택한 날 -->
     <SolidColorBrush x:Key="WantedCellSelectedBrush" Color="#FFCDD2" />
 
@@ -40,14 +39,14 @@
     <BoxShadows x:Key="CardShadow">0 1 2 0 #14000000</BoxShadows>
     <BoxShadows x:Key="AppBarShadow">0 2 4 0 #26000000</BoxShadows>
 
+    <!-- 대화상자 뒤를 덮는 막 -->
+    <SolidColorBrush x:Key="DialogScrimBrush" Color="#661B1C22" />
+
     <!--
       근무표 칸 표시. 색만으로 구분하지 않도록 모양을 다르게 한다.
       규칙 위반: 붉은 테두리 + 흰 안쪽 고리(어떤 근무 색 위에서도 둘 중 하나는 3:1 이상 보인다).
-      직접 수정: 아래쪽 막대(어두운 칸에서는 노란색). 포커스: 어두운 테두리.
     -->
     <BoxShadows x:Key="ShiftWarningShadow">inset 0 0 0 3 #FFFFFF</BoxShadows>
-    <BoxShadows x:Key="ShiftWarningManualShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #1B1C22</BoxShadows>
-    <BoxShadows x:Key="ShiftWarningManualOnDarkShadow">inset 0 0 0 3 #FFFFFF, inset 0 -6 0 0 #FFFF00</BoxShadows>
 
     <!-- 모양 -->
     <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>

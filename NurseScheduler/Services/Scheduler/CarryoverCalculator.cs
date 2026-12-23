@@ -5,7 +5,7 @@ using NurseScheduler.Models;
 namespace NurseScheduler.Services.Scheduler;
 
 /// <summary>
-/// 전월 확정 근무표에서 이번 달 시작에 이어지는 상태(연속 근무, 밤 근무, 밤 근무 뒤 휴무)를 계산한다.
+/// 전월 저장 근무표에서 이번 달 시작에 이어지는 상태(연속 근무, 밤 근무, 밤 근무 뒤 휴무)를 계산한다.
 /// </summary>
 public static class CarryoverCalculator
 {

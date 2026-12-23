@@ -83,7 +83,7 @@
 
         <Carousel Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}">
             <!-- 탭 0: 월간 스케줄 -->
-            <Grid x:Name="RosterRoot" Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
+            <Grid Margin="20,16" RowDefinitions="Auto, Auto, *, Auto" DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel">
                 <!-- 도구 모음 -->
                 <Border Grid.Row="0" Classes="card" Padding="16,12" Margin="0,0,0,12">
                     <Grid ColumnDefinitions="Auto, *">
@@ -105,26 +105,20 @@
                                 </StackPanel>
                             </Button>
                             <Button Classes="danger" Command="{Binding StopGenerationCommand}" IsVisible="{Binding IsGenerating}"
-                                    ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄로 멈춥니다">
+                                    ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄을 저장하고 멈춥니다">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Stop}" Width="18" Height="18" />
                                     <TextBlock Text="여기서 멈추기" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="outline" Command="{Binding ConfirmScheduleCommand}" IsEnabled="{Binding HasCandidate}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CheckDecagramOutline}" Width="18" Height="18" />
-                                    <TextBlock Text="스케줄 확정" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
                             <Button Classes="outline" Click="ImportFromExcelClick" IsEnabled="{Binding CanImport}"
-                                    ToolTip.Tip="엑셀 파일의 근무표를 후보로 불러옵니다" AutomationProperties.Name="파일에서 불러오기">
+                                    ToolTip.Tip="엑셀 파일의 근무표를 불러와 저장합니다" AutomationProperties.Name="파일에서 불러오기">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileImportOutline}" Width="18" Height="18" />
                                     <TextBlock Text="파일에서 불러오기" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasCandidate}">
+                            <Button Classes="outline" Click="ExportToExcelClick" IsEnabled="{Binding HasRoster}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.FileExcelOutline}" Width="18" Height="18" />
                                     <TextBlock Text="파일로 내보내기" VerticalAlignment="Center" />
@@ -178,18 +172,15 @@
                 <!-- 근무표 -->
                 <Border Grid.Row="2" Classes="card" Padding="8">
                     <Grid RowDefinitions="Auto, *">
-                        <!-- 근무표 상태: 계산 중 / 후보 / 확정 -->
+                        <!-- 근무표 상태: 계산 중 / 저장됨 -->
                         <Grid Grid.Row="0" ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto" Margin="8,4,8,8">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                                 <TextBlock Classes="section" Text="{Binding RosterTitle}" VerticalAlignment="Center" />
                                 <Border Classes="chip primary" IsVisible="{Binding IsGenerating}">
                                     <TextBlock Text="계산 중" />
                                 </Border>
-                                <Border Classes="chip warning" IsVisible="{Binding IsUnconfirmedCandidate}">
-                                    <TextBlock Text="후보 · 아직 확정하지 않았습니다" />
-                                </Border>
-                                <Border Classes="chip secondary" IsVisible="{Binding HasConfirmedSchedule}">
-                                    <TextBlock Text="확정됨" />
+                                <Border Classes="chip secondary" IsVisible="{Binding HasRoster}">
+                                    <TextBlock Text="저장됨" />
                                 </Border>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -206,7 +197,7 @@
                             <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarBlankOutline}" Width="40" Height="40"
                                              Foreground="{DynamicResource OnSurfaceVariantBrush}" />
                             <TextBlock Classes="section" Text="이 달의 근무표가 없습니다" HorizontalAlignment="Center" />
-                            <TextBlock Classes="caption" Text="'스케줄 만들기'로 새 근무표를 만들거나 연·월을 바꿔 확정된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
+                            <TextBlock Classes="caption" Text="'스케줄 만들기'로 새 근무표를 만들거나 연·월을 바꿔 저장된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
                         </StackPanel>
 
                         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" IsVisible="{Binding RosterRows.Count}">
@@ -258,11 +249,11 @@
                                                                         Classes.M="{Binding IsMid}"
                                                                         Classes.W="{Binding IsWantedOff}"
                                                                         Classes.on-dark="{Binding UsesLightText}"
-                                                                        Classes.manual="{Binding IsManualEdit}"
                                                                         Classes.warning="{Binding HasWarning}"
-                                                                        ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}">
-                                                                    <TextBox Text="{Binding DisplayShiftCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MaxLength="3"
-                                                                             IsReadOnly="{Binding ((vm:RosterViewModel)DataContext).IsGenerating, ElementName=RosterRoot}" />
+                                                                        ToolTip.Tip="{Binding Day, StringFormat='{}{0}일'}"
+                                                                        AutomationProperties.Name="{Binding AccessibleName}"
+                                                                        AutomationProperties.AccessibilityView="Content">
+                                                                    <TextBlock Text="{Binding DisplayShiftCode}" />
                                                                 </Border>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -580,5 +571,23 @@
                 </Border>
             </Grid>
         </Carousel>
+
+        <!-- 기존 근무표를 지워도 되는지 묻는 대화상자. 취소가 기본 동작이고 Esc도 취소다. -->
+        <Border x:Name="PromptScrim" Grid.RowSpan="3" Background="{DynamicResource DialogScrimBrush}"
+                DataContext="{Binding RosterVm}" x:DataType="vm:RosterViewModel" IsVisible="{Binding IsPromptOpen}"
+                KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="card" Padding="24" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    AutomationProperties.Name="기존 근무표 삭제 확인">
+                <StackPanel Spacing="16">
+                    <TextBlock Classes="title" Text="기존 근무표를 삭제할까요?" />
+                    <TextBlock Text="{Binding PromptMessage}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="PromptCancelButton" Classes="outline" Content="취소" IsDefault="True" IsCancel="True"
+                                Command="{Binding CancelPromptCommand}" />
+                        <Button Classes="danger" Content="{Binding PromptAcceptLabel}" Command="{Binding AcceptPromptCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
     </Grid>
 </Window>

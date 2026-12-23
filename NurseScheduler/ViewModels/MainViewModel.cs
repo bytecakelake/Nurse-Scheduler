@@ -10,9 +10,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly DatabaseService _databaseService;
 
-    // 직원이나 희망 휴무가 바뀌었을 수 있어 근무표 화면을 다시 불러와야 하는지.
-    private bool _rosterMayBeStale;
-
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
@@ -57,19 +54,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         SelectedTabIndex = 0;
 
-        // 다시 불러오면 확정하지 않은 근무표가 사라지므로, 색만 바꾸고 돌아왔을 때는 불러오지 않는다.
-        if (_rosterMayBeStale)
-        {
-            _rosterMayBeStale = false;
-            RosterVm.LoadStaffAndSetupMonth();
-        }
+        // 직원이나 희망 휴무가 바뀌었을 수 있으므로 저장된 근무표를 다시 불러와 규칙 검사를 새로 한다.
+        RosterVm.LoadStaffAndSetupMonth();
     }
 
     [RelayCommand]
     private void SwitchToStaffTab()
     {
         SelectedTabIndex = 2;
-        _rosterMayBeStale = true;
         StaffManagementVm.LoadStaffList();
     }
 
@@ -77,7 +69,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void SwitchToWantedOffTab()
     {
         SelectedTabIndex = 1;
-        _rosterMayBeStale = true;
         WantedOffVm.LoadMonth();
     }
 
