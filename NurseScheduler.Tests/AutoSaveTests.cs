@@ -664,6 +664,39 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(vm.DiagnosticBottlenecks);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generate_StaffChanged_ReplacesTheCausesOfAnEarlierFailure(bool whileCalculating)
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        gen.Result = Infeasible();
+        await Within(TestRosters.GenerateAsync(vm));
+        Assert.NotEmpty(vm.DiagnosticBottlenecks);
+        int calls = gen.Calls;
+
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        if (whileCalculating)
+        {
+            vm.Prompt.AcceptCommand.Execute(null);
+            await TestRosters.WaitUntil(() => gen.Calls == calls + 1);
+        }
+
+        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
+        if (!whileCalculating)
+        {
+            vm.Prompt.AcceptCommand.Execute(null);
+        }
+
+        gen.Let();
+        await Within(generation);
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith(whileCalculating ? "스케줄을 계산하는 동안 직원 정보가 바뀌어" : "묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+    }
+
     [Fact]
     public async Task Failure_IsForgottenAfterALaterSuccess()
     {

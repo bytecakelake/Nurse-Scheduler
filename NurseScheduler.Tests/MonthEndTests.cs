@@ -203,9 +203,9 @@ public class MonthEndTests
         var request = December2026();
         int j = DaysInDecember;
 
-        // 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 10일일 때 묶음 셋(밤 6회)까지 들어간다. 4회 한도가 이것을 막는다.
-        Assert.False(CanBeSolved(request, 10, [.. new[] { 1, 2, 5, 6, 9, 10 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
-        Assert.True(CanBeSolved(request, 10, [.. new[] { 1, 2, 5, 6 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+        // 마지막 날의 밤은 짝이 없어도 되므로, 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 9일일 때 밤 5회까지 들어간다. 4회 한도가 이것을 막는다.
+        Assert.False(CanBeSolved(request, 9, [.. new[] { 1, 2, 5, 6, 9 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+        Assert.True(CanBeSolved(request, 9, [.. new[] { 1, 2, 5, 6 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
     }
 
     [Fact]
