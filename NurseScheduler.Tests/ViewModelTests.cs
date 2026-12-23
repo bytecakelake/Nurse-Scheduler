@@ -666,12 +666,26 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task RosterViewModel_GenerationSuccess_ClearsError()
+    public async Task RosterViewModel_GenerationStart_ClearsError()
     {
         var vm = await GenerateAsync(6);
         MakeError(vm);
 
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        bool errorAtStart = vm.HasError;
+        await generation;
+
+        Assert.False(errorAtStart);
+    }
+
+    [Fact]
+    public async Task RosterViewModel_GenerationSuccess_ClearsError()
+    {
+        var vm = await GenerateAsync(6);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.HasError = true;
+
+        await generation;
 
         Assert.True(vm.HasCandidate);
         Assert.False(vm.HasError);
