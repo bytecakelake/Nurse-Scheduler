@@ -131,20 +131,33 @@ public partial class RosterViewModel : ViewModelBase
     private readonly Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> _generate;
     private readonly RosterExcelService _excelService;
 
-    public RosterViewModel(DatabaseService databaseService)
-        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule)
+    public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null)
+        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt)
     {
     }
 
     /// <param name="generate">근무표를 만드는 동작. 테스트가 솔버 대신 정해 둔 결과를 돌려주려고 바꿔 끼운다.</param>
     /// <param name="excelService">엑셀 입출력. 테스트가 읽는 중인 상태를 붙잡아 두려고 바꿔 끼운다.</param>
+    /// <param name="prompt">지우기 전에 묻는 대화상자. 직원 삭제와 같은 대화상자를 쓰려고 바깥에서 받는다.</param>
     internal RosterViewModel(
         DatabaseService databaseService,
         Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> generate,
-        RosterExcelService? excelService = null)
+        RosterExcelService? excelService = null,
+        PromptViewModel? prompt = null)
     {
         _databaseService = databaseService;
         _generate = generate;
+        Prompt = prompt ?? new PromptViewModel();
+        Prompt.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PromptViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(IsBusy));
+                OnPropertyChanged(nameof(CanImport));
+                OnPropertyChanged(nameof(CanChooseNightDelegates));
+                RefreshMonthCommand.NotifyCanExecuteChanged();
+            }
+        };
         Colors = new ShiftColorsViewModel(databaseService);
         Colors.PaletteChanged += RefreshCellAppearance;
         _excelService = excelService ?? new RosterExcelService();
@@ -224,24 +237,11 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
     private bool _isImporting;
 
-    // 기존 근무표를 지워도 되는지 묻는 대화상자가 떠 있는 동안.
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
-    [NotifyPropertyChangedFor(nameof(IsBusy))]
-    [NotifyPropertyChangedFor(nameof(CanImport))]
-    [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
-    private bool _isPromptOpen;
-
-    [ObservableProperty]
-    private string _promptMessage = string.Empty;
-
-    [ObservableProperty]
-    private string _promptAcceptLabel = string.Empty;
-
-    private TaskCompletionSource<bool>? _promptAnswer;
+    /// <summary>기존 근무표를 지워도 되는지 같은 것을 묻는 대화상자. 떠 있는 동안에는 바쁜 것으로 본다.</summary>
+    public PromptViewModel Prompt { get; }
 
     // 계산하거나 파일을 읽거나 대답을 기다리는 동안에는 다른 근무표를 불러오거나 만들지 못하게 한다.
-    public bool IsBusy => IsGenerating || IsImporting || IsPromptOpen;
+    public bool IsBusy => IsGenerating || IsImporting || Prompt.IsOpen;
 
     public bool CanImport => !IsBusy;
 
@@ -405,31 +405,6 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    // 기존 근무표가 있는 달을 바꾸기 전에 지워도 되는지 묻고 대답을 기다린다. 대답은 AcceptPrompt와 CancelPrompt가 준다.
-    private async Task<bool> AskToReplaceAsync(string message, string acceptLabel)
-    {
-        var answer = new TaskCompletionSource<bool>();
-        _promptAnswer = answer;
-        PromptMessage = message;
-        PromptAcceptLabel = acceptLabel;
-        IsPromptOpen = true;
-        try
-        {
-            return await answer.Task;
-        }
-        finally
-        {
-            IsPromptOpen = false;
-            _promptAnswer = null;
-        }
-    }
-
-    [RelayCommand]
-    private void AcceptPrompt() => _promptAnswer?.TrySetResult(true);
-
-    [RelayCommand]
-    private void CancelPrompt() => _promptAnswer?.TrySetResult(false);
-
     // 화면에 보이는 근무표를 그 달의 저장본으로 바꾼다. 저장하지 못하면 저장된 근무표가 있을 때만 다시 보여 주고 이유를 알린다.
     // 저장 중의 어떤 실패도 명령 밖으로 던지지 않는다. 앱이 그대로 종료되기 때문이다.
     private bool TrySaveShownSchedule(int year, int month)
@@ -506,11 +481,16 @@ public partial class RosterViewModel : ViewModelBase
         var staff = StaffList.ToList();
 
         // 솔버를 시작하기 전에 묻는다. 취소하면 화면도 저장된 근무표도 바꾸지 않는다.
-        if (_databaseService.HasSavedSchedule(year, month))
+        // 기존 근무표를 지우는 것과 전월 근무표가 없는 것은 한 번에 묻는다.
+        var previous = new DateTime(year, month, 1).AddMonths(-1);
+        bool replaces = _databaseService.HasSavedSchedule(year, month);
+        bool missingPrevious = !_databaseService.HasSavedSchedule(previous.Year, previous.Month);
+        if (replaces || missingPrevious)
         {
-            if (!await AskToReplaceAsync(
-                $"{year}년 {month}월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n계속할까요?",
-                "삭제하고 새로 만들기"))
+            if (!await Prompt.AskAsync(
+                replaces ? "기존 근무표를 삭제할까요?" : "전월 근무표가 없습니다",
+                GenerationQuestion(year, month, previous, replaces, missingPrevious),
+                replaces ? "삭제하고 새로 만들기" : "그대로 만들기"))
             {
                 return;
             }
@@ -627,6 +607,30 @@ public partial class RosterViewModel : ViewModelBase
                 : result.ErrorMessage ?? "스케줄 생성 실패", isError: true);
             DiagnosticBottlenecks = new ObservableCollection<string>(result.DiagnosticBottlenecks);
         }
+    }
+
+    // 만들기 전에 묻는 말. 낱말이 꺾이지 않게 문장마다 줄을 나눈다.
+    private static string GenerationQuestion(int year, int month, DateTime previous, bool replaces, bool missingPrevious)
+    {
+        var lines = new List<string>();
+        if (replaces)
+        {
+            lines.Add($"{year}년 {month}월 근무표가 이미 있습니다.");
+            lines.Add("새로 만들면 지금 근무표는 삭제됩니다.");
+        }
+
+        if (missingPrevious)
+        {
+            lines.Add($"{(replaces ? "또 " : string.Empty)}{previous.Year}년 {previous.Month}월 근무표가 저장되어 있지 않습니다.");
+            lines.Add("전월 근무를 몰라 모두 쉬었다고 보고 만듭니다.");
+            lines.Add("월초의 연속 근무 일수와 밤 근무 뒤 휴무가");
+            lines.Add("실제와 어긋날 수 있습니다.");
+            lines.Add("전월을 고른 뒤 '파일에서 불러오기'로");
+            lines.Add("엑셀 파일의 근무표를 가져올 수 있습니다.");
+        }
+
+        lines.Add(replaces ? "계속할까요?" : "그대로 만들까요?");
+        return string.Join("\n", lines);
     }
 
     private HashSet<uint> SelectedNightDelegateIds() =>
@@ -916,7 +920,7 @@ public partial class RosterViewModel : ViewModelBase
         // 파일을 정상적으로 읽은 뒤에 묻는다. 읽을 수 없는 파일이면 위에서 이미 끝났다.
         if (_databaseService.HasSavedSchedule(year, month))
         {
-            if (!await AskToReplaceAsync(ReplaceByImportQuestion(year, month, result), "삭제하고 불러오기"))
+            if (!await Prompt.AskAsync("기존 근무표를 삭제할까요?", ReplaceByImportQuestion(year, month, result), "삭제하고 불러오기"))
             {
                 return;
             }

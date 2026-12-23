@@ -223,7 +223,7 @@ public class ShiftColorTests : IDisposable
     public async Task ExportFromViewModel_UsesTheCurrentPalette()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(vm);
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Night).ChooseSwatchCommand.Execute("#1E88E5");
         string path = Path.Combine(_directory, "vm.xlsx");
 
@@ -535,7 +535,7 @@ public class ShiftColorTests : IDisposable
     public async Task ChangingAColor_RestylesTheRealRosterCells()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(vm);
         var cells = vm.RosterRows.SelectMany(row => row.Cells).ToList();
         var evening = cells.Where(c => c.ShiftCode == ShiftCodes.Evening).ToList();
         var others = cells.Except(evening).ToList();
@@ -569,7 +569,7 @@ public class ShiftColorTests : IDisposable
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = 5;
-        await roster.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(roster);
         var shown = roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList();
         Assert.NotEmpty(shown);
 
@@ -595,7 +595,7 @@ public class ShiftColorTests : IDisposable
     public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.GenerateAsync(vm);
         Assert.True(vm.HasRoster);
 
         var rows = vm.RosterRows;

@@ -19,7 +19,11 @@ public class AutoSaveTests : IDisposable
 {
     private const int Year = 2026;
     private const int Month = 5;
-    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n계속할까요?";
+    private const string ReplaceQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n계속할까요?";
+    private const string MissingPreviousFacts = "2026년 4월 근무표가 저장되어 있지 않습니다.\n전월 근무를 몰라 모두 쉬었다고 보고 만듭니다.\n월초의 연속 근무 일수와 밤 근무 뒤 휴무가\n실제와 어긋날 수 있습니다.\n전월을 고른 뒤 '파일에서 불러오기'로\n엑셀 파일의 근무표를 가져올 수 있습니다.";
+
+    // 5월 근무표가 있고 4월 근무표는 없는 흔한 경우: 두 가지를 한 번에 묻는다.
+    private const string GenerateQuestion = "2026년 5월 근무표가 이미 있습니다.\n새로 만들면 지금 근무표는 삭제됩니다.\n또 " + MissingPreviousFacts + "\n계속할까요?";
     private const string ImportQuestion = "2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?";
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"auto_save_{Guid.NewGuid():N}");
@@ -59,7 +63,7 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator();
         var vm = NewVm(gen, month);
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
         Assert.True(vm.HasRoster);
         return (vm, gen, Saved(month));
     }
@@ -94,11 +98,12 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator();
         var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
 
         // 묻는 창이 뜨면 끝나지 않으므로 시간 안에 끝난다는 것이 묻지 않았다는 증거다.
         await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
 
-        Assert.False(vm.IsPromptOpen);
+        Assert.False(vm.Prompt.IsOpen);
         Assert.Equal(1, gen.Calls);
         Assert.True(vm.HasRoster);
         Assert.Equal(Cells(TestRosters.Solved(Month)), Saved());
@@ -116,19 +121,19 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
 
-        Assert.True(vm.IsPromptOpen);
-        Assert.Equal(GenerateQuestion, vm.PromptMessage);
-        Assert.Equal("삭제하고 새로 만들기", vm.PromptAcceptLabel);
+        Assert.True(vm.Prompt.IsOpen);
+        Assert.Equal(GenerateQuestion, vm.Prompt.Message);
+        Assert.Equal("삭제하고 새로 만들기", vm.Prompt.AcceptLabel);
         Assert.Equal(1, gen.Calls); // 솔버는 아직 시작하지 않았다.
         Assert.False(vm.IsGenerating);
         Assert.True(vm.IsBusy);
         Assert.False(vm.CanImport);
         Assert.False(vm.RefreshMonthCommand.CanExecute(null));
 
-        vm.CancelPromptCommand.Execute(null);
+        vm.Prompt.CancelCommand.Execute(null);
         await Within(generation);
 
-        Assert.False(vm.IsPromptOpen);
+        Assert.False(vm.Prompt.IsOpen);
         Assert.False(vm.IsBusy);
         Assert.Equal(1, gen.Calls);
         Assert.Equal(old, Saved());
@@ -146,10 +151,10 @@ public class AutoSaveTests : IDisposable
         gen.Hold();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
 
-        Assert.False(vm.IsPromptOpen);
+        Assert.False(vm.Prompt.IsOpen);
         Assert.False(vm.HasRoster); // 계산 중에는 저장된 근무표로 보이지 않는다.
         Assert.Equal(old, Saved()); // 새 근무표가 나오기 전에는 기존 근무표가 그대로 있다.
 
@@ -168,10 +173,11 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
         vm.SelectedMonth = 8;
+        TestRosters.SavePreviousMonthAllOff(_db, Year, 8);
 
         await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
 
-        Assert.False(vm.IsPromptOpen);
+        Assert.False(vm.Prompt.IsOpen);
         Assert.Equal(2, gen.Calls);
         Assert.Equal(old, Saved(5));
         Assert.NotEmpty(Saved(8));
@@ -184,7 +190,7 @@ public class AutoSaveTests : IDisposable
         gen.Result = Infeasible();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(old, Saved());
@@ -201,7 +207,7 @@ public class AutoSaveTests : IDisposable
         var gen = new ControlledGenerator { Result = Infeasible() };
         var vm = NewVm(gen);
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
 
         Assert.Empty(Saved());
         Assert.Empty(vm.RosterRows);
@@ -218,7 +224,7 @@ public class AutoSaveTests : IDisposable
         gen.HoldUntilStopped();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         vm.StopGenerationCommand.Execute(null);
         await Within(generation);
@@ -238,7 +244,7 @@ public class AutoSaveTests : IDisposable
         gen.HoldUntilStopped();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         Assert.Equal(old, Saved());
         vm.StopGenerationCommand.Execute(null);
@@ -258,6 +264,7 @@ public class AutoSaveTests : IDisposable
         var gen = new ControlledGenerator { Result = Infeasible(), Intermediate = Alternative().Assignments };
         var vm = NewVm(gen);
         List<(uint Staff, int Day, string Code)> old = [];
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
         if (hadSavedRoster)
         {
             _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
@@ -269,7 +276,7 @@ public class AutoSaveTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         if (hadSavedRoster)
         {
-            vm.AcceptPromptCommand.Execute(null);
+            vm.Prompt.AcceptCommand.Execute(null);
         }
 
         await TestRosters.WaitUntil(() => vm.IsGenerating && vm.StatusMessage.Contains("더 공정한"));
@@ -296,7 +303,7 @@ public class AutoSaveTests : IDisposable
         gen.Hold();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         if (delete)
         {
@@ -332,7 +339,7 @@ public class AutoSaveTests : IDisposable
         gen.Result = broken;
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(old, Saved());
@@ -349,7 +356,7 @@ public class AutoSaveTests : IDisposable
         var vm = NewVm(gen);
         broken.Assignments[vm.StaffList.First(s => s.Role == NurseRole.Leader).Id][1] = ShiftCodes.Evening;
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
 
         Assert.Empty(Saved());
         Assert.Empty(vm.RosterRows);
@@ -365,7 +372,7 @@ public class AutoSaveTests : IDisposable
         MakeSavingFailAtDay20();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(old, Saved());
@@ -383,7 +390,7 @@ public class AutoSaveTests : IDisposable
         var vm = NewVm(gen);
         MakeSavingFailAtDay20();
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
 
         Assert.Empty(Saved());
         Assert.Empty(vm.RosterRows);
@@ -409,15 +416,15 @@ public class AutoSaveTests : IDisposable
         var rows = vm.RosterRows;
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
 
-        Assert.Equal(ImportQuestion, vm.PromptMessage);
-        Assert.Equal("삭제하고 불러오기", vm.PromptAcceptLabel);
+        Assert.Equal(ImportQuestion, vm.Prompt.Message);
+        Assert.Equal("삭제하고 불러오기", vm.Prompt.AcceptLabel);
         Assert.False(vm.IsImporting); // 파일은 이미 읽었다.
         Assert.True(vm.IsBusy);
         Assert.Equal(old, Saved());
 
-        vm.CancelPromptCommand.Execute(null);
+        vm.Prompt.CancelCommand.Execute(null);
         await Within(importing);
 
         Assert.Equal(old, Saved());
@@ -448,7 +455,7 @@ public class AutoSaveTests : IDisposable
 
         await Within(vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative()));
 
-        Assert.False(vm.IsPromptOpen);
+        Assert.False(vm.Prompt.IsOpen);
         Assert.Equal(Cells(Alternative()), Saved());
     }
 
@@ -469,6 +476,93 @@ public class AutoSaveTests : IDisposable
         Assert.DoesNotContain("불러와 저장했습니다", vm.StatusMessage);
     }
 
+    // 전월 근무표 ------------------------------------------------------------------
+
+    [Fact]
+    public async Task Generate_AsksOnceWithBothFacts_WhenReplacingAndThePreviousMonthIsMissing()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.Equal("기존 근무표를 삭제할까요?", vm.Prompt.Title);
+        Assert.Equal(GenerateQuestion, vm.Prompt.Message);
+        Assert.Equal("삭제하고 새로 만들기", vm.Prompt.AcceptLabel);
+        Assert.Equal(1, gen.Calls);
+        vm.Prompt.CancelCommand.Execute(null);
+        await Within(generation);
+        Assert.Equal(1, gen.Calls); // 질문은 한 번뿐이다. 취소하면 두 번째 질문도 없다.
+        Assert.False(vm.Prompt.IsOpen);
+    }
+
+    [Fact]
+    public async Task Generate_AsksOnlyAboutReplacing_WhenThePreviousMonthIsSaved()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.Equal(ReplaceQuestion, vm.Prompt.Message);
+        Assert.DoesNotContain("전월", vm.Prompt.Message);
+        vm.Prompt.CancelCommand.Execute(null);
+        await Within(generation);
+    }
+
+    [Fact]
+    public async Task Generate_WarnsBeforeStarting_WhenThePreviousMonthHasNoRoster_AndCancelChangesNothing()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        string status = vm.StatusMessage;
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(vm.Prompt.IsOpen);
+        Assert.Equal("전월 근무표가 없습니다", vm.Prompt.Title);
+        Assert.Equal(MissingPreviousFacts + "\n그대로 만들까요?", vm.Prompt.Message);
+        Assert.Equal("그대로 만들기", vm.Prompt.AcceptLabel);
+        Assert.Contains("연속 근무", vm.Prompt.Message);
+        Assert.Contains("밤 근무 뒤 휴무", vm.Prompt.Message);
+        Assert.Contains("엑셀", vm.Prompt.Message);
+        Assert.Equal(0, gen.Calls); // 솔버는 아직 시작하지 않았다.
+        Assert.False(vm.IsGenerating);
+
+        vm.Prompt.CancelCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(0, gen.Calls);
+        Assert.Empty(Saved());
+        Assert.Empty(vm.RosterRows);
+        Assert.Equal(status, vm.StatusMessage);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task Generate_WithoutAPreviousMonth_RunsAfterTheUserChoosesToContinue()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(1, gen.Calls);
+        Assert.Equal(Cells(TestRosters.Solved(Month)), Saved());
+    }
+
+    [Fact]
+    public void Generate_JanuaryNamesDecemberOfThePreviousYear()
+    {
+        var vm = NewVm(new ControlledGenerator(), month: 1);
+
+        _ = vm.GenerateScheduleCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("2025년 12월 근무표가 저장되어 있지 않습니다.", vm.Prompt.Message);
+        vm.Prompt.CancelCommand.Execute(null);
+    }
+
     // 계산하는 동안 바뀐 입력 ---------------------------------------------------
 
     // 저장된 근무표가 있는 달에서 계산을 시작해 붙잡아 둔 상태. 계산이 끝나기 전에 입력을 바꾸는 시험이 쓴다.
@@ -478,7 +572,7 @@ public class AutoSaveTests : IDisposable
         gen.Result = Alternative();
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         return (vm, gen, old, generation);
     }
@@ -551,6 +645,7 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator();
         var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
@@ -575,7 +670,7 @@ public class AutoSaveTests : IDisposable
         _db.SetWantedOff(worker.Staff, Year, Month, worker.Day); // 시작하기 전에 정한 희망 휴무를 솔버가 어긴 경우
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(old, Saved());
@@ -591,7 +686,7 @@ public class AutoSaveTests : IDisposable
         var nightWorker = Cells(Alternative()).First(c => c.Code == ShiftCodes.Night && vm.StaffList.First(s => s.Id == c.Staff).Role != NurseRole.Leader).Staff;
         vm.NightDelegateList.First(d => d.Staff.Id == nightWorker).IsSelected = false;
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
 
         Assert.Empty(Saved());
         Assert.True(vm.HasError);
@@ -607,7 +702,7 @@ public class AutoSaveTests : IDisposable
         var asking = vm.GenerateScheduleCommand.ExecuteAsync(null);
         Assert.False(vm.CanChooseNightDelegates); // 묻는 동안
         gen.Hold();
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         Assert.False(vm.CanChooseNightDelegates); // 계산하는 동안
         gen.Let();
@@ -622,7 +717,7 @@ public class AutoSaveTests : IDisposable
         var gen = new ControlledGenerator();
         var vm = NewVm(gen);
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(vm));
 
         Assert.Empty(vm.ValidationWarnings);
         Assert.DoesNotContain("확인할 내용", vm.StatusMessage);
@@ -651,6 +746,7 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator();
         var vm = NewVm(gen);
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
         var previous = SynchronizationContext.Current;
         var ui = new QueuedContext();
         SynchronizationContext.SetSynchronizationContext(ui);
@@ -685,12 +781,12 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        Assert.True(vm.IsPromptOpen);
+        Assert.True(vm.Prompt.IsOpen);
         _db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
         vm.LoadStaffAndSetupMonth(); // 묻는 동안에는 미룬다.
         Assert.DoesNotContain(vm.StaffList, s => s.Name == "묻는중직원");
 
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(1, gen.Calls);
@@ -708,7 +804,7 @@ public class AutoSaveTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         vm.SelectedMonth = 8;
 
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
         Assert.Equal(1, gen.Calls);
@@ -723,10 +819,10 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, _, old) = await WithSavedRosterAsync();
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.IsPromptOpen);
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
         vm.SelectedMonth = 8;
 
-        vm.AcceptPromptCommand.Execute(null);
+        vm.Prompt.AcceptCommand.Execute(null);
         await Within(importing);
 
         Assert.True(vm.HasError);
@@ -745,7 +841,7 @@ public class AutoSaveTests : IDisposable
         vm.LoadStaffAndSetupMonth();
         Assert.Contains(vm.StaffList, s => s.Id == removed.Id); // 묻는 동안에는 화면을 바꾸지 않는다.
 
-        vm.CancelPromptCommand.Execute(null);
+        vm.Prompt.CancelCommand.Execute(null);
         await Within(generation);
 
         Assert.DoesNotContain(vm.StaffList, s => s.Id == removed.Id);
@@ -829,7 +925,7 @@ public class AutoSaveTests : IDisposable
         db.SaveFailure = new InvalidOperationException("disk quota exceeded");
         db.FailReadingTargetMonth = readingFailsToo;
 
-        await Within(vm.GenerateScheduleCommand.ExecuteAsync(null)); // 예외가 나오면 여기서 실패한다.
+        await Within(TestRosters.GenerateAsync(vm)); // 예외가 나오면 여기서 실패한다.
 
         Assert.True(vm.HasError);
         Assert.StartsWith("근무표를 저장하지 못했습니다. ", vm.StatusMessage);
@@ -957,7 +1053,7 @@ public class AutoSaveTests : IDisposable
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
         var april = new RosterViewModel(_db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = 4 };
-        await Within(april.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(april));
         var staff = _db.GetAllStaff();
         var carryover = _db.GetCarryover(Year, Month, staff);
 
@@ -971,7 +1067,7 @@ public class AutoSaveTests : IDisposable
 
         // 실제 솔버가 4월 저장본을 이어받아 5월을 만든다. 규칙 검사기도 같은 이월로 위반이 없다고 본다.
         var may = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = Month, RandomSeed = 42 };
-        await Within(may.GenerateScheduleCommand.ExecuteAsync(null));
+        await Within(TestRosters.GenerateAsync(may));
 
         Assert.True(may.HasRoster);
         Assert.False(may.HasError);

@@ -80,11 +80,39 @@ internal static class TestRosters
         }
     }
 
+    /// <summary>
+    /// 만들기를 시작하고 끝까지 기다린다. 묻는 창이 뜨면(저장된 근무표가 있거나 전월 근무표가 없을 때) 수락한다.
+    /// 묻는지 확인하는 시험은 이것을 쓰지 않는다.
+    /// </summary>
+    public static async Task GenerateAsync(RosterViewModel vm)
+    {
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen);
+        if (vm.Prompt.IsOpen)
+        {
+            vm.Prompt.AcceptCommand.Execute(null);
+        }
+
+        await running;
+    }
+
+    /// <summary>
+    /// 그 달을 모두 휴무로 저장해 전월 근무표가 있는 상태를 만든다. 전월이 없을 때와 이월이 같아서 만들기 결과는 바뀌지 않는다.
+    /// </summary>
+    public static void SavePreviousMonthAllOff(DatabaseService db, int year, int month)
+    {
+        var previous = new DateTime(year, month, 1).AddMonths(-1);
+        db.ReplaceSavedSchedule(
+            previous.Year,
+            previous.Month,
+            db.GetAllStaff().ToDictionary(s => s.Id, s => Enumerable.Range(1, DateTime.DaysInMonth(previous.Year, previous.Month)).ToDictionary(day => day, _ => ShiftCodes.Off)));
+    }
+
     /// <summary>묻는 창이 뜨기를 기다렸다가 대답한다.</summary>
     public static async Task AnswerPromptAsync(RosterViewModel vm, bool accept)
     {
-        await WaitUntil(() => vm.IsPromptOpen);
-        (accept ? vm.AcceptPromptCommand : vm.CancelPromptCommand).Execute(null);
+        await WaitUntil(() => vm.Prompt.IsOpen);
+        (accept ? vm.Prompt.AcceptCommand : vm.Prompt.CancelCommand).Execute(null);
     }
 
     /// <summary>
@@ -94,10 +122,10 @@ internal static class TestRosters
     public static async Task ImportAsync(RosterViewModel vm, string path, bool? accept)
     {
         var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await WaitUntil(() => running.IsCompleted || vm.IsPromptOpen);
-        if (vm.IsPromptOpen)
+        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen);
+        if (vm.Prompt.IsOpen)
         {
-            (accept == true ? vm.AcceptPromptCommand : vm.CancelPromptCommand).Execute(null);
+            (accept == true ? vm.Prompt.AcceptCommand : vm.Prompt.CancelCommand).Execute(null);
             await running;
             Assert.True(accept.HasValue, "묻지 않아야 하는 불러오기에서 물었습니다.");
             return;
