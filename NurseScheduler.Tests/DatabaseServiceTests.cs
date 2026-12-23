@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using SQLite.Framework;
@@ -32,6 +33,22 @@ public class DatabaseServiceTests : IDisposable
         }
 
         Assert.All(_dbService.GetAllStaff(), s => Assert.Equal(4, s.MaxConsecutiveDays));
+    }
+
+    [Fact]
+    public void ConcurrentReads_DoNotCrash()
+    {
+        // 직렬화 모드가 아니면 macOS에서 테스트 프로세스가 강제 종료된다.
+        for (int day = 1; day <= 30; day++)
+        {
+            _dbService.SetWantedOff(1, 2026, 5, day);
+        }
+
+        Parallel.For(0, 4000, _ =>
+        {
+            Assert.Equal(30, _dbService.GetWantedOffs(2026, 5).Count);
+            Assert.NotEmpty(_dbService.GetAllStaff());
+        });
     }
 
     [Fact]
