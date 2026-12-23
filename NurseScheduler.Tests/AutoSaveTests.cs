@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
@@ -612,6 +613,55 @@ public class AutoSaveTests : IDisposable
 
         Assert.False(vm.HasError);
         Assert.Equal(Cells(Alternative()), Saved());
+    }
+
+    [Fact]
+    public async Task Generate_ErrorObjectFromTheEngine_ShowsItsTextThenTheSavedRosterNoteAndKeepsTheCauses()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = new ScheduleResult
+        {
+            Year = Year,
+            Month = Month,
+            Error = GenerationErrors.ModelFailed("ModelInvalid", "first", Year, Month),
+            DiagnosticBottlenecks = ["- 원인"],
+        };
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.True(vm.HasError);
+        Assert.Equal("근무표 모델을 만들지 못했습니다(솔버 상태: ModelInvalid). 개발자에게 알려 주세요. 저장된 근무표를 그대로 보여 줍니다.", vm.StatusMessage);
+        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+        Assert.Equal(old, Saved());
+
+        // 다른 탭에 다녀와도 같은 문장과 원인이 남는다.
+        vm.LoadStaffAndSetupMonth();
+        Assert.Equal("근무표 모델을 만들지 못했습니다(솔버 상태: ModelInvalid). 개발자에게 알려 주세요. 저장된 근무표를 그대로 보여 줍니다.", vm.StatusMessage);
+        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+    }
+
+    [Fact]
+    public async Task Generate_TooFewStaff_SaysSoAndReplacesTheCausesOfAnEarlierFailure()
+    {
+        var gen = new ControlledGenerator { Result = Infeasible() };
+        var vm = NewVm(gen);
+        await Within(TestRosters.GenerateAsync(vm));
+        Assert.NotEmpty(vm.DiagnosticBottlenecks);
+        foreach (var staff in vm.StaffList.Skip(5).ToList())
+        {
+            _db.DeleteStaff(staff.Id);
+        }
+
+        vm.LoadStaffAndSetupMonth();
+        int calls = gen.Calls;
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal(calls, gen.Calls);
+        Assert.True(vm.HasError);
+        Assert.Equal("최소 6명 이상의 간호사가 필요합니다.", vm.StatusMessage);
+        Assert.Empty(vm.DiagnosticBottlenecks);
     }
 
     [Fact]

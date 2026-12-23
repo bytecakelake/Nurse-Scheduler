@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NurseScheduler.Models;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.ViewModels.Errors;
 using Xunit;
@@ -11,6 +12,13 @@ public class ErrorObjectTests
 {
     private const string Kept = " 화면의 스케줄은 그대로 두었습니다.";
     private static readonly Exception Cause = new InvalidOperationException("원본 예외");
+
+    private static readonly ValidationWarning[] Violations =
+    [
+        new() { StaffMemberId = 4, StaffName = "박일반", Day = 10, RuleName = "연속 근무", Message = "'박일반'이 10일에 5일째 연속 근무합니다.", IsHardViolation = true },
+        new() { StaffMemberId = 2, StaffName = "김수간", Day = 3, RuleName = "연속 근무", Message = "'김수간'이 3일에 5일째 연속 근무합니다.", IsHardViolation = true },
+        new() { StaffMemberId = 4, StaffName = "박일반", Day = 11, RuleName = "밤 근무 뒤 휴무", Message = "'박일반'이 11일에 쉬지 못합니다.", IsHardViolation = true },
+    ];
 
     // 코드와 문구 전체. 코드가 바뀌거나 문구가 달라지면 여기서 걸린다.
     public static TheoryData<string, AppError, string> AllErrors() => new()
@@ -49,6 +57,32 @@ public class ErrorObjectTests
             "다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요." },
         { "file.import-changed-while-asking", FileErrors.ImportChangedWhileAsking(),
             "묻는 동안 달이나 직원 정보가 바뀌어 불러오지 않았습니다. 파일을 다시 불러와 주세요." },
+        { "generation.invalid-settings", GenerationErrors.InvalidSettings(2), "근무표 만들기 설정이 올바르지 않습니다." },
+        { "generation.model-failed", GenerationErrors.ModelFailed("ModelInvalid", "first", 2026, 5),
+            "근무표 모델을 만들지 못했습니다(솔버 상태: ModelInvalid). 개발자에게 알려 주세요." },
+        { "generation.rule-check-failed", GenerationErrors.RuleCheckFailed(Violations, 2026, 5),
+            "근무표를 만들었지만 규칙 검사에서 위반이 나와 쓰지 않았습니다. 프로그램 오류이니 개발자에게 알려 주세요." },
+        { "generation.result-breaks-rules", GenerationErrors.ResultBreaksRules(Violations, 2026, 5, savedRosterKept: false),
+            "만든 근무표가 근무 규칙을 3건 어겨 저장하지 않았습니다. '박일반'이 10일에 5일째 연속 근무합니다." },
+        { "generation.result-breaks-rules", GenerationErrors.ResultBreaksRules(Violations, 2026, 5, savedRosterKept: true),
+            "만든 근무표가 근무 규칙을 3건 어겨 저장하지 않았습니다. 저장된 근무표는 그대로입니다. '박일반'이 10일에 5일째 연속 근무합니다." },
+        { "generation.too-few-staff", GenerationErrors.TooFewStaff(5, 6), "최소 6명 이상의 간호사가 필요합니다." },
+        { "generation.input-changed-while-asking", GenerationErrors.InputChangedWhileAsking(),
+            "묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff, savedRosterKept: false),
+            "스케줄을 계산하는 동안 직원 정보가 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.WantedOffs, savedRosterKept: true),
+            "스케줄을 계산하는 동안 희망 휴무가 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.NightDelegates, savedRosterKept: false),
+            "스케줄을 계산하는 동안 추가 밤 근무자 선택이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating",
+            GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.WantedOffs, savedRosterKept: true),
+            "스케줄을 계산하는 동안 직원 정보, 희망 휴무가 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating",
+            GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.WantedOffs | GenerationErrors.ChangedInput.NightDelegates, savedRosterKept: false),
+            "스케줄을 계산하는 동안 직원 정보, 희망 휴무, 추가 밤 근무자 선택이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
+        { "staff.name-missing", StaffErrors.NameMissing(), "간호사 이름을 입력해 주세요." },
+        { "staff.max-consecutive-days-out-of-range", StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4), "최대 연속 근무일은 1~4일 사이여야 합니다." },
     };
 
     [Theory]
@@ -63,7 +97,7 @@ public class ErrorObjectTests
     [Fact]
     public void EveryDefinedCode_IsInTheTableAndUnique()
     {
-        var defined = new[] { typeof(StorageErrors), typeof(FileErrors) }
+        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(StaffErrors) }
             .SelectMany(t => t.GetFields())
             .Where(f => f.IsLiteral && f.Name.EndsWith("Code"))
             .Select(f => (string)f.GetRawConstantValue()!)
@@ -104,6 +138,38 @@ public class ErrorObjectTests
         Assert.Equal(2026, error.Log["year"]);
         Assert.Equal(5, error.Log["month"]);
         Assert.Same(Cause, error.Cause);
+    }
+
+    [Fact]
+    public void RuleViolationErrors_LogCountsIdsAndRuleNamesButNoNameOrMessage()
+    {
+        foreach (var error in new[]
+        {
+            GenerationErrors.RuleCheckFailed(Violations, 2026, 5),
+            GenerationErrors.ResultBreaksRules(Violations, 2026, 5, savedRosterKept: true),
+        })
+        {
+            Assert.Equal(3, error.Log["count"]);
+            Assert.Equal("2,4", error.Log["staffIds"]);
+            Assert.Equal("밤 근무 뒤 휴무,연속 근무", error.Log["rules"]);
+            Assert.Equal(2026, error.Log["year"]);
+            Assert.Equal(5, error.Log["month"]);
+            Assert.DoesNotContain(error.Log.Values, v => v.ToString()!.Contains("박일반") || v.ToString()!.Contains("김수간"));
+        }
+    }
+
+    [Fact]
+    public void OtherGenerationAndStaffErrors_LogOnlyCodesCountsAndStatus()
+    {
+        Assert.Equal(2, GenerationErrors.InvalidSettings(2).Log["issueCount"]);
+        var model = GenerationErrors.ModelFailed("ModelInvalid", "fairness", 2026, 5);
+        Assert.Equal("ModelInvalid", model.Log["solverStatus"]);
+        Assert.Equal("fairness", model.Log["phase"]);
+        Assert.Equal(5, GenerationErrors.TooFewStaff(5, 6).Log["staffCount"]);
+        Assert.Equal("Staff, NightDelegates",
+            GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.NightDelegates, true).Log["changed"]);
+        Assert.Equal(9, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["entered"]);
+        Assert.Equal(4, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["limit"]);
     }
 
     [Fact]

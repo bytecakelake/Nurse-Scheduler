@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Google.OrTools.Sat;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.Services.Scheduler;
 
@@ -37,7 +38,7 @@ public class CpSatSchedulerEngine
         var optionIssues = CpSatSolverSettings.Validate(request.Options, Environment.ProcessorCount);
         if (optionIssues.Count > 0)
         {
-            result.ErrorMessage = "근무표 만들기 설정이 올바르지 않습니다.";
+            result.Error = GenerationErrors.InvalidSettings(optionIssues.Count);
             result.DiagnosticBottlenecks = optionIssues;
             return result;
         }
@@ -100,7 +101,7 @@ public class CpSatSchedulerEngine
             }
             else
             {
-                result.ErrorMessage = $"근무표 모델을 만들지 못했습니다(솔버 상태: {firstStatus}). 개발자에게 알려 주세요.";
+                result.Error = GenerationErrors.ModelFailed(firstStatus.ToString(), "first", request.Year, request.Month);
             }
 
             return result;
@@ -174,7 +175,7 @@ public class CpSatSchedulerEngine
         }
         else
         {
-            result.ErrorMessage = $"근무표 모델을 만들지 못했습니다(솔버 상태: {status}). 개발자에게 알려 주세요.";
+            result.Error = GenerationErrors.ModelFailed(status.ToString(), "fairness", request.Year, request.Month);
             return result;
         }
 
@@ -213,7 +214,7 @@ public class CpSatSchedulerEngine
             {
                 Year = result.Year,
                 Month = result.Month,
-                ErrorMessage = "근무표를 만들었지만 규칙 검사에서 위반이 나와 쓰지 않았습니다. 프로그램 오류이니 개발자에게 알려 주세요.",
+                Error = GenerationErrors.RuleCheckFailed(violations, result.Year, result.Month),
                 DiagnosticBottlenecks = violations.Select(w => $"- {w.Message}").ToList()
             };
         }

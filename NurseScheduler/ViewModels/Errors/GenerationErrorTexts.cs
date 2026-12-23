@@ -1,0 +1,45 @@
+using System.Collections.Generic;
+using NurseScheduler.Services.Errors;
+
+namespace NurseScheduler.ViewModels.Errors;
+
+/// <summary>근무표 만들기 오류의 문구. 코드와 값은 <see cref="GenerationErrors"/>가 정한다.</summary>
+public static class GenerationErrorTexts
+{
+    public static string? Describe(AppError error) => error.Code switch
+    {
+        GenerationErrors.InvalidSettingsCode => "근무표 만들기 설정이 올바르지 않습니다.",
+        GenerationErrors.ModelFailedCode => $"근무표 모델을 만들지 못했습니다(솔버 상태: {error.Screen["solverStatus"]}). 개발자에게 알려 주세요.",
+        GenerationErrors.RuleCheckFailedCode => "근무표를 만들었지만 규칙 검사에서 위반이 나와 쓰지 않았습니다. 프로그램 오류이니 개발자에게 알려 주세요.",
+        GenerationErrors.ResultBreaksRulesCode =>
+            $"만든 근무표가 근무 규칙을 {error.Screen["count"]}건 어겨 저장하지 않았습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} {error.Screen["firstMessage"]}",
+        GenerationErrors.TooFewStaffCode => $"최소 {error.Screen["required"]}명 이상의 간호사가 필요합니다.",
+        GenerationErrors.InputChangedWhileAskingCode => "묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요.",
+        GenerationErrors.InputChangedWhileCalculatingCode => ChangedWhileCalculating(error),
+        _ => null,
+    };
+
+    private static string ChangedWhileCalculating(AppError error)
+    {
+        var changed = (GenerationErrors.ChangedInput)error.Screen["changed"];
+        var names = new List<string>();
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Staff))
+        {
+            names.Add("직원 정보");
+        }
+
+        if (changed.HasFlag(GenerationErrors.ChangedInput.WantedOffs))
+        {
+            names.Add("희망 휴무");
+        }
+
+        if (changed.HasFlag(GenerationErrors.ChangedInput.NightDelegates))
+        {
+            names.Add("추가 밤 근무자 선택");
+        }
+
+        string josa = changed.HasFlag(GenerationErrors.ChangedInput.NightDelegates) ? "이" : "가";
+        string kept = (bool)error.Screen["savedRosterKept"] ? " 저장된 근무표를 그대로 보여 줍니다." : string.Empty;
+        return $"스케줄을 계산하는 동안 {string.Join(", ", names)}{josa} 바뀌어 결과를 쓰지 않았습니다.{kept} 다시 만들어 주세요.";
+    }
+}
