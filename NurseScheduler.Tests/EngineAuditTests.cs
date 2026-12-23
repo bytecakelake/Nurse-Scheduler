@@ -581,7 +581,8 @@ public class EngineAuditTests
         // 공정성 단계 도중 추가 밤 근무자를 모두 빼면, 솔버 모델은 옛 조건대로 풀었으므로 결과가 지금 조건을 어긴다.
         // 엔진이 마지막에 규칙 검사기를 거치면 이 근무표를 돌려주지 않는다.
         var request = StandardRequest(6);
-        request.Options = new GenerationOptions { FairnessEffort = FairnessEffort.Fast };
+        request.Options = new GenerationOptions { FairnessBudget = CpSatSolverSettings.MaxFairnessBudget };
+        using var cts = new CancellationTokenSource();
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(
             request,
@@ -590,9 +591,10 @@ public class EngineAuditTests
                 if (p.SolutionCount > 1)
                 {
                     request.LeaderNightDelegates = [];
+                    cts.Cancel();
                 }
             },
-            CancellationToken.None);
+            cts.Token);
 
         Assert.False(result.IsFeasible);
         Assert.Empty(result.Assignments);
