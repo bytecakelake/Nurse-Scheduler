@@ -8,8 +8,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
 using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
@@ -434,12 +436,16 @@ public partial class RosterViewModel : ViewModelBase
         }
         catch (Exception e)
         {
-            string kept;
+            // 어떤 예외든 명령 밖으로 던지지 않지만, 원본 예외는 오류에 담아 남긴다.
+            var shown = StorageErrors.ShownAfterSaveFailure.Nothing;
             try
             {
                 bool hadSaved = _databaseService.HasSavedSchedule(year, month);
                 LoadSavedSchedule();
-                kept = hadSaved ? " 이전에 저장된 근무표를 그대로 보여 줍니다." : string.Empty;
+                if (hadSaved)
+                {
+                    shown = StorageErrors.ShownAfterSaveFailure.PreviousRoster;
+                }
             }
             catch (Exception)
             {
@@ -447,10 +453,10 @@ public partial class RosterViewModel : ViewModelBase
                 RosterRows = [];
                 SummaryRows.Clear();
                 ValidationWarnings.Clear();
-                kept = " 저장된 근무표도 읽지 못해 화면을 비웠습니다.";
+                shown = StorageErrors.ShownAfterSaveFailure.Cleared;
             }
 
-            SetStatus($"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{kept} (원인: {e.Message})", isError: true);
+            ShowError(StorageErrors.SaveRosterFailed(year, month, shown, e));
             return false;
         }
     }
@@ -753,6 +759,13 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
+    // 예상한 실패를 상태 줄에 보인다. 상태 줄과 원인 목록은 한 가지 실패를 말하므로 이전 실패의 원인은 지운다.
+    private void ShowError(AppError error)
+    {
+        SetStatus(ErrorTexts.Describe(error), isError: error.Severity == ErrorSeverity.Error);
+        DiagnosticBottlenecks.Clear();
+    }
+
     private void UpdateSummaryRows()
     {
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
@@ -837,7 +850,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (RosterRows.Count == 0)
         {
-            SetStatus("내보낼 스케줄이 없습니다.", isError: true);
+            ShowError(FileErrors.ExportEmpty());
             return;
         }
 
@@ -849,7 +862,7 @@ public partial class RosterViewModel : ViewModelBase
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
-            SetStatus($"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {path}", isError: true);
+            ShowError(FileErrors.ExportWriteFailed(path, e));
             return;
         }
 
@@ -883,13 +896,13 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (!CanImport)
         {
-            SetStatus("스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.", isError: true);
+            ShowError(FileErrors.ImportBusy());
             return;
         }
 
         if (!System.IO.File.Exists(filePath))
         {
-            SetStatus("지정한 파일이 존재하지 않습니다.", isError: true);
+            ShowError(FileErrors.ImportNotFound(filePath));
             return;
         }
 
@@ -906,12 +919,12 @@ public partial class RosterViewModel : ViewModelBase
         }
         catch (RosterImportException e)
         {
-            SetStatus($"{e.Message} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            ShowError(e.Error);
             return;
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
-            SetStatus($"스케줄 파일을 읽지 못했습니다. 다른 프로그램에서 파일을 잠가 두었거나 읽기 권한이 없는지 확인해 주세요: {filePath} 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            ShowError(FileErrors.ImportReadFailed(filePath, e));
             return;
         }
         finally
@@ -921,7 +934,7 @@ public partial class RosterViewModel : ViewModelBase
 
         if (IsGenerating || !IsUnchanged(year, month, staff))
         {
-            SetStatus("파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다. 화면의 스케줄은 그대로 두었습니다.", isError: true);
+            ShowError(FileErrors.ImportChangedWhileReading());
             return;
         }
 
@@ -954,7 +967,7 @@ public partial class RosterViewModel : ViewModelBase
         {
             if (Prompt.IsOpen)
             {
-                SetStatus("다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요.", isError: true);
+                ShowError(FileErrors.ImportPromptOpen());
                 return;
             }
 
@@ -965,7 +978,7 @@ public partial class RosterViewModel : ViewModelBase
 
             if (!IsUnchanged(year, month, staff))
             {
-                SetStatus("묻는 동안 달이나 직원 정보가 바뀌어 불러오지 않았습니다. 파일을 다시 불러와 주세요.", isError: true);
+                ShowError(FileErrors.ImportChangedWhileAsking());
                 return;
             }
         }

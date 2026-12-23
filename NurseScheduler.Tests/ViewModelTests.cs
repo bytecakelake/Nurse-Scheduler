@@ -165,8 +165,7 @@ public class ViewModelTests : IDisposable
         prompt.AcceptCommand.Execute(null);
         await deleting;
 
-        Assert.Contains("삭제하지 못했습니다", vm.StatusMessage);
-        Assert.Contains("아무것도 지우지 않았습니다", vm.StatusMessage);
+        Assert.Equal($"'{target.Name}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 직원 삭제 거부 시험)", vm.StatusMessage);
         Assert.Contains(vm.StaffList, s => s.Id == target.Id);
         Assert.Equal(2, _dbService.GetSavedSchedule(2026, 5).Count);
     }
@@ -465,7 +464,9 @@ public class ViewModelTests : IDisposable
             Directory.CreateDirectory(blockedTarget);
             vm.ExportScheduleToExcel(blockedTarget);
 
-            Assert.StartsWith("스케줄 파일을 저장하지 못했습니다.", vm.StatusMessage);
+            Assert.Equal(
+                $"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {blockedTarget}",
+                vm.StatusMessage);
             Assert.Empty(Directory.GetFileSystemEntries(blockedTarget));
             Assert.Empty(Directory.GetFiles(Path.GetTempPath(), $".{Path.GetFileName(blockedTarget)}.*.tmp"));
         }
@@ -604,6 +605,23 @@ public class ViewModelTests : IDisposable
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
         Assert.Contains("계산하는 중", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Import_FileOfAnotherMonth_SaysHowManyDaysEachHas()
+    {
+        var vm = await GenerateAsync(5);
+        var before = Snapshot(vm);
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(30, (first.Id.ToString(), first.Name, ["D"]));
+
+        await TestRosters.ImportAsync(vm, path, accept: null);
+
+        Assert.Equal(before, Snapshot(vm));
+        Assert.True(vm.HasError);
+        Assert.Equal(
+            "파일은 30일까지 있는데 선택한 달은 31일까지여서 다른 달의 파일로 보고 불러오지 않았습니다. 화면의 스케줄은 그대로 두었습니다.",
+            vm.StatusMessage);
     }
 
     [Fact]

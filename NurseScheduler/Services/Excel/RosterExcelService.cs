@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using MiniExcelLibs;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.Services.Excel;
 
@@ -293,8 +294,8 @@ public class RosterExcelService
         {
             int skipped = unmatchedRows.Count + conflictRows.Count + ambiguousRows.Count;
             throw new RosterImportException(skipped == 0
-                ? "파일에 직원 행이 없어 불러오지 않았습니다."
-                : $"파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 {skipped}개)");
+                ? FileErrors.ImportNoStaffRows()
+                : FileErrors.ImportNoMatchingStaff(skipped));
         }
 
         return new RosterImportResult(
@@ -329,7 +330,7 @@ public class RosterExcelService
             {
                 if (rows.Count > MaxRows)
                 {
-                    throw new RosterImportException($"행이 {MaxRows:N0}개를 넘어 근무표 파일로 보지 않고 읽기를 멈췄습니다.");
+                    throw new RosterImportException(FileErrors.ImportTooManyRows(MaxRows));
                 }
 
                 if (item is IDictionary<string, object?> row)
@@ -342,7 +343,7 @@ public class RosterExcelService
         }
         catch (Exception e) when (e is not (IOException or UnauthorizedAccessException or RosterImportException))
         {
-            throw new RosterImportException("엑셀(.xlsx) 파일이 아니거나 손상되어 읽을 수 없습니다.", e);
+            throw new RosterImportException(FileErrors.ImportNotXlsx(e));
         }
     }
 
@@ -354,7 +355,7 @@ public class RosterExcelService
     {
         if (rows.Count == 0)
         {
-            throw new RosterImportException("파일이 비어 있어 근무표 파일로 읽을 수 없습니다.");
+            throw new RosterImportException(FileErrors.ImportEmpty());
         }
 
         string? nameColumn = null;
@@ -375,24 +376,24 @@ public class RosterExcelService
             {
                 if (!dayColumns.TryAdd(day, column))
                 {
-                    throw new RosterImportException($"'{day}일' 열이 두 번 이상 있어 어느 열이 맞는지 알 수 없어 불러오지 않았습니다.");
+                    throw new RosterImportException(FileErrors.ImportDuplicateDayColumn(day));
                 }
             }
         }
 
         if (nameColumn is null && idColumn is null)
         {
-            throw new RosterImportException("'이름' 또는 'ID' 열이 없어 근무표 파일로 읽을 수 없습니다.");
+            throw new RosterImportException(FileErrors.ImportNoNameOrIdColumn());
         }
 
         if (dayColumns.Count == 0 || !dayColumns.Keys.Order().SequenceEqual(Enumerable.Range(1, dayColumns.Count)))
         {
-            throw new RosterImportException("'1일', '2일'처럼 1일부터 이어지는 날짜 열이 없어 근무표 파일로 읽을 수 없습니다.");
+            throw new RosterImportException(FileErrors.ImportNoDayColumns());
         }
 
         if (dayColumns.Count != daysInMonth)
         {
-            throw new RosterImportException($"파일은 {dayColumns.Count}일까지 있는데 선택한 달은 {daysInMonth}일까지여서 다른 달의 파일로 보고 불러오지 않았습니다.");
+            throw new RosterImportException(FileErrors.ImportWrongMonth(dayColumns.Count, daysInMonth));
         }
 
         return new Columns(nameColumn, idColumn, dayColumns);
@@ -410,5 +411,8 @@ public sealed record RosterImportResult(
     IReadOnlyList<string> UnknownCodes,
     IReadOnlyList<StaffMemberEntity> MissingStaff);
 
-/// <summary>불러올 수 없는 파일이다. 메시지는 사용자에게 그대로 보여 줄 수 있다.</summary>
-public sealed class RosterImportException(string message, Exception? inner = null) : Exception(message, inner);
+/// <summary>불러올 수 없는 파일이다. 이유는 <see cref="Error"/>의 코드와 값에 있고, 문구는 화면 쪽이 만든다.</summary>
+public sealed class RosterImportException(AppError error) : Exception(error.Code, error.Cause)
+{
+    public AppError Error { get; } = error;
+}
