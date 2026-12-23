@@ -1211,7 +1211,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(before, StaffSnapshot());
         Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[0].ShiftCode);
         Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells[0].ShiftCode);
-        Assert.Contains("ID와 이름이 맞지 않아 건너뛴 행", vm.StatusMessage);
+        Assert.Contains("다른 직원의 근무일 수 있어 건너뛴 행", vm.StatusMessage);
     }
 
     [Fact]
@@ -1300,12 +1300,14 @@ public class ViewModelTests : IDisposable
         string path = WriteRosterFile(31, (vm.StaffList[0].Id.ToString(), vm.StaffList[0].Name, ["D"]));
         var previous = System.Threading.SynchronizationContext.Current;
         var ui = new QueuedContext();
+        var refreshEnabled = new List<bool>();
+        vm.RefreshMonthCommand.CanExecuteChanged += (_, _) => refreshEnabled.Add(vm.RefreshMonthCommand.CanExecute(null));
         System.Threading.SynchronizationContext.SetSynchronizationContext(ui);
         try
         {
             var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
             Assert.True(vm.IsBusy);
-            Assert.False(vm.RefreshMonthCommand.CanExecute(null));
+            Assert.Equal([false], refreshEnabled);
             vm.GenerateScheduleCommand.Execute(null);
             Assert.False(vm.IsGenerating);
 
@@ -1326,6 +1328,7 @@ public class ViewModelTests : IDisposable
             System.Threading.SynchronizationContext.SetSynchronizationContext(previous);
         }
 
+        Assert.Equal([false, true], refreshEnabled);
         Assert.Empty(vm.RosterRows);
         Assert.False(vm.HasCandidate);
         Assert.True(vm.HasError);

@@ -389,6 +389,7 @@ public class ExcelServiceTests : IDisposable
             StaffRow("3", "박신입", Days, "N"),
             // 등록되지 않은 직원과 집계 행은 건너뛴다.
             StaffRow("99", "모르는 사람", Days, "D"),
+            StaffRow("", "", Days, "D"),
             StaffRow("", "일일 D 근무자 수", Days, "1"),
         ], storage);
 
@@ -396,7 +397,7 @@ public class ExcelServiceTests : IDisposable
 
         Assert.Equal([3u], result.Assignments.Keys);
         Assert.Equal(ShiftCodes.Night, result.Assignments[3][1]);
-        Assert.Equal(["엑셀 3행 모르는 사람"], result.UnmatchedRows);
+        Assert.Equal(["엑셀 3행 모르는 사람", "엑셀 4행(이름·ID 없음)"], result.UnmatchedRows);
     }
 
     [Fact]

@@ -196,11 +196,11 @@ public partial class RosterViewModel : ViewModelBase
     private bool _isGenerating;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
     private bool _isImporting;
 
-    // 계산하는 중이거나 이미 파일을 읽는 중에는 새로 불러오지 않는다.
     // 계산하거나 파일을 읽는 동안에는 다른 근무표를 불러오거나 만들지 못하게 한다.
     public bool IsBusy => IsGenerating || IsImporting;
 
@@ -852,7 +852,7 @@ public partial class RosterViewModel : ViewModelBase
 
         var notes = new List<string>();
         AddNote(notes, "일치하는 직원이 없어 건너뛴 행", result.UnmatchedRows);
-        AddNote(notes, "ID와 이름이 맞지 않아 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
+        AddNote(notes, "다른 직원의 근무일 수 있어 건너뛴 행(다른 PC에서 만든 파일일 수 있습니다)", result.ConflictRows);
         AddNote(notes, "같은 이름의 직원이 여럿이라 구분할 수 없어 건너뛴 행", result.AmbiguousRows);
         AddNote(notes, "이름이 달라도 ID가 같아 그 직원으로 읽은 행", result.RenamedRows);
         AddNote(notes, "같은 직원이 또 나와 건너뛴 행", result.DuplicateRows);

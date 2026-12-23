@@ -157,7 +157,8 @@ public class RosterExcelService
     /// <summary>
     /// 월간 근무표 엑셀 파일을 읽는다. 기존 직원과 맞는 행의 근무만 가져오고 직원 정보는 건드리지 않는다.
     /// 파일에 월 정보가 없어서 날짜 열 수(1일~N일)가 선택한 달의 일수와 같은지로만 다른 달의 파일을 걸러낸다.
-    /// 행은 ID로 직원을 찾되, 같은 행의 이름이 다른 직원을 가리키면 다른 PC에서 만든 파일일 수 있어 가져오지 않는다.
+    /// 행은 ID와 이름을 함께 보고 직원을 찾는다. 다른 PC에서 만든 파일은 같은 ID가 다른 사람일 수 있으므로, 이름이 다른 직원의 것이거나
+    /// ID의 직원이 파일의 다른 행에 있거나 파일에 ID와 이름이 어긋난 행이 있으면 ID만으로 맞추지 않는다.
     /// 읽을 수 없는 파일이거나 쓸 만한 행이 없으면 <see cref="RosterImportException"/>을 던지고,
     /// 일부만 건너뛰었으면 건너뛴 내용을 결과에 담아 돌려준다.
     /// </summary>
@@ -203,12 +204,6 @@ public class RosterExcelService
                 continue;
             }
 
-            if (string.IsNullOrEmpty(idText) && string.IsNullOrEmpty(name))
-            {
-                unmatchedRows.Add($"엑셀 {excelRow}행(이름·ID 없음)");
-                continue;
-            }
-
             staffRows.Add((excelRow, row, idText, name));
         }
 
@@ -222,6 +217,12 @@ public class RosterExcelService
 
         foreach (var (excelRow, row, idText, name) in staffRows)
         {
+            if (string.IsNullOrEmpty(idText) && string.IsNullOrEmpty(name))
+            {
+                unmatchedRows.Add($"엑셀 {excelRow}행(이름·ID 없음)");
+                continue;
+            }
+
             StaffMemberEntity? staff;
             if (StaffWithId(idText) is { } byId)
             {
