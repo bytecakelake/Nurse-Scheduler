@@ -19,10 +19,12 @@ NurseScheduler/
   Models/                  도메인 모델
   Services/
     DatabaseService.cs     SQLite 저장소
+    Errors/                오류 객체(AppError)와 기능별 오류 코드
     Excel/                 월간 근무표 엑셀 입출력
     Scheduler/             CP-SAT 엔진, 규칙 검증, 불가능 조건 진단
     Update/                Velopack 자동 업데이트(Velopack으로 패키징하지 않은 `dotnet run` 실행에서는 확인하지 않음)
   ViewModels/              화면 로직
+    Errors/                오류 코드를 화면 문구로 바꾸는 기능별 파일
   Views/                   Avalonia 화면
 NurseScheduler.Tests/      xUnit 테스트
 native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
@@ -67,6 +69,20 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 | `E` | 팀 안의 일반·신규 |
 | `N` | 팀 안의 추가 밤 근무자 |
 | `M` | 두 팀 전체의 일반·신규, 두 팀의 리더 |
+
+## 오류 처리
+
+예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보이는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 지금은 저장 오류와 파일(엑셀) 오류가 이 방식입니다.
+
+- `AppError`는 코드, 심각도, 화면용 값(`Screen`), 로그용 값(`Log`), 원인 예외(`Cause`)를 담습니다. 코드는 `file.import-empty`처럼 `기능.이름` 꼴의 고정 문자열이고, 한번 정하면 뜻을 바꾸거나 다른 곳에 다시 쓰지 않습니다.
+- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
+- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
+- 문구는 지금처럼 구체적이어야 합니다. 직원 이름, 날짜, 건수, 경로를 값으로 담아 문구에 그대로 넣습니다. 이름이나 숫자가 빠지지 않는지 테스트로 확인합니다.
+- 화면용 값과 로그용 값을 나눕니다. 로그용 값에는 직원 이름 대신 ID만 담습니다.
+- 예상한 실패만 오류 객체로 바꿉니다. 파일이 잠겼거나 저장소가 거부한 것처럼 일어날 수 있는 실패가 대상이고, 예상하지 못한 예외는 바꾸지 않고 원본 그대로 둡니다. 어쩔 수 없이 모든 예외를 잡는 곳(근무표 저장, 직원 삭제)은 앱이 멈추지 않게 하려는 것이므로, 오류의 `Cause`에 원본 예외를 담아 남깁니다.
+- 근무표를 만들 수 없다는 결과와 규칙 위반 경고는 오류가 아니라 결과입니다. 오류 객체에 담지 않습니다.
+- 상태 줄에는 `RosterViewModel.ShowError`로 보입니다. 이때 원인 목록은 이 오류를 위해 비우므로, 이전 실패의 원인이 새 오류 밑에 남지 않습니다. 직원 관리 화면은 `ErrorTexts.Describe`의 결과를 상태 줄에 씁니다.
+- 입력칸 옆의 짧은 안내는 오류 객체로 다루지 않습니다.
 
 ## 작업 원칙
 

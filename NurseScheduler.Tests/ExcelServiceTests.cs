@@ -794,6 +794,17 @@ public class ExcelServiceTests : IDisposable
     }
 
     [Fact]
+    public void Import_FileWithOnlySkippedRows_CountsEveryKindOfSkippedRow()
+    {
+        var error = Assert.Throws<RosterImportException>(() => ImportRows(Days,
+            StaffRow("99", "모르는사람", Days, "N"), // 일치하는 직원 없음
+            StaffRow("3", "이간호", Days, "N"))); // 이름은 이간호, ID는 박신입의 것
+
+        Assert.Equal(FileErrors.ImportNoMatchingStaffCode, error.Error.Code);
+        Assert.Equal(2, error.Error.Screen["skippedRows"]);
+    }
+
+    [Fact]
     public void Import_FileWithoutStaffRows_IsRejected()
     {
         var error = Assert.Throws<RosterImportException>(() => ImportRows(Days));
