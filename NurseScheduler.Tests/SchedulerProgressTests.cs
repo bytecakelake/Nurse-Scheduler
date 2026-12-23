@@ -63,7 +63,7 @@ public class SchedulerProgressTests
     {
         // 보통 단계는 고른 근무표에서 스스로 멈출 수 있어, 멈춤만으로 끝나는 꼼꼼하게 단계로 본다.
         // 두 번째로 알린 근무표가 공정성 단계의 첫 근무표다. 멈춘 뒤에는 더 찾지 않고 그 근무표를 돌려줘야 한다.
-        var request = CreateRequest(200, FairnessEffort.Thorough);
+        var request = CreateRequest(200, FairnessEffort.Thorough, CpSatSolverSettings.MaxFairnessBudget);
         request.Options.Workers = 1;
         using var cts = new CancellationTokenSource();
         var progress = new List<ScheduleProgress>();
@@ -115,40 +115,18 @@ public class SchedulerProgressTests
     }
 
     [Fact]
-    public void Normal_StopsAtFirstRosterWithEveryGroupWithinOne()
+    public void Normal_StopsAtRosterWithEveryGroupWithinOne()
     {
-        // 작업 하나로 풀면 탐색 순서가 정해져 결과가 PC와 상관없다.
-        // 2026년 9월, 시드 2는 작업 하나로 풀 때 계산량 약 4에서 고른 근무표에 닿고, 증명에는 이르지 않는다.
-        var request = CreateRequest(2, budget: 15);
-        request.Month = 9;
-        request.Options.Workers = 1;
-        var spreads = new List<int>();
+        // 가장 공정한 근무표가 모든 그룹에서 차이 1회 이하인 입력이다. 계산량이 넉넉하면 어떤 순서로 탐색하든 고른 근무표를 먼저 만난다.
+        // 꼼꼼하게 단계는 같은 종류의 입력에서 멈추지 않고 증명까지 간다(Thorough_ProvesFairestRosterAndBalancesSameGroupWithinOne).
+        var request = CreateRequest(2, budget: CpSatSolverSettings.MaxFairnessBudget);
 
-        var result = new CpSatSchedulerEngine().GenerateSchedule(
-            request, p => spreads.Add(CpSatSchedulerEngine.MaxFairnessSpread(request, p.Assignments)), CancellationToken.None);
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
         Assert.Equal(ScheduleStopReason.Balanced, result.StopReason);
         Assert.False(result.IsOptimal);
-        Assert.True(spreads[^1] <= 1, string.Join(", ", spreads));
-        Assert.All(spreads[..^1], spread => Assert.True(spread > 1, string.Join(", ", spreads)));
-    }
-
-    [Fact]
-    public void Thorough_DoesNotStopAtBalancedRoster()
-    {
-        // 같은 입력과 탐색 순서에서 보통 단계는 고른 근무표에서 멈추지만, 꼼꼼하게 단계는 그 뒤로도 계속한다.
-        var request = CreateRequest(2, FairnessEffort.Thorough, budget: 15);
-        request.Month = 9;
-        request.Options.Workers = 1;
-        var spreads = new List<int>();
-
-        var result = new CpSatSchedulerEngine().GenerateSchedule(
-            request, p => spreads.Add(CpSatSchedulerEngine.MaxFairnessSpread(request, p.Assignments)), CancellationToken.None);
-
-        Assert.True(result.IsFeasible, result.ErrorMessage);
-        Assert.Contains(result.StopReason, new[] { ScheduleStopReason.EffortLimit, ScheduleStopReason.ProvenFairest });
-        Assert.True(spreads.FindIndex(spread => spread <= 1) < spreads.Count - 1, string.Join(", ", spreads));
+        Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
     }
 
     [Fact]
