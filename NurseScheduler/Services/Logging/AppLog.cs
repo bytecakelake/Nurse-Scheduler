@@ -8,13 +8,22 @@ namespace NurseScheduler.Services.Logging;
 public static class AppLog
 {
     /// <summary>버전, 운영체제, 아키텍처, 프로세서 수를 남긴다. 컴퓨터 이름과 사용자 이름은 남기지 않는다.</summary>
-    public static void LogStart(this DiagnosticLog log) =>
-        log.Info(
-            "app.start",
-            ("version", Version()),
-            ("os", RuntimeInformation.OSDescription),
-            ("arch", RuntimeInformation.ProcessArchitecture),
-            ("cpus", Environment.ProcessorCount));
+    public static void LogStart(this DiagnosticLog log)
+    {
+        try
+        {
+            log.Info(
+                "app.start",
+                ("version", Version()),
+                ("os", RuntimeInformation.OSDescription),
+                ("arch", RuntimeInformation.ProcessArchitecture),
+                ("cpus", Environment.ProcessorCount));
+        }
+        catch (Exception)
+        {
+            // 로그 때문에 앱이 멈추면 안 된다.
+        }
+    }
 
     public static void LogExit(this DiagnosticLog log, int exitCode) => log.Info("app.exit", ("code", exitCode));
 

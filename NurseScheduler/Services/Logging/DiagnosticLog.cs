@@ -30,8 +30,8 @@ public sealed class DiagnosticLog : IDisposable
     /// <summary>쓰기 스레드가 막혀 있어도 메모리가 늘지 않게 쌓아 두는 줄 수의 한도. 넘으면 새 줄을 버린다.</summary>
     private const int MaxPendingLines = 2000;
 
-    private const int WriteAttempts = 8;
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(20);
+    // 다시 시도하기 전에 기다리는 시간(밀리초). 합쳐 약 1초이고 Flush의 기본 3초 안이다.
+    private static readonly int[] RetryDelaysMs = [25, 50, 100, 200, 300, 300];
 
     /// <summary>아무것도 쓰지 않는 로그. 테스트와 화면 미리 보기가 쓴다.</summary>
     public static DiagnosticLog Off { get; } = new();
@@ -40,6 +40,7 @@ public sealed class DiagnosticLog : IDisposable
     private readonly int _maxFileBytes;
     private readonly int _maxTotalBytes;
     private readonly Func<DateTimeOffset> _now;
+    private readonly Action<int> _sleep;
     private readonly int _processId = Environment.ProcessId;
 
     private readonly object _gate = new();
@@ -49,14 +50,26 @@ public sealed class DiagnosticLog : IDisposable
     private bool _disposed;
     private int _archiveCount;
     private bool _pruned;
+    private Exception? _lastFatal;
 
     private DiagnosticLog()
     {
         _now = static () => DateTimeOffset.Now;
+        _sleep = Thread.Sleep;
     }
 
     /// <summary>기본 폴더(<c>데이터 폴더/logs</c>)에 쓰는 로그. 폴더는 처음 쓸 때 만든다.</summary>
-    public static DiagnosticLog OpenDefault() => new(DefaultFolder());
+    public static DiagnosticLog OpenDefault()
+    {
+        try
+        {
+            return new DiagnosticLog(DefaultFolder());
+        }
+        catch (Exception)
+        {
+            return Off; // 로그 때문에 앱이 시작하지 못하면 안 된다.
+        }
+    }
 
     /// <summary><see cref="DatabaseService"/>가 데이터베이스를 두는 폴더(<c>LocalApplicationData/NurseScheduler</c>) 아래 <c>logs</c>.</summary>
     public static string DefaultFolder() =>
@@ -66,48 +79,71 @@ public sealed class DiagnosticLog : IDisposable
         string folder,
         int maxFileBytes = DefaultMaxFileBytes,
         int maxTotalBytes = DefaultMaxTotalBytes,
-        Func<DateTimeOffset>? now = null)
+        Func<DateTimeOffset>? now = null,
+        Action<int>? sleep = null)
     {
+        _sleep = sleep ?? Thread.Sleep;
         _folder = folder;
         _maxFileBytes = maxFileBytes;
         _maxTotalBytes = maxTotalBytes;
         _now = now ?? (static () => DateTimeOffset.Now);
     }
 
-    public void Info(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Info, name, values);
+    public void Info(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Info, name, () => values);
 
-    public void Warn(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Warn, name, values);
+    public void Warn(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Warn, name, () => values);
 
-    public void Error(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Error, name, values);
+    public void Error(string name, params (string Key, object? Value)[] values) => Write(LogLevel.Error, name, () => values);
 
     /// <summary>처리한 예외를 남긴다. 종류, HResult, 호출 위치만 남기고 메시지는 남기지 않는다.</summary>
     public void Warn(string name, Exception exception, params (string Key, object? Value)[] values) =>
-        Write(LogLevel.Warn, name, values.Concat(LogLine.ExceptionValues(exception)));
+        Write(LogLevel.Warn, name, () => values.Concat(LogLine.ExceptionValues(exception)));
 
     public void Error(string name, Exception exception, params (string Key, object? Value)[] values) =>
-        Write(LogLevel.Error, name, values.Concat(LogLine.ExceptionValues(exception)));
+        Write(LogLevel.Error, name, () => values.Concat(LogLine.ExceptionValues(exception)));
 
-    /// <summary>앱을 끝내거나 잃어버릴 예외를 남기고 디스크까지 보낸다. 예외 자체는 다시 던지지 않고 삼키지도 않으므로 부르는 쪽이 그대로 둔다.</summary>
+    /// <summary>
+    /// 앱을 끝내거나 잃어버릴 예외를 남기고 디스크까지 보낸다. 예외를 다시 던지지도 삼키지도 않는다.
+    /// 앞서 남긴 것과 같은 예외 객체(화면 스레드 예외가 곧이어 AppDomain에도 닿는 경우)는 다시 남기지 않는다.
+    /// </summary>
     public void Fatal(string name, Exception exception)
     {
-        Write(LogLevel.Fatal, name, LogLine.ExceptionValues(exception));
-        Flush();
+        try
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_lastFatal, exception))
+                {
+                    return;
+                }
+
+                _lastFatal = exception;
+            }
+
+            Write(LogLevel.Fatal, name, () => LogLine.ExceptionValues(exception));
+            Flush();
+        }
+        catch (Exception)
+        {
+            // 로그 때문에 앱이 멈추면 안 된다.
+        }
     }
 
     /// <summary>화면에 보인 오류 하나를 남긴다. 코드, 심각도, 로그용 값과 원인 예외(메시지 제외).</summary>
-    public void Error(AppError error)
-    {
-        var values = new List<(string Key, object? Value)> { ("severity", error.Severity) };
-        values.AddRange(error.Log.Select(pair => (pair.Key, (object?)pair.Value)));
-        if (error.Cause is { } cause)
+    public void Error(AppError error) =>
+        Write(LogLevel.Error, error.Code, () =>
         {
-            values.AddRange(LogLine.ExceptionValues(cause));
-        }
+            var values = new List<(string Key, object? Value)> { ("severity", error.Severity) };
+            values.AddRange(error.Log.Select(pair => (pair.Key, (object?)pair.Value)));
+            if (error.Cause is { } cause)
+            {
+                values.AddRange(LogLine.ExceptionValues(cause));
+            }
 
-        Write(LogLevel.Error, error.Code, values);
-    }
+            return values;
+        });
 
-    private void Write(LogLevel level, string name, IEnumerable<(string Key, object? Value)> values)
+    private void Write(LogLevel level, string name, Func<IEnumerable<(string Key, object? Value)>> values)
     {
         if (_folder is null)
         {
@@ -116,7 +152,7 @@ public sealed class DiagnosticLog : IDisposable
 
         try
         {
-            string line = LogLine.Format(_now(), level, name, values.Prepend(("pid", _processId)));
+            string line = LogLine.Format(_now(), level, name, values().Prepend(("pid", _processId)));
             lock (_gate)
             {
                 if (_disposed || _pending.Count >= MaxPendingLines)
@@ -143,20 +179,28 @@ public sealed class DiagnosticLog : IDisposable
     /// <summary>쌓인 줄이 모두 디스크에 쓰일 때까지 기다린다. 쓰기가 막혀 있으면 <paramref name="timeout"/>(기본 3초) 뒤에 포기하고 false를 돌려준다.</summary>
     public bool Flush(TimeSpan? timeout = null)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(3));
-        lock (_gate)
+        try
         {
-            while (_pending.Count > 0 || _writing)
+            long start = Environment.TickCount64;
+            long limit = (long)(timeout ?? TimeSpan.FromSeconds(3)).TotalMilliseconds;
+            lock (_gate)
             {
-                var left = deadline - DateTime.UtcNow;
-                if (left <= TimeSpan.Zero || !Monitor.Wait(_gate, left))
+                while (_pending.Count > 0 || _writing)
                 {
-                    return false;
+                    long left = limit - (Environment.TickCount64 - start);
+                    if (left <= 0 || !Monitor.Wait(_gate, (int)Math.Min(left, int.MaxValue)))
+                    {
+                        return false;
+                    }
                 }
             }
-        }
 
-        return true;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     public void Dispose()
@@ -211,17 +255,17 @@ public sealed class DiagnosticLog : IDisposable
     private void WriteBatch(List<string> lines)
     {
         int next = 0; // 다시 시도할 때 이미 쓴 줄을 또 쓰지 않으려고 어디까지 썼는지 둔다.
-        for (int attempt = 1; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
                 Append(lines, ref next);
                 return;
             }
-            catch (IOException) when (attempt < WriteAttempts)
+            catch (IOException) when (attempt < RetryDelaysMs.Length)
             {
-                // 다른 실행이 같은 파일을 쓰는 중이거나 잠시 잠겨 있다.
-                Thread.Sleep(RetryDelay);
+                // 다른 실행이나 백신이 잠시 파일을 잡고 있다.
+                _sleep(RetryDelaysMs[attempt]);
             }
             catch (Exception)
             {

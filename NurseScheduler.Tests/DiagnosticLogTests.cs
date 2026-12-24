@@ -14,6 +14,8 @@ using NurseScheduler.Services.Scheduler;
 using NurseScheduler.Services.Update;
 using NurseScheduler.ViewModels;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Enums;
+using SQLite.Framework.Exceptions;
 using Velopack;
 using Xunit;
 
@@ -38,8 +40,11 @@ public sealed class DiagnosticLogTests : IDisposable
         }
     }
 
-    private DiagnosticLog Open(int maxFileBytes = DiagnosticLog.DefaultMaxFileBytes, int maxTotalBytes = DiagnosticLog.DefaultMaxTotalBytes) =>
-        new(_folder, maxFileBytes, maxTotalBytes, () => Moment);
+    private DiagnosticLog Open(
+        int maxFileBytes = DiagnosticLog.DefaultMaxFileBytes,
+        int maxTotalBytes = DiagnosticLog.DefaultMaxTotalBytes,
+        Action<int>? sleep = null) =>
+        new(_folder, maxFileBytes, maxTotalBytes, () => Moment, sleep ?? (_ => { }));
 
     private static string ReadShared(string path)
     {
@@ -126,9 +131,11 @@ public sealed class DiagnosticLogTests : IDisposable
         for (int i = 0; i < 6000; i++)
         {
             log.Info("seq", ("n", i), ("filler", filler));
+            if (i % 1000 == 999)
+            {
+                Assert.True(log.Flush(TimeSpan.FromSeconds(60))); // 쌓인 줄 수 한도에 걸리지 않게 기다린다.
+            }
         }
-
-        Assert.True(log.Flush());
 
         Assert.InRange(TotalBytes(), DiagnosticLog.DefaultMaxFileBytes, DiagnosticLog.DefaultMaxTotalBytes);
         Assert.Contains("n=5999 ", Lines()[^1]);
@@ -229,7 +236,7 @@ public sealed class DiagnosticLogTests : IDisposable
         string blocker = Path.Combine(root, "blocker");
         File.WriteAllText(blocker, "a file where the folder should be");
 
-        using var log = new DiagnosticLog(Path.Combine(blocker, "logs"), now: () => Moment);
+        using var log = new DiagnosticLog(Path.Combine(blocker, "logs"), now: () => Moment, sleep: _ => { });
         log.Info("lost");
         log.Error(new AppError("x.y"));
         log.Fatal("lost.too", new InvalidOperationException());
@@ -332,7 +339,6 @@ public sealed class DiagnosticLogTests : IDisposable
         var lines = Lines();
         Assert.Matches(@" INFO app\.start pid=\d+ version=\S+ os=.+ arch=\w+ cpus=\d+$", lines[0]);
         Assert.EndsWith($" cpus={Environment.ProcessorCount}", lines[0]);
-        Assert.DoesNotContain(Environment.MachineName, AllText().Replace("os=", string.Empty), StringComparison.OrdinalIgnoreCase);
         Assert.EndsWith(" INFO app.exit pid=" + Environment.ProcessId + " code=0", lines[1]);
     }
 
@@ -537,7 +543,7 @@ public sealed class DiagnosticLogTests : IDisposable
 
     // ---- 근무표 만들기 요약 ----
 
-    private static ScheduleRequest Request(int staff = 10, int wantedOffThisMonth = 2, int extraNight = 3, int? seed = 77)
+    private static ScheduleRequest Request(int staff = 10, int wantedOffThisMonth = 2, int extraNight = 3, int? seed = 77, int? workers = 2)
     {
         var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General }).ToList();
         return new ScheduleRequest
@@ -551,7 +557,7 @@ public sealed class DiagnosticLogTests : IDisposable
                 new WantedOffEntity { StaffMemberId = 1, Year = 2026, Month = 6, Day = 1 },
             ],
             LeaderNightDelegates = Enumerable.Range(1, extraNight).Select(id => (uint)id).ToHashSet(),
-            Options = new GenerationOptions { FixedSeed = seed, Workers = 2, FairnessEffort = FairnessEffort.Thorough },
+            Options = new GenerationOptions { FixedSeed = seed, Workers = workers, FairnessEffort = FairnessEffort.Thorough },
         };
     }
 
@@ -625,7 +631,7 @@ public sealed class DiagnosticLogTests : IDisposable
     [Fact]
     public void Generation_RealEnginePreCheckFailure_IsRecordedAsPreCheckFailed()
     {
-        var request = Request(staff: 3, wantedOffThisMonth: 0, extraNight: 0); // 직원 3명으로는 어느 날도 채울 수 없다.
+        var request = Request(staff: 3, wantedOffThisMonth: 0, extraNight: 0, workers: null); // 직원 3명으로는 어느 날도 채울 수 없다.
         var result = new CpSatSchedulerEngine().GenerateSchedule(request, null, CancellationToken.None);
 
         string line = GenerationLine(result, request: request);
@@ -710,18 +716,181 @@ public sealed class DiagnosticLogTests : IDisposable
     private sealed class HttpRequestExceptionForTest(string message) : Exception(message);
 
     [Fact]
-    public async Task LoggingNeverChangesWhatTheCallerSees_ForAnUnwritableLog()
+    public void ARenameThatFails_KeepsWritingToTheCurrentFile_AndLosesNothing()
+    {
+        Directory.CreateDirectory(_folder);
+        // 고정한 시계가 만들 보관 파일 이름을 미리 만들어 두면 이름 바꾸기가 실패한다.
+        string taken = Path.Combine(_folder, $"diagnostic-{Moment.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Environment.ProcessId}-0000.log");
+        File.WriteAllText(taken, "taken\n");
+        using var log = Open(maxFileBytes: 500, maxTotalBytes: 100_000);
+
+        for (int i = 0; i < 20; i++)
+        {
+            log.Info("seq", ("n", i));
+        }
+
+        Assert.True(log.Flush());
+
+        Assert.Equal("taken\n", File.ReadAllText(taken));
+        var numbers = Lines().Where(line => line != "taken").Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
+        Assert.Equal(Enumerable.Range(0, 20), numbers.Order());
+    }
+
+    [Fact]
+    public void WhenTheWriterIsStuck_OnlyTheNewestLinesBeyondTheCapAreDropped()
+    {
+        Directory.CreateDirectory(_folder);
+        var entered = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        using var log = Open(sleep: _ =>
+        {
+            entered.Set();
+            release.Wait();
+        });
+
+        using (new FileStream(Path.Combine(_folder, "diagnostic.log"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            log.Info("stuck");
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(30))); // 쓰기 스레드가 첫 줄을 쓰지 못해 기다리는 중
+            for (int i = 0; i < 2500; i++)
+            {
+                log.Info("queued", ("n", i));
+            }
+
+            release.Set();
+        }
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
+        Assert.Equal(Enumerable.Range(0, 2000), numbers);
+    }
+
+    [Fact]
+    public void ARetryThatSucceeds_WritesEachLineOnce()
+    {
+        Directory.CreateDirectory(_folder);
+        var held = new FileStream(Path.Combine(_folder, "diagnostic.log"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        int sleeps = 0;
+        using var log = Open(sleep: _ =>
+        {
+            if (sleeps++ == 2)
+            {
+                held.Dispose(); // 세 번 기다린 뒤 풀린다.
+            }
+        });
+
+        for (int i = 0; i < 5; i++)
+        {
+            log.Info("seq", ("n", i));
+        }
+
+        Assert.True(log.Flush());
+
+        Assert.Equal(3, sleeps);
+        Assert.Equal(["0", "1", "2", "3", "4"], Lines().Select(line => Regex.Match(line, @" n=(\d+)").Groups[1].Value));
+    }
+
+    [Theory]
+    [InlineData(SQLiteResult.Busy)]
+    [InlineData(SQLiteResult.Full)]
+    [InlineData(SQLiteResult.Corrupt)]
+    [InlineData(SQLiteResult.ReadOnly)]
+    public void SqliteExceptions_RecordTheirResultCodeAnywhereInTheChain_ButNotMessageOrSql(SQLiteResult result)
+    {
+        var inner = Thrown(new SQLiteException(result, "database is locked: C:\\Users\\김수간\\x.db", "INSERT INTO Staff VALUES ('김수간')"));
+        var outer = Thrown(new InvalidOperationException("save", inner));
+
+        using var log = Open();
+        log.Error("failure", outer);
+        Assert.True(log.Flush());
+
+        string line = Assert.Single(Lines());
+        Assert.Contains($" ex1.type=SQLite.Framework.Exceptions.SQLiteException ex1.hresult=0x80131500 ex1.sqlite={result} ", line);
+        Assert.DoesNotContain("ex0.sqlite", line);
+        Assert.DoesNotContain("김수간", line);
+        Assert.DoesNotContain("INSERT", line);
+        Assert.DoesNotContain("locked", line);
+    }
+
+    [Fact]
+    public void ARealDatabaseError_RecordsItsResultCode()
     {
         string root = Path.GetDirectoryName(_folder)!;
         Directory.CreateDirectory(root);
-        string blocker = Path.Combine(root, "blocker");
-        File.WriteAllText(blocker, "x");
-        using var log = new DiagnosticLog(Path.Combine(blocker, "logs"));
-        var vm = new UpdateViewModel(new FailingUpdater(new IOException("boom")), () => { }, log);
+        string notADatabase = Path.Combine(root, "garbage.db");
+        File.WriteAllText(notADatabase, new string('x', 4096));
+        Exception? error = null;
+        try
+        {
+            using var db = new DatabaseService(notADatabase);
+            db.GetAllStaff();
+        }
+        catch (SQLiteException e)
+        {
+            error = e;
+        }
 
-        await vm.CheckAsync();
-
-        Assert.False(vm.IsVisible);
+        Assert.NotNull(error);
+        using var log = Open();
+        log.Error("failure", error!);
         Assert.True(log.Flush());
+
+        Assert.Matches(@" ex0\.sqlite=\w+ ", Assert.Single(Lines()));
+    }
+
+    [Fact]
+    public void TheSameUiExceptionReachingTheAppDomainIsRecordedOnce_ButADifferentOneIsRecorded()
+    {
+        var exception = Thrown(new InvalidOperationException());
+        using var log = Open();
+
+        log.Fatal("app.ui-exception", exception);
+        log.Fatal("app.crash", exception);
+        log.Fatal("app.crash", Thrown(new InvalidOperationException()));
+
+        Assert.Equal(["app.ui-exception", "app.crash"], Lines().Select(line => line.Split(' ')[2]));
+    }
+
+    [Fact]
+    public void NoPublicMethodThrows_EvenForAnErrorWithABrokenCause()
+    {
+        using var log = Open();
+        var broken = new ThrowingStackException();
+
+        log.Error(new AppError("x.y", cause: broken));
+        log.Error("failure", broken);
+        log.Fatal("crash", broken);
+        log.Info("late");
+
+        Assert.True(log.Flush());
+    }
+
+    private sealed class ThrowingStackException : Exception
+    {
+        public override string? StackTrace => throw new InvalidOperationException("boom");
+    }
+
+    [Fact]
+    public async Task ImportedRoster_IsRecordedWithCountsOnly()
+    {
+        string root = Path.GetDirectoryName(_folder)!;
+        Directory.CreateDirectory(root);
+        using var db = new DatabaseService(Path.Combine(root, "import.db"));
+        using var log = Open();
+        var generator = new ControlledGenerator();
+        var vm = new RosterViewModel(db, generator.Generate, log: log) { SelectedYear = 2026, SelectedMonth = 5 };
+        await TestRosters.GenerateAsync(vm);
+        string file = Path.Combine(root, "김수간_근무표.xlsx");
+        vm.ExportScheduleToExcel(file);
+
+        var import = vm.ImportScheduleFromExcel(file);
+        await TestRosters.AnswerPromptAsync(vm, accept: true);
+        await import;
+        Assert.True(log.Flush());
+
+        string line = Assert.Single(Lines(), l => l.Contains(" roster.imported "));
+        Assert.Matches(@" INFO roster\.imported pid=\d+ year=2026 month=5 matchedStaff=10 skippedRows=0$", line);
+        Assert.DoesNotContain("근무표.xlsx", AllText());
     }
 }

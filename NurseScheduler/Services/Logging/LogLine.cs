@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.Services.Logging;
 
@@ -93,7 +94,6 @@ internal static class LogLine
                 case '\n': quoted.Append("\\n"); break;
                 case '\r': quoted.Append("\\r"); break;
                 case '\t': quoted.Append("\\t"); break;
-                case char.MinValue: quoted.Append("\\u0000"); break;
                 default:
                     if (char.IsControl(c) || c is '\u2028' or '\u2029')
                     {
@@ -138,6 +138,12 @@ internal static class LogLine
             var current = queue.Dequeue();
             yield return ($"ex{index}.type", current.GetType().FullName ?? current.GetType().Name);
             yield return ($"ex{index}.hresult", $"0x{current.HResult:X8}");
+            if (current is SQLiteException sqlite)
+            {
+                // 모든 SQLiteException의 HResult가 같으므로 원인(잠김, 가득 참, 손상, 읽기 전용...)은 결과 코드 이름으로만 가른다. 메시지와 SQL은 남기지 않는다.
+                yield return ($"ex{index}.sqlite", sqlite.Result);
+            }
+
             yield return ($"ex{index}.stack", Stack(current));
             index++;
 

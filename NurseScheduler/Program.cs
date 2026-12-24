@@ -26,18 +26,8 @@ sealed class Program
         log.LogStart();
 
         // 예외는 기록만 하고 지금까지의 동작(앱 종료, 무시)을 바꾸지 않는다.
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-        {
-            if (e.ExceptionObject is Exception exception)
-            {
-                log.Fatal("app.crash", exception);
-            }
-            else
-            {
-                log.Error("app.crash", ("type", e.ExceptionObject?.GetType().FullName));
-                log.Flush();
-            }
-        };
+        // .NET에서 처리하지 않은 예외 객체는 항상 Exception이다.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Fatal("app.crash", (Exception)e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => log.Error("app.unobserved-task", e.Exception);
 
         int exitCode = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

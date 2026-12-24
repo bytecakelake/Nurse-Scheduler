@@ -13,6 +13,18 @@ public static class GenerationLog
     /// <summary>만들기 한 번에 사건 하나를 남긴다. 오류 객체가 있으면 그 오류는 따로 남긴다.</summary>
     public static void Write(this DiagnosticLog log, ScheduleRequest request, ScheduleResult result, TimeSpan duration)
     {
+        try
+        {
+            WriteCore(log, request, result, duration);
+        }
+        catch (Exception)
+        {
+            // 로그 때문에 만들기 결과를 잃으면 안 된다.
+        }
+    }
+
+    private static void WriteCore(DiagnosticLog log, ScheduleRequest request, ScheduleResult result, TimeSpan duration)
+    {
         string outcome = Outcome(result);
         (string, object?)[] values =
         [

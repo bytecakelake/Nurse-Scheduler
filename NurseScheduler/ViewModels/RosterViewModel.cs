@@ -1021,6 +1021,12 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         DiagnosticBottlenecks.Clear();
+        _log.Info(
+            "roster.imported",
+            ("year", year),
+            ("month", month),
+            ("matchedStaff", result.Assignments.Count),
+            ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
         string message = $"스케줄 파일을 불러와 저장했습니다: {System.IO.Path.GetFileName(filePath)}.";
         if (notes.Count > 0)
