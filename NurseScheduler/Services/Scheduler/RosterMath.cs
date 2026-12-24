@@ -17,15 +17,15 @@ public static class RosterMath
     public static int MidShiftDays(int year, int month) =>
         Enumerable.Range(1, DateTime.DaysInMonth(year, month)).Count(d => IsMidShiftDay(year, month, d));
 
-    /// <summary>한 달에 필요한 전체 근무 수: 매일 두 팀 × 낮·저녁·밤 6명 + 월·금 M 1명.</summary>
-    public static int TotalWorkingShifts(int year, int month) =>
-        6 * DateTime.DaysInMonth(year, month) + MidShiftDays(year, month);
+    /// <summary>한 달에 필요한 전체 근무 수: 매일 팀마다 낮·저녁·밤 3명(팀 수 × 3명) + 월·금 M 1명.</summary>
+    public static int TotalWorkingShifts(int year, int month, int teamCount) =>
+        3 * teamCount * DateTime.DaysInMonth(year, month) + MidShiftDays(year, month);
 
     /// <summary>휴무(OFF+W)를 전 직원에게 고르게 나눌 때 1인당 휴무 일수의 범위.</summary>
-    public static (int Min, int Max) OffDaysRange(int year, int month, int staffCount)
+    public static (int Min, int Max) OffDaysRange(int year, int month, int staffCount, int teamCount)
     {
         int n = Math.Max(1, staffCount);
-        int totalOff = staffCount * DateTime.DaysInMonth(year, month) - TotalWorkingShifts(year, month);
+        int totalOff = staffCount * DateTime.DaysInMonth(year, month) - TotalWorkingShifts(year, month, teamCount);
         int min = (int)Math.Floor((double)totalOff / n);
         int max = (int)Math.Ceiling((double)totalOff / n);
         return (min, max);

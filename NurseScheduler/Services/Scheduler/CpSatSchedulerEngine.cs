@@ -125,9 +125,10 @@ public class CpSatSchedulerEngine
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
         var built = fairness;
 
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count);
+        int teamCount = TeamRoster.Resolve(request.Teams, request.StaffMembers).Count;
+        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count, teamCount);
         int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
-            built.DaysInMonth, request.StaffMembers.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month),
+            built.DaysInMonth, request.StaffMembers.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
             minimumOffDays, maximumOffDays);
         var solver = new CpSolver
         {
@@ -198,7 +199,8 @@ public class CpSatSchedulerEngine
             result.Assignments,
             request.WantedRequests,
             request.LeaderNightDelegates,
-            request.Carryover);
+            request.Carryover,
+            request.Teams);
         var violations = warnings.Where(w => w.IsHardViolation).ToList();
         if (violations.Count > 0)
         {
@@ -277,9 +279,9 @@ public class CpSatSchedulerEngine
     /// 공정성 목적: 같은 비교 그룹 안에서 근무 형태별 횟수를 고르게, 그다음 총 근무일 수를 고르게.
     /// 비교 그룹:
     /// - 일반·신규는 팀 안에서 함께 비교한다(리더가 하지 않는 근무를 함께 나눠 맡는 구조).
-    /// - 리더는 두 팀의 리더끼리 비교한다.
+    /// - 리더는 모든 팀의 리더끼리 비교한다.
     /// - 밤 근무는 리더가 4회로 고정이므로 팀 안의 추가 밤 근무자끼리만 비교한다.
-    /// - M 근무는 두 팀 전체의 일반·신규끼리, 리더끼리 비교한다.
+    /// - M 근무는 모든 팀의 일반·신규끼리, 리더끼리 비교한다.
     /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|. 2명 미만인 그룹은 비교할 것이 없어 뺀다.
     /// </summary>
     internal static List<(string Shift, List<StaffMemberEntity> Members)> FairnessGroups(ScheduleRequest request)
@@ -288,7 +290,7 @@ public class CpSatSchedulerEngine
         var leaders = staff.Where(s => s.Role == NurseRole.Leader).ToList();
         var groups = new List<(string, List<StaffMemberEntity>)>();
 
-        foreach (var team in staff.Where(s => s.Role != NurseRole.Leader).GroupBy(s => s.Team))
+        foreach (var team in staff.Where(s => s.Role != NurseRole.Leader).GroupBy(s => s.TeamId))
         {
             groups.Add((ShiftCodes.Day, team.ToList()));
             groups.Add((ShiftCodes.Evening, team.ToList()));
@@ -298,7 +300,7 @@ public class CpSatSchedulerEngine
 
         foreach (var team in staff
                      .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id))
-                     .GroupBy(s => s.Team))
+                     .GroupBy(s => s.TeamId))
         {
             groups.Add((ShiftCodes.Night, team.ToList()));
         }
@@ -365,7 +367,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month) / Math.Max(1, staff.Count);
+        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, TeamRoster.Resolve(request.Teams, staff).Count) / Math.Max(1, staff.Count);
         var workPenalties = new List<IntVar>();
         foreach (var s in staff)
         {
@@ -521,10 +523,11 @@ internal sealed class RosterModel
             built.WorkCount[staff.Id] = workCount;
         }
 
-        // 2. 매일 팀별 낮·저녁·밤 1명씩(바꿀 수 없는 기본 규칙)
-        foreach (var team in new[] { NurseTeam.Team1, NurseTeam.Team2 })
+        // 2. 매일 팀별 낮·저녁·밤 1명씩(바꿀 수 없는 기본 규칙). 직원이 없는 팀은 합이 0이라 1이 될 수 없으므로 사전 점검이 먼저 알린다.
+        var teams = TeamRoster.Resolve(request.Teams, staffList);
+        foreach (var team in teams)
         {
-            var members = staffList.Where(s => s.Team == team).ToList();
+            var members = staffList.Where(s => s.TeamId == team.Id).ToList();
             for (int d = 1; d <= horizon; d++)
             {
                 foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
@@ -625,7 +628,7 @@ internal sealed class RosterModel
         }
 
         // 6. 월 휴무(OFF+W)를 전 직원에게 고르게
-        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staffList.Count);
+        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staffList.Count, teams.Count);
         foreach (var staff in staffList)
         {
             var g = Group($"off_range_{staff.Id}", $"'{staff.Name}'의 이번 달 휴무 {minOff}~{maxOff}일(전 직원 고르게)");
@@ -711,18 +714,17 @@ internal sealed class RosterModel
             }
         }
 
-        // 11. 1팀 신규와 2팀 신규는 같은 날 같은 근무 금지
-        var t1Newbies = staffList.Where(s => s.Team == NurseTeam.Team1 && s.Role == NurseRole.Newbie).ToList();
-        var t2Newbies = staffList.Where(s => s.Team == NurseTeam.Team2 && s.Role == NurseRole.Newbie).ToList();
-        if (t1Newbies.Count > 0 && t2Newbies.Count > 0)
+        // 11. 서로 다른 팀의 신규는 같은 날 같은 근무 금지. 한 팀의 신규끼리는 팀 규칙(낮·저녁·밤은 팀마다 1명, M은 병동에서 1명)이
+        // 이미 같은 근무를 막으므로, 신규 전체가 근무마다 하루 1명 이하라는 식이 팀 사이의 모든 짝을 막는다. 신규가 있는 팀이 둘 미만이면 짝이 없다.
+        var newbies = staffList.Where(s => s.Role == NurseRole.Newbie).ToList();
+        if (newbies.Select(s => s.TeamId).Distinct().Count() >= 2)
         {
-            var g = Group("newbie_pairing", "1팀 신규와 2팀 신규가 같은 날 같은 근무를 하지 않기");
+            var g = Group("newbie_pairing", "서로 다른 팀의 신규가 같은 날 같은 근무를 하지 않기");
             for (int d = 1; d <= horizon; d++)
             {
                 foreach (var shift in ShiftCodes.WorkingShifts)
                 {
-                    Add(LinearExpr.Sum(t1Newbies.Select(s => x[(s.Id, d, shift)])) +
-                        LinearExpr.Sum(t2Newbies.Select(s => x[(s.Id, d, shift)])) <= 1, g);
+                    Add(LinearExpr.Sum(newbies.Select(s => x[(s.Id, d, shift)])) <= 1, g);
                 }
             }
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using NurseScheduler.Services.Errors;
 using SQLite.Framework.Attributes;
 
@@ -11,12 +12,6 @@ public enum NurseRole
     Leader = 1,
     General = 2,
     Newbie = 3
-}
-
-public enum NurseTeam
-{
-    Team1 = 1,
-    Team2 = 2
 }
 
 /// <summary>
@@ -112,15 +107,25 @@ public class RoleEntity
     public required string Name { get; set; }
 }
 
+/// <summary>
+/// 팀. 직원이 가리키는 <see cref="Id"/>는 만든 뒤 바뀌지 않고 지운 팀의 번호를 다시 쓰지 않으므로, 이름을 바꾸거나 순서를 옮겨도 직원은 그대로 따라간다.
+/// 예전 버전이 직원에게 저장한 팀 값 1과 2가 각각 1팀과 2팀의 번호다.
+/// </summary>
 public class TeamEntity
 {
+    /// <summary>팀 이름의 최대 글자 수. 화면과 엑셀 열에 들어가는 길이를 제한한다.</summary>
+    public const int MaxNameLength = 30;
+
     [Key]
     [AutoIncrement]
-    public uint Id { get; set; }
+    public int Id { get; set; }
 
     [Required]
     [Indexed(IsUnique = true)]
     public required string Name { get; set; }
+
+    /// <summary>목록과 엑셀의 팀 순서. 작은 값이 먼저다. 값이 같으면 번호가 작은 팀이 먼저다.</summary>
+    public int SortOrder { get; set; }
 }
 
 public class StaffMemberEntity
@@ -135,8 +140,18 @@ public class StaffMemberEntity
     [Required]
     public NurseRole Role { get; set; } = NurseRole.General;
 
-    [Required]
-    public NurseTeam Team { get; set; } = NurseTeam.Team1;
+    /// <summary>
+    /// 소속 팀의 <see cref="TeamEntity.Id"/>. 열 이름은 예전 버전이 열거형 값을 저장하던 <c>Team</c>을 그대로 둬서
+    /// 예전 파일의 직원이 같은 번호의 팀에 속한다.
+    /// </summary>
+    [Column("Team")]
+    public int TeamId { get; set; }
+
+    /// <summary>
+    /// 소속 팀의 이름. 저장하지 않고 <see cref="NurseScheduler.Services.DatabaseService"/>가 직원을 읽을 때 채운다.
+    /// </summary>
+    [NotMapped]
+    public string TeamDisplayName { get; set; } = string.Empty;
 
     /// <summary>모든 직원에게 적용되는 연속 근무 상한(일).</summary>
     public const int ConsecutiveDaysLimit = 4;
@@ -151,11 +166,9 @@ public class StaffMemberEntity
     } = ConsecutiveDaysLimit;
 
     public string RoleDisplayName => NurseNames.Role(Role);
-
-    public string TeamDisplayName => NurseNames.Team(Team);
 }
 
-/// <summary>화면과 엑셀이 함께 쓰는 역할과 팀의 한국어 이름.</summary>
+/// <summary>화면과 엑셀이 함께 쓰는 역할의 한국어 이름.</summary>
 public static class NurseNames
 {
     public static string Role(NurseRole role) => role switch
@@ -165,8 +178,6 @@ public static class NurseNames
         NurseRole.Newbie => "신규",
         _ => string.Empty
     };
-
-    public static string Team(NurseTeam team) => team == NurseTeam.Team1 ? "1팀" : "2팀";
 }
 
 public class WantedOffEntity
@@ -262,6 +273,12 @@ public class ScheduleRequest
     public int Year { get; set; }
     public int Month { get; set; }
     public List<StaffMemberEntity> StaffMembers { get; set; } = [];
+
+    /// <summary>
+    /// 팀 목록(앞에 있는 팀이 먼저). 직원이 없는 팀도 담아야 사전 점검과 규칙 검사가 그 팀에 근무자가 없다고 알린다.
+    /// 직원이 가리키는데 여기에 없는 팀은 직원의 팀 번호와 이름으로 덧붙여 쓴다.
+    /// </summary>
+    public List<TeamEntity> Teams { get; set; } = [];
     public List<WantedOffEntity> WantedRequests { get; set; } = [];
     public HashSet<uint> LeaderNightDelegates { get; set; } = [];
     public Dictionary<uint, PreviousMonthCarryover> Carryover { get; set; } = [];

@@ -683,7 +683,7 @@ public class AutoSaveTests : IDisposable
             await TestRosters.WaitUntil(() => gen.Calls == calls + 1);
         }
 
-        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
+        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
         if (!whileCalculating)
         {
             vm.Prompt.AcceptCommand.Execute(null);
@@ -1042,7 +1042,7 @@ public class AutoSaveTests : IDisposable
         var (vm, gen, old) = await WithSavedRosterAsync();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         Assert.True(vm.Prompt.IsOpen);
-        _db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
+        _db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
         vm.LoadStaffAndSetupMonth(); // 묻는 동안에는 미룬다.
         Assert.DoesNotContain(vm.StaffList, s => s.Name == "묻는중직원");
 
@@ -1297,7 +1297,7 @@ public class AutoSaveTests : IDisposable
         vm.NightDelegateList[0].IsSelected = false;
         vm.NightDelegateList[1].IsSelected = false;
         _db.DeleteStaff(removed);
-        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 });
+        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
 
         vm.LoadStaffAndSetupMonth();
 

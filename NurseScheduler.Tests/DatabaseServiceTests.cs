@@ -63,7 +63,7 @@ public class DatabaseServiceTests : IDisposable
         {
             Name = "테스트간호사",
             Role = NurseRole.General,
-            Team = NurseTeam.Team1,
+            TeamId = 1,
             MaxConsecutiveDays = 3
         };
         _dbService.AddStaff(newStaff);
@@ -72,7 +72,8 @@ public class DatabaseServiceTests : IDisposable
         var added = staffList.FirstOrDefault(s => s.Name == "테스트간호사");
         Assert.NotNull(added);
         Assert.Equal(NurseRole.General, added.Role);
-        Assert.Equal(NurseTeam.Team1, added.Team);
+        Assert.Equal(1, added.TeamId);
+        Assert.Equal("1팀", added.TeamDisplayName);
         Assert.Equal(3, added.MaxConsecutiveDays);
 
         // Update

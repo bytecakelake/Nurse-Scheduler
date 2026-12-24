@@ -53,7 +53,7 @@ public class ViewModelTests : IDisposable
         // Add
         vm.NameInput = "새로운간호사";
         vm.SelectedRole = NurseRole.General;
-        vm.SelectedTeam = NurseTeam.Team2;
+        vm.SelectedTeam = vm.AvailableTeams.Single(team => team.Id == 2);
         vm.MaxConsecutiveDaysInput = 4;
 
         vm.SaveStaffCommand.Execute(null);
@@ -61,7 +61,8 @@ public class ViewModelTests : IDisposable
         Assert.Equal(initialCount + 1, vm.StaffList.Count);
         var added = vm.StaffList.First(s => s.Name == "새로운간호사");
         Assert.Equal(NurseRole.General, added.Role);
-        Assert.Equal(NurseTeam.Team2, added.Team);
+        Assert.Equal(2, added.TeamId);
+        Assert.Equal("2팀", added.TeamDisplayName);
 
         // Edit
         vm.StartEditCommand.Execute(added);
@@ -526,7 +527,7 @@ public class ViewModelTests : IDisposable
         vm.RosterRows.SelectMany(row => row.Cells.Select(c => (c.StaffId, c.Day, c.ShiftCode))).ToList();
 
     private List<string> StaffSnapshot() =>
-        _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.Team}|{s.MaxConsecutiveDays}").ToList();
+        _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.TeamId}|{s.MaxConsecutiveDays}").ToList();
 
     [Fact]
     public async Task Import_SavesTheFileAtOnce_EvenWhenItBreaksRules_AndRefreshesWarningsTotalsAndSummary()
@@ -1034,14 +1035,14 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void NurseNames_AreKoreanOnScreenExcelAndDropdowns()
     {
-        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, Team = NurseTeam.Team2 };
+        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" };
         var convert = Views.NurseNameConverter.Instance;
         var culture = System.Globalization.CultureInfo.InvariantCulture;
 
         Assert.Equal("신규", staff.RoleDisplayName);
         Assert.Equal("2팀", staff.TeamDisplayName);
         Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(role => convert.Convert(role, typeof(string), null, culture)));
-        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => convert.Convert(team, typeof(string), null, culture)));
+        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => team.Name));
     }
 
     public void Dispose()

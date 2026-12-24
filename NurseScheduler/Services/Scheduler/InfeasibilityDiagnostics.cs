@@ -17,7 +17,13 @@ public static class InfeasibilityDiagnostics
         var issues = new List<string>();
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         var staff = request.StaffMembers;
-        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count);
+        var teams = TeamRoster.Resolve(request.Teams, staff);
+        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
+
+        if (teams.Count == 0)
+        {
+            issues.Add("[팀 없음] 팀이 하나도 없습니다. 근무표에는 팀이 하나 이상 있어야 합니다.");
+        }
 
         var wantedByStaff = request.WantedRequests
             .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
@@ -25,17 +31,18 @@ public static class InfeasibilityDiagnostics
             .ToDictionary(g => g.Key, g => g.Select(w => w.Day).ToHashSet());
         HashSet<int> WantedOf(uint id) => wantedByStaff.TryGetValue(id, out var set) ? set : [];
 
-        foreach (var team in new[] { NurseTeam.Team1, NurseTeam.Team2 })
+        foreach (var team in teams)
         {
-            string teamName = TeamName(team);
-            var members = staff.Where(s => s.Team == team).ToList();
+            string teamName = team.Name;
+            var members = staff.Where(s => s.TeamId == team.Id).ToList();
             var leaders = members.Where(s => s.Role == NurseRole.Leader).ToList();
             var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
             // 1. 팀 인원: 매일 낮·저녁·밤에 1명씩
             if (members.Count < 3)
             {
-                issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다.");
+                issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다." +
+                           (members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요." : string.Empty));
                 continue;
             }
 
@@ -144,6 +151,4 @@ public static class InfeasibilityDiagnostics
         // 두 블록 사이에는 이틀 휴무가 필요하다: 두 번째 블록 시작 >= 첫 블록 시작 + 4
         return starts.Count > 0 && starts.Any(p => starts.Any(q => q >= p + 4));
     }
-
-    private static string TeamName(NurseTeam team) => team == NurseTeam.Team1 ? "1팀" : "2팀";
 }

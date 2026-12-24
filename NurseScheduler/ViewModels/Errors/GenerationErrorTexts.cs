@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.ViewModels.Errors;
@@ -22,24 +23,28 @@ public static class GenerationErrorTexts
     private static string ChangedWhileCalculating(AppError error)
     {
         var changed = (GenerationErrors.ChangedInput)error.Screen["changed"];
-        var names = new List<string>();
+        var names = new List<(string Name, string Josa)>();
         if (changed.HasFlag(GenerationErrors.ChangedInput.Staff))
         {
-            names.Add("직원 정보");
+            names.Add(("직원 정보", "가"));
+        }
+
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Teams))
+        {
+            names.Add(("팀", "이"));
         }
 
         if (changed.HasFlag(GenerationErrors.ChangedInput.WantedOffs))
         {
-            names.Add("희망 휴무");
+            names.Add(("희망 휴무", "가"));
         }
 
         if (changed.HasFlag(GenerationErrors.ChangedInput.NightDelegates))
         {
-            names.Add("추가 밤 근무자 선택");
+            names.Add(("추가 밤 근무자 선택", "이"));
         }
 
-        string josa = changed.HasFlag(GenerationErrors.ChangedInput.NightDelegates) ? "이" : "가";
         string kept = (bool)error.Screen["savedRosterKept"] ? " 저장된 근무표를 그대로 보여 줍니다." : string.Empty;
-        return $"스케줄을 계산하는 동안 {string.Join(", ", names)}{josa} 바뀌어 결과를 쓰지 않았습니다.{kept} 다시 만들어 주세요.";
+        return $"스케줄을 계산하는 동안 {string.Join(", ", names.Select(n => n.Name))}{names[^1].Josa} 바뀌어 결과를 쓰지 않았습니다.{kept} 다시 만들어 주세요.";
     }
 }
