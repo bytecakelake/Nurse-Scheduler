@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using NurseScheduler.Models;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
@@ -294,6 +295,10 @@ public class DatabaseService : IDisposable
         return null;
     }
 
+    // 엑셀(XML)에 쓸 수 없는 글자: 제어 문자(줄바꿈 포함), 짝이 없는 대리 글자(읽으면 U+FFFD), 문자가 아닌 U+FFFE·U+FFFF.
+    private static bool HasUnwritableCharacter(string text) =>
+        text.EnumerateRunes().Any(rune => Rune.IsControl(rune) || rune.Value is 0xFFFD or 0xFFFE or 0xFFFF);
+
     private static AppError? ValidateTeamName(string name, IReadOnlyList<TeamEntity> teams, int? exceptTeamId)
     {
         string trimmed = name.Trim();
@@ -307,7 +312,7 @@ public class DatabaseService : IDisposable
             return TeamErrors.NameTooLong(trimmed.Length, TeamEntity.MaxNameLength);
         }
 
-        if (trimmed.Any(char.IsControl))
+        if (HasUnwritableCharacter(trimmed))
         {
             return TeamErrors.NameInvalid();
         }

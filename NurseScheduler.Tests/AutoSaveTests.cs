@@ -602,6 +602,68 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
     }
 
+    [Theory]
+    [InlineData("add")]
+    [InlineData("rename")]
+    public async Task Generate_TeamsChangedWhileRunning_DiscardsTheResult(string change)
+    {
+        // 새 팀에는 근무자가 없어 결과가 지금 규칙을 어기고, 이름이 바뀌면 화면의 팀 이름과 어긋난다.
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        Assert.Equal(["1팀", "2팀"], vm.Teams.Select(t => t.Name));
+
+        if (change == "add")
+        {
+            Assert.True(_db.AddTeam("셋째팀").IsSuccess);
+        }
+        else
+        {
+            Assert.True(_db.RenameTeam(1, "내과").IsSuccess);
+        }
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "팀이 바뀌어");
+        Assert.Equal(_db.GetTeams().Select(t => t.Name), vm.Teams.Select(t => t.Name)); // 화면도 지금 팀으로 다시 불러온다.
+    }
+
+    [Theory]
+    [InlineData(1, 2, 3)]
+    [InlineData(3, 8, 9)]
+    [InlineData(4, 11, 12)]
+    public async Task Generate_MinimumStaffFollowsTheNumberOfTeams(int teams, int staffCount, int required)
+    {
+        // 팀 수에 맞춰 팀을 늘리거나(직원이 없는 팀) 줄이고(직원을 1팀으로 옮김), 직원을 모자라게 줄인다.
+        for (int i = _db.GetTeams().Count; i < teams; i++)
+        {
+            Assert.True(_db.AddTeam($"추가{i}").IsSuccess);
+        }
+
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == 2 && teams < 2))
+        {
+            member.TeamId = 1;
+            _db.UpdateStaff(member);
+        }
+
+        if (teams < 2)
+        {
+            Assert.Null(_db.DeleteTeam(2));
+        }
+
+        foreach (var member in _db.GetAllStaff().Skip(staffCount))
+        {
+            _db.DeleteStaff(member.Id);
+        }
+
+        var gen = new ControlledGenerator { Result = Infeasible() };
+        var vm = NewVm(gen);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal(0, gen.Calls);
+        Assert.Equal($"최소 {required}명 이상의 간호사가 필요합니다.", vm.StatusMessage);
+    }
+
     [Fact]
     public async Task Generate_WantedOffOfAnotherMonthChangedWhileRunning_StillSaves()
     {
