@@ -41,7 +41,15 @@ public class DatabaseService : IDisposable
             .Build();
 
         _db = new SQLiteDatabase(options);
-        Initialize();
+        try
+        {
+            Initialize();
+        }
+        catch
+        {
+            _db.Dispose(); // 만들다 실패하면 부르는 쪽이 닫을 수 없으므로 파일을 잡은 채 남지 않게 여기서 닫는다.
+            throw;
+        }
     }
 
     private void Initialize()

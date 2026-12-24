@@ -836,6 +836,11 @@ public sealed class DiagnosticLogTests : IDisposable
         }
 
         Assert.NotNull(error);
+        using (new FileStream(notADatabase, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            // 여는 데 실패한 데이터베이스가 파일을 잡고 있지 않다(Windows에서는 잡고 있으면 여기서 실패한다).
+        }
+
         using var log = Open();
         log.Error("failure", error!);
         Assert.True(log.Flush());
