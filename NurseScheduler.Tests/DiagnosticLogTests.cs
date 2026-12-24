@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.Services.Update;
@@ -719,10 +720,12 @@ public sealed class DiagnosticLogTests : IDisposable
     public void ARenameThatFails_KeepsWritingToTheCurrentFile_AndLosesNothing()
     {
         Directory.CreateDirectory(_folder);
-        // 고정한 시계가 만들 보관 파일 이름을 미리 만들어 두면 이름 바꾸기가 실패한다.
-        string taken = Path.Combine(_folder, $"diagnostic-{Moment.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Environment.ProcessId}-0000.log");
-        File.WriteAllText(taken, "taken\n");
-        using var log = Open(maxFileBytes: 500, maxTotalBytes: 100_000);
+        // 고정한 시계가 만들 보관 파일 이름(번호 0000~0099)을 미리 만들어 두면 이름 바꾸기가 실패한다.
+        var taken = Enumerable.Range(0, 100)
+            .Select(n => Path.Combine(_folder, $"diagnostic-{Moment.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Environment.ProcessId}-{n:D4}.log"))
+            .ToList();
+        taken.ForEach(path => File.WriteAllText(path, "taken\n"));
+        using var log = Open(maxFileBytes: 500, maxTotalBytes: 1_000_000);
 
         for (int i = 0; i < 20; i++)
         {
@@ -731,7 +734,8 @@ public sealed class DiagnosticLogTests : IDisposable
 
         Assert.True(log.Flush());
 
-        Assert.Equal("taken\n", File.ReadAllText(taken));
+        Assert.All(taken, path => Assert.Equal("taken\n", File.ReadAllText(path)));
+        Assert.Equal(101, Files().Count); // 이름이 겹쳐 바꾸지 못했으므로 새 보관 파일은 없다.
         var numbers = Lines().Where(line => line != "taken").Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
         Assert.Equal(Enumerable.Range(0, 20), numbers.Order());
     }
@@ -871,6 +875,31 @@ public sealed class DiagnosticLogTests : IDisposable
         public override string? StackTrace => throw new InvalidOperationException("boom");
     }
 
+    // 건너뛴 행이 여러 종류로 있는 것처럼 돌려준다.
+    private sealed class SkippingExcelService : RosterExcelService
+    {
+        public override RosterImportResult ImportScheduleFromExcel(string filePath, int year, int month, IReadOnlyList<StaffMemberEntity> staffMembers) =>
+            base.ImportScheduleFromExcel(filePath, year, month, staffMembers) with
+            {
+                UnmatchedRows = ["a", "b"],
+                ConflictRows = ["c"],
+                AmbiguousRows = ["d"],
+                DuplicateRows = ["e"],
+            };
+    }
+
+    [Fact]
+    public void GenerationSummary_NeverThrows_EvenForARequestThatCannotBeSummarised()
+    {
+        using var log = Open();
+        var request = Request();
+        request.Options = null!;
+
+        log.Write(request, new ScheduleResult { IsFeasible = true }, TimeSpan.Zero);
+
+        Assert.True(log.Flush());
+    }
+
     [Fact]
     public async Task ImportedRoster_IsRecordedWithCountsOnly()
     {
@@ -879,7 +908,7 @@ public sealed class DiagnosticLogTests : IDisposable
         using var db = new DatabaseService(Path.Combine(root, "import.db"));
         using var log = Open();
         var generator = new ControlledGenerator();
-        var vm = new RosterViewModel(db, generator.Generate, log: log) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(db, generator.Generate, new SkippingExcelService(), log: log) { SelectedYear = 2026, SelectedMonth = 5 };
         await TestRosters.GenerateAsync(vm);
         string file = Path.Combine(root, "김수간_근무표.xlsx");
         vm.ExportScheduleToExcel(file);
@@ -890,7 +919,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.True(log.Flush());
 
         string line = Assert.Single(Lines(), l => l.Contains(" roster.imported "));
-        Assert.Matches(@" INFO roster\.imported pid=\d+ year=2026 month=5 matchedStaff=10 skippedRows=0$", line);
+        Assert.Matches(@" INFO roster\.imported pid=\d+ year=2026 month=5 matchedStaff=10 skippedRows=5$", line);
         Assert.DoesNotContain("근무표.xlsx", AllText());
     }
 }
