@@ -287,6 +287,9 @@ public class ScheduleResult
     public AppError? Error { get; set; }
     public List<string> DiagnosticBottlenecks { get; set; } = [];
 
+    /// <summary>풀기 전에 사전 점검이 불가능한 조건을 찾아 멈췄는지. 로그가 "사전 점검 실패"와 "모든 규칙을 지키는 근무표가 없음"을 가르는 데 쓴다.</summary>
+    public bool PreCheckFailed { get; set; }
+
     /// <summary>
     /// Mapping: StaffMemberId -> (Day -> ShiftCode)
     /// </summary>

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using NurseScheduler.ViewModels;
 using NurseScheduler.Views;
 
@@ -17,7 +18,10 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var viewModel = new MainViewModel(exitApp: () => desktop.Shutdown());
+            // 화면 스레드의 처리하지 않은 예외는 기록만 하고 Handled를 켜지 않으므로 Avalonia가 지금처럼 앱을 끝낸다.
+            Dispatcher.UIThread.UnhandledException += (_, e) => Program.Log.Fatal("app.ui-exception", e.Exception);
+
+            var viewModel = new MainViewModel(exitApp: () => desktop.Shutdown(), Program.Log);
             desktop.MainWindow = new MainWindow
             {
                 DataContext = viewModel,

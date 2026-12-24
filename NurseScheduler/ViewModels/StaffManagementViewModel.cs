@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Logging;
 using NurseScheduler.ViewModels.Errors;
 
 namespace NurseScheduler.ViewModels;
@@ -16,13 +17,22 @@ public partial class StaffManagementViewModel : ViewModelBase
     private readonly DatabaseService _databaseService;
 
     private readonly PromptViewModel _prompt;
+    private readonly DiagnosticLog _log;
 
     /// <param name="prompt">삭제하기 전에 묻는 대화상자. 근무표 화면과 같은 것을 쓴다.</param>
-    public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null)
+    public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null)
     {
         _databaseService = databaseService;
+        _log = log ?? DiagnosticLog.Off;
         _prompt = prompt ?? new PromptViewModel();
         LoadStaffList();
+    }
+
+    // 보인 오류는 로그에도 남긴다.
+    private void ShowError(AppError error)
+    {
+        _log.Error(error);
+        StatusMessage = ErrorTexts.Describe(error);
     }
 
     [ObservableProperty]
@@ -63,13 +73,13 @@ public partial class StaffManagementViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(NameInput))
         {
-            StatusMessage = ErrorTexts.Describe(StaffErrors.NameMissing());
+            ShowError(StaffErrors.NameMissing());
             return;
         }
 
         if (MaxConsecutiveDaysInput < 1 || MaxConsecutiveDaysInput > StaffMemberEntity.ConsecutiveDaysLimit)
         {
-            StatusMessage = ErrorTexts.Describe(StaffErrors.MaxConsecutiveDaysOutOfRange(MaxConsecutiveDaysInput, StaffMemberEntity.ConsecutiveDaysLimit));
+            ShowError(StaffErrors.MaxConsecutiveDaysOutOfRange(MaxConsecutiveDaysInput, StaffMemberEntity.ConsecutiveDaysLimit));
             return;
         }
 
@@ -135,7 +145,7 @@ public partial class StaffManagementViewModel : ViewModelBase
         }
         catch (Exception e)
         {
-            StatusMessage = ErrorTexts.Describe(StorageErrors.DeleteStaffFailed(staff.Id, staff.Name, e));
+            ShowError(StorageErrors.DeleteStaffFailed(staff.Id, staff.Name, e));
             return;
         }
 

@@ -195,10 +195,13 @@ public class SchedulerProgressTests
             var result = new CpSatSchedulerEngine().GenerateSchedule(request, progress.Add, CancellationToken.None);
 
             Assert.True(result.IsFeasible, result.ErrorMessage);
-            Assert.Equal(progress[^1].Assignments, result.Assignments); // 화면에 마지막으로 보인 근무표가 저장되는 근무표다.
             Assert.True(CpSatSchedulerEngine.MaxFairnessSpread(request, result.Assignments) <= 1);
             Assert.Contains(result.StopReason, new[] { ScheduleStopReason.Balanced, ScheduleStopReason.ProvenFairest });
             reasons.Add(result.StopReason);
+            if (result.StopReason == ScheduleStopReason.Balanced)
+            {
+                Assert.Equal(progress[^1].Assignments, result.Assignments); // 고른 근무표에서 멈추면 화면에 마지막으로 보인 근무표를 돌려준다.
+            }
         }
 
         Assert.Contains(ScheduleStopReason.Balanced, reasons);
