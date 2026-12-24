@@ -318,6 +318,20 @@ public class TeamStorageTests : IDisposable
     }
 
     [Fact]
+    public void DeleteTeam_WithASingleStaffMemberIsStillRefused()
+    {
+        using var db = new DatabaseService(_path);
+        var team = db.AddTeam("내과").Team!;
+        Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "내과직원", Role = NurseRole.General, TeamId = team.Id }));
+
+        var refused = db.DeleteTeam(team.Id)!;
+
+        Assert.Equal(TeamErrors.HasStaffCode, refused.Code);
+        Assert.Equal(1, refused.Screen["staffCount"]);
+        Assert.Contains(db.GetTeams(), t => t.Id == team.Id);
+    }
+
+    [Fact]
     public void DeleteTeam_TheLastTeamIsRefusedEvenWhenEmpty()
     {
         using var db = new DatabaseService(_path);

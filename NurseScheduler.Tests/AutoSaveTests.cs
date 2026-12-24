@@ -627,6 +627,36 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(_db.GetTeams().Select(t => t.Name), vm.Teams.Select(t => t.Name)); // 화면도 지금 팀으로 다시 불러온다.
     }
 
+    [Fact]
+    public async Task Generate_TeamAddedWhileAsking_SaysTheInputChangedAndDoesNotStart()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        int calls = gen.Calls;
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null); // 저장된 근무표가 있어 먼저 묻는다.
+        Assert.True(vm.Prompt.IsOpen);
+        Assert.True(_db.AddTeam("셋째팀").IsSuccess);
+
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(calls, gen.Calls);
+        Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(old, Saved());
+        Assert.Equal(["1팀", "2팀", "셋째팀"], vm.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task ShownRoster_IsCheckedAgainstTheCurrentTeams_SoAnEmptyTeamShowsAsAWarning()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        Assert.Empty(vm.ValidationWarnings);
+
+        Assert.True(_db.AddTeam("빈팀").IsSuccess);
+        vm.LoadStaffAndSetupMonth();
+
+        Assert.Contains(vm.ValidationWarnings, w => w.IsHardViolation && w.Message.Contains("빈팀"));
+    }
+
     [Theory]
     [InlineData(1, 2, 3)]
     [InlineData(3, 8, 9)]

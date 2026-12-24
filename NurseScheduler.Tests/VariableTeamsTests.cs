@@ -184,6 +184,50 @@ public class VariableTeamsTests
     }
 
     [Fact]
+    public void Validator_FlagsATeamWhoseOnlyWrongCountIsTwoOnDay()
+    {
+        var request = Request(3, 5);
+        var staff = request.StaffMembers;
+        var assignments = staff.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
+        string[] day1 = ["D", "D", "E", "N"];
+        for (int i = 0; i < day1.Length; i++)
+        {
+            assignments[staff.Where(s => s.TeamId == 1).ElementAt(i).Id][1] = day1[i];
+        }
+
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+
+        Assert.Contains(warnings, w => w.Day == 1 && w.Message.Contains("내과") && w.Message.Contains("낮 2명, 저녁 1명, 밤 1명"));
+    }
+
+    [Fact]
+    public void Verify_RejectsARosterThatIsOnlyWrongForATeamWithoutStaff()
+    {
+        var request = Request(3, 5);
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request);
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+
+        request.Teams = Teams(4); // 4번째 팀에는 직원이 없다.
+        var verified = CpSatSchedulerEngine.Verify(result, request);
+
+        Assert.False(verified.IsFeasible);
+        Assert.Equal("generation.rule-check-failed", verified.Error!.Code);
+    }
+
+    [Fact]
+    public void FairnessObjective_CentersTheWorkCountOnTheAverageOfAllTeams()
+    {
+        var request = Request(3, 5);
+        var model = CpSatSchedulerEngine.BuildPhaseModels(request, lookaheadDays: 0).Fairness.Model.Model;
+
+        // 한 달 근무 9 × 28 + 8 = 260회를 직원 15명이 나누면 평균 17회다. 총 근무일 편차 식 두 개씩이 이 값을 쓴다.
+        var linear = model.Constraints.Where(c => c.Linear is { } l && l.Vars.Count == 2).Select(c => c.Linear.Domain[0]).ToList();
+
+        Assert.Equal(15, linear.Count(bound => bound == -17));
+        Assert.Equal(15, linear.Count(bound => bound == 17));
+    }
+
+    [Fact]
     public void Validator_WithoutATeamListUsesTheTeamsOfTheStaff()
     {
         var staff = Staff(3, 5);

@@ -587,6 +587,19 @@ public sealed class DiagnosticLogTests : IDisposable
             line);
     }
 
+    [Fact]
+    public void Generation_RecordsTheNumberOfTeamsAndNeverTheirNames()
+    {
+        var request = Request();
+        request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다", SortOrder = 3 });
+        request.StaffMembers[0].TeamId = 3;
+
+        string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
+
+        Assert.Contains(" staff=10 teams=3 ", line);
+        Assert.DoesNotContain("팀이름", AllText());
+    }
+
     [Theory]
     [InlineData("created")]
     [InlineData("pre-check-failed")]
