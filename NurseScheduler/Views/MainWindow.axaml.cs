@@ -71,11 +71,11 @@ public partial class MainWindow : Window
 
     private void ApplyShiftColors() => ShiftBrushes.Apply(_colors!.Palette);
 
-    // 화면이 기준 창보다 작으면 창을 화면 안으로 줄이고 최소 크기도 낮춘다. 내용은 MinSizeScaler가 줄여 보인다.
+    // 화면이 창보다 작으면 창을 화면 안으로 줄이고 최소 크기도 낮춘다. 내용은 MinSizeScaler가 줄여 보인다.
     private void FitToScreen()
     {
         var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        if (screen is null)
+        if (screen is null || screen.WorkingArea.Width <= 0 || screen.WorkingArea.Height <= 0)
         {
             return;
         }
@@ -85,12 +85,14 @@ public partial class MainWindow : Window
         double frameWidth = Math.Max(0, (FrameSize?.Width ?? Width) - Width);
         double frameHeight = Math.Max(0, (FrameSize?.Height ?? Height) - Height);
         var fit = WindowSizing.Fit(
+            Width,
+            Height,
             screen.WorkingArea.Width / scaling - frameWidth,
             screen.WorkingArea.Height / scaling - frameHeight);
 
         MinWidth = fit.MinWidth;
         MinHeight = fit.MinHeight;
-        if (Width > fit.Width || Height > fit.Height)
+        if (fit.Width < Width || fit.Height < Height)
         {
             Width = fit.Width;
             Height = fit.Height;

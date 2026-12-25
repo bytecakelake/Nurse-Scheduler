@@ -8,14 +8,20 @@ public class WindowSizingTests
     [Fact]
     public void LargeScreenKeepsReferenceAndMinimumWindow()
     {
-        Assert.Equal((1280d, 800d, 1120d, 640d), WindowSizing.Fit(1920, 1040));
+        Assert.Equal((1280d, 800d, 1120d, 640d), WindowSizing.Fit(1280, 800, 1920, 1040));
     }
 
     [Fact]
     public void SmallScreenShrinksTheWindowAndLowersTheMinimum()
     {
-        Assert.Equal((1024d, 700d, 1024d, 640d), WindowSizing.Fit(1024, 700));
-        Assert.Equal((1100d, 600d, 1100d, 600d), WindowSizing.Fit(1100, 600));
+        Assert.Equal((1024d, 700d, 1024d, 640d), WindowSizing.Fit(1280, 800, 1024, 700));
+        Assert.Equal((1100d, 600d, 1100d, 600d), WindowSizing.Fit(1280, 800, 1100, 600));
+    }
+
+    [Fact]
+    public void WindowTheUserMadeBiggerIsNotShrunkOnALargeScreen()
+    {
+        Assert.Equal((1600d, 900d, 1120d, 640d), WindowSizing.Fit(1600, 900, 1920, 1040));
     }
 
     [Theory]

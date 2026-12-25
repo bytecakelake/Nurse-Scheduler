@@ -14,13 +14,14 @@ internal static class WindowSizing
     public const double MinHeight = 640;
 
     /// <summary>
-    /// 사용할 수 있는 화면 크기에 맞춘 창 크기. 화면이 넉넉하면 기준 창과 최소 창 그대로이고,
+    /// 사용할 수 있는 화면 크기에 맞춘 창 크기. 화면이 넉넉하면 요청한 크기와 최소 창 그대로이고,
     /// 모자라면 화면 크기까지 줄여 최소 창도 함께 낮춘다. 그러면 내용은 <see cref="Scale"/>로 줄어든다.
     /// </summary>
-    public static (double Width, double Height, double MinWidth, double MinHeight) Fit(double availableWidth, double availableHeight)
+    public static (double Width, double Height, double MinWidth, double MinHeight) Fit(
+        double requestedWidth, double requestedHeight, double availableWidth, double availableHeight)
     {
-        double width = Math.Min(ReferenceWidth, availableWidth);
-        double height = Math.Min(ReferenceHeight, availableHeight);
+        double width = Math.Min(requestedWidth, availableWidth);
+        double height = Math.Min(requestedHeight, availableHeight);
         return (width, height, Math.Min(MinWidth, width), Math.Min(MinHeight, height));
     }
 
