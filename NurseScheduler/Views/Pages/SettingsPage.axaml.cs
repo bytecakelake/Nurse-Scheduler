@@ -17,18 +17,6 @@ public partial class SettingsPage : UserControl
         // 입력칸은 포커스를 잃거나 Enter를 누를 때 반영한다. 색 고르기는 Esc로 닫는다.
         AddHandler(KeyDownEvent, PageKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, EntryLostFocus);
-
-        // 화면을 바꾸는 위쪽 Carousel은 아무도 처리하지 않은 방향키와 Home, End를 받으면 다른 화면으로 넘어간다.
-        // 단추처럼 이 키를 쓰지 않는 컨트롤에서 눌러도 이 화면에 머물도록 여기서 끝낸다.
-        AddHandler(KeyDownEvent, KeepOnPage);
-    }
-
-    private static void KeepOnPage(object? sender, KeyEventArgs e)
-    {
-        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
-        {
-            e.Handled = true;
-        }
     }
 
     private static void PageKeyDown(object? sender, KeyEventArgs e)
@@ -40,7 +28,7 @@ public partial class SettingsPage : UserControl
         }
         else if (e.Key == Key.Escape && ColorRowOf(e.Source) is { IsOpen: true } row)
         {
-            row.IsOpen = false;
+            row.Cancel();
             e.Handled = true;
         }
     }

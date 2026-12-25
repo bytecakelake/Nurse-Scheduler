@@ -55,7 +55,7 @@
             <v:UpdateBanner Grid.Row="1" DataContext="{Binding UpdateVm}" />
 
             <!-- 대화상자가 떠 있는 동안에는 화면 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
-            <Carousel Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
+            <Carousel x:Name="PageCarousel" Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
                 <v:RosterPage DataContext="{Binding RosterVm}" />
                 <v:WantedOffPage DataContext="{Binding WantedOffVm}" />
                 <v:StaffPage x:Name="StaffPageView" DataContext="{Binding StaffManagementVm}" />

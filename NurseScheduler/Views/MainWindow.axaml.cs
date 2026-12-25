@@ -51,7 +51,13 @@ public partial class MainWindow : Window
             }
         };
 
-        // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
+        // Carousel은 어느 컨트롤도 쓰지 않은 방향키와 Home, End로 다른 화면으로 넘어가 버린다. 화면은 위쪽 메뉴로만 바꾼다.
+        foreach (Control page in PageCarousel.Items!)
+        {
+            page.KeyDown += (_, e) => e.Handled |= e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
+        }
+
+        // 근무 색는 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
         DataContextChanged += (_, _) =>
         {
             _colors?.PaletteChanged -= ApplyShiftColors;
