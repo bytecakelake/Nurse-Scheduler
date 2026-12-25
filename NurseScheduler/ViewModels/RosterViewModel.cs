@@ -35,26 +35,10 @@ public partial class DelegateSelectionItem : ObservableObject
 public partial class RosterCellViewModel : ObservableObject
 {
     private readonly string _staffName;
-    private readonly Func<string, bool> _prefersLightText;
 
     public uint StaffId { get; }
     public int Day { get; }
     public string ShiftCode { get; }
-
-    // 화면은 이 값들로 셀 스타일 클래스(근무 코드 색)를 고른다. 색 자체는 Models/ShiftPalette.cs가 정하고 Views/ShiftBrushes.cs가 앱 자원으로 채운다.
-    public bool IsDay => ShiftCode == ShiftCodes.Day;
-    public bool IsEvening => ShiftCode == ShiftCodes.Evening;
-    public bool IsNight => ShiftCode == ShiftCodes.Night;
-    public bool IsMid => ShiftCode == ShiftCodes.Mid;
-    public bool IsWantedOff => ShiftCode == ShiftCodes.WantedOff;
-
-    // 칸의 배경이 어두워 흰 글자와 밝은 표시(규칙 위반 고리)를 써야 하는지. 배경색 자체는 화면의 자원이 정한다.
-    public bool UsesLightText => _prefersLightText(ShiftCode);
-
-    // 색을 바꾼 뒤 칸의 표시만 다시 읽게 한다. 근무 코드는 건드리지 않는다.
-    public void RefreshAppearance() => OnPropertyChanged(nameof(UsesLightText));
-
-    public string DisplayShiftCode => ShiftCode == ShiftCodes.Off ? "/" : ShiftCode;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibleName))]
@@ -63,14 +47,8 @@ public partial class RosterCellViewModel : ObservableObject
     // 읽기 전용 칸을 화면 낭독기가 읽는 이름. 직원, 날짜, 근무 뜻과 규칙 위반 여부를 담는다.
     public string AccessibleName => $"{_staffName} {Day}일 {ShiftCodes.Meaning(ShiftCode)}{(HasWarning ? ", 규칙 위반" : string.Empty)}";
 
-    public RosterCellViewModel(
-        uint staffId,
-        string staffName,
-        int day,
-        string shiftCode = ShiftCodes.Off,
-        Func<string, bool>? prefersLightText = null)
+    public RosterCellViewModel(uint staffId, string staffName, int day, string shiftCode = ShiftCodes.Off)
     {
-        _prefersLightText = prefersLightText ?? ShiftPalette.Default.PrefersLightText;
         StaffId = staffId;
         _staffName = staffName;
         Day = day;
@@ -121,14 +99,6 @@ public partial class RosterRowViewModel : ObservableObject
     }
 }
 
-public partial class DailySummaryRowViewModel : ObservableObject
-{
-    public string SummaryType { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    private ObservableCollection<int> _dailyCounts = [];
-}
-
 public partial class RosterViewModel : ViewModelBase
 {
     private readonly DatabaseService _databaseService;
@@ -167,12 +137,12 @@ public partial class RosterViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsBusy));
                 OnPropertyChanged(nameof(CanImport));
                 OnPropertyChanged(nameof(CanChooseNightDelegates));
-                RefreshMonthCommand.NotifyCanExecuteChanged();
+                StepMonthCommand.NotifyCanExecuteChanged();
                 ReloadDeferred();
             }
         };
         Colors = new ShiftColorsViewModel(databaseService);
-        Colors.PaletteChanged += RefreshCellAppearance;
+        Grid = new ScheduleGridSource(this);
         _excelService = excelService ?? new RosterExcelService();
 
         var today = DateTime.Today;
@@ -187,48 +157,102 @@ public partial class RosterViewModel : ViewModelBase
     /// <summary>근무 코드별 색 설정. 화면과 엑셀 내보내기가 같은 팔레트를 쓴다.</summary>
     public ShiftColorsViewModel Colors { get; }
 
-    // 색만 바뀌었으므로 근무표는 그대로 두고 칸의 표시만 다시 읽는다.
-    private void RefreshCellAppearance()
+    /// <summary>근무표 격자가 그리는 내용.</summary>
+    public ScheduleGridSource Grid { get; }
+
+    // 옆 창(이 달의 상태)이 열려 있는지. 계산을 시작하거나 실패하면 열어서 진행과 이유가 보이게 한다.
+    [ObservableProperty]
+    private bool _isStatePanelOpen;
+
+    [RelayCommand]
+    private void ToggleStatePanel() => IsStatePanelOpen = !IsStatePanelOpen;
+
+    partial void OnIsGeneratingChanged(bool value)
     {
-        foreach (var cell in RosterRows.SelectMany(row => row.Cells))
+        RaiseStateChanged();
+        if (value)
         {
-            cell.RefreshAppearance();
+            IsStatePanelOpen = true;
         }
     }
 
-    // 선택기에서 고른 연월. 만들기와 다시 불러오기는 이 달에 적용한다.
+    partial void OnHasErrorChanged(bool value)
+    {
+        if (value)
+        {
+            IsStatePanelOpen = true;
+        }
+    }
+
+    // 상태 버튼: 근무표가 없으면 안내, 있으면 규칙을 지키는지 한눈에 알린다.
+    public bool HasWarnings => ValidationWarnings.Count > 0;
+    public bool IsStateOk => RosterRows.Count > 0 && !HasWarnings;
+    public bool IsStateBad => RosterRows.Count > 0 && HasWarnings;
+    public bool IsStateNone => RosterRows.Count == 0;
+
+    public string StateText => RosterRows.Count == 0
+        ? "근무표 없음"
+        : HasWarnings ? $"⚠ 확인 필요 {ValidationWarnings.Count}건" : "✓ 규칙 모두 지킴";
+
+    public string GenerateLabel => RosterRows.Count > 0 ? "재생성하기" : "생성하기";
+
+    private void RaiseStateChanged()
+    {
+        OnPropertyChanged(nameof(GenerateLabel));
+        OnPropertyChanged(nameof(HasWarnings));
+        OnPropertyChanged(nameof(IsStateOk));
+        OnPropertyChanged(nameof(IsStateBad));
+        OnPropertyChanged(nameof(IsStateNone));
+        OnPropertyChanged(nameof(StateText));
+    }
+
+    partial void OnValidationWarningsChanged(ObservableCollection<ValidationWarning> value)
+    {
+        value.CollectionChanged += (_, _) => RaiseStateChanged();
+        RaiseStateChanged();
+    }
+
+    partial void OnRosterRowsChanged(ObservableCollection<RosterRowViewModel> value) => RaiseStateChanged();
+
+    /// <summary>
+    /// 달 이동 버튼. 고른 달의 저장된 근무표를 바로 보이고 옆 창을 닫는다. 그 달에서 만들지 못했던 이유가 남아 있으면 다시 보인다.
+    /// 계산하거나 파일을 읽거나 질문이 떠 있는 동안에는 누를 수 없다.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanStepMonth))]
+    private void StepMonth(int delta)
+    {
+        var (year, month) = MonthStep.Apply(SelectedYear, SelectedMonth, delta, AvailableYears[0], AvailableYears[^1]);
+        if ((year, month) == (SelectedYear, SelectedMonth))
+        {
+            return;
+        }
+
+        SelectedYear = year;
+        SelectedMonth = month;
+        LoadSavedSchedule();
+        ShowFailureAgain();
+        IsStatePanelOpen = false;
+    }
+
+    private bool CanStepMonth => !IsBusy;
+
+    // 달 이동 버튼으로 고른 연월. 만들기와 불러오기는 이 달에 적용한다.
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
-    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _selectedYear;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
-    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _selectedMonth;
 
-    // 화면에 보이는 근무표의 연월. 집계, 검사, 저장, 내보내기는 선택기가 아니라 이 달에 적용한다.
+    // 화면에 보이는 근무표의 연월. 집계, 검사, 저장, 내보내기는 이 달에 적용한다.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RosterTitle))]
-    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
-    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _shownYear;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RosterTitle))]
-    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
-    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private int _shownMonth;
 
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
-
-    // 계산 중에는 이미 고른 달을 만들고 있으므로 안내하지 않는다.
-    public bool IsMonthMismatch => !IsGenerating && (ShownYear != SelectedYear || ShownMonth != SelectedMonth);
-
-    // 선택기만 바꿔서는 근무표를 다시 불러오지 않는다. 다시 불러오기나 만들기를 눌러야 그 달로 바뀐다.
-    public string MonthMismatchHint => IsMonthMismatch
-        ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 다시 불러오기, 새로 만들려면 '스케줄 만들기'를 누르세요."
-        : string.Empty;
 
     /// <summary>앱 설정. 만들 때마다 이 설정의 지금 값을 읽는다.</summary>
     internal SettingsViewModel Settings { get; }
@@ -241,17 +265,15 @@ public partial class RosterViewModel : ViewModelBase
     private int _randomSeed = CreateSeed();
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StepMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
     [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
     [NotifyPropertyChangedFor(nameof(HasRoster))]
-    [NotifyPropertyChangedFor(nameof(IsMonthMismatch))]
-    [NotifyPropertyChangedFor(nameof(MonthMismatchHint))]
     private bool _isGenerating;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RefreshMonthCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StepMonthCommand))]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(CanImport))]
     [NotifyPropertyChangedFor(nameof(CanChooseNightDelegates))]
@@ -260,7 +282,7 @@ public partial class RosterViewModel : ViewModelBase
     /// <summary>기존 근무표를 지워도 되는지 같은 것을 묻는 대화상자. 떠 있는 동안에는 바쁜 것으로 본다.</summary>
     public PromptViewModel Prompt { get; }
 
-    // 계산하거나 파일을 읽거나 대답을 기다리는 동안에는 다른 근무표를 불러오거나 만들지 못하게 한다.
+    // 계산하거나 파일을 읽거나 대답을 기다리는 동안에는 달을 옮기거나 다른 근무표를 불러오거나 만들지 못하게 한다.
     public bool IsBusy => IsGenerating || IsImporting || Prompt.IsOpen;
 
     public bool CanImport => !IsBusy;
@@ -294,16 +316,10 @@ public partial class RosterViewModel : ViewModelBase
     private ObservableCollection<RosterRowViewModel> _rosterRows = [];
 
     [ObservableProperty]
-    private ObservableCollection<DailySummaryRowViewModel> _summaryRows = [];
-
-    [ObservableProperty]
     private ObservableCollection<ValidationWarning> _validationWarnings = [];
 
     [ObservableProperty]
     private ObservableCollection<string> _diagnosticBottlenecks = [];
-
-    [ObservableProperty]
-    private ObservableCollection<int> _daysHeader = [];
 
     [ObservableProperty]
     private int _additionalNightShiftCount;
@@ -399,7 +415,7 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    // 만들기나 불러오기가 실패한 이유. 다른 탭에서 고치고 돌아와도 보이도록, 다시 만들거나 불러오거나 새로 고칠 때까지 남긴다.
+    // 만들기나 불러오기가 실패한 이유. 다른 화면에서 고치고 돌아오거나 다른 달을 보고 돌아와도 보이도록, 다시 만들거나 불러올 때까지 남긴다.
     private (int Year, int Month, string Message, string[] Causes)? _lastFailure;
 
     private void RememberFailure() =>
@@ -433,17 +449,6 @@ public partial class RosterViewModel : ViewModelBase
         LoadStaffAndSetupMonth();
     }
 
-    // 계산 중에 다시 불러오면 화면의 중간 결과와 저장된 근무표가 섞인다.
-    private bool CanRefreshMonth => !IsBusy;
-
-    [RelayCommand(CanExecute = nameof(CanRefreshMonth))]
-    private void RefreshMonth()
-    {
-        _lastFailure = null;
-        RebuildNightDelegates();
-        LoadSavedSchedule();
-    }
-
     private static int CreateSeed()
     {
         return Math.Max(1, unchecked((int)(DateTime.UtcNow.Ticks & 0x7FFFFFFF)));
@@ -469,7 +474,6 @@ public partial class RosterViewModel : ViewModelBase
         {
             ShowMonth(SelectedYear, SelectedMonth);
             RosterRows = [];
-            SummaryRows.Clear();
             ValidationWarnings.Clear();
             SetStatus($"{SelectedYear}년 {SelectedMonth}월 근무표가 없습니다. 새로 생성해 주세요.");
         }
@@ -501,7 +505,6 @@ public partial class RosterViewModel : ViewModelBase
             {
                 // 저장소를 읽지도 못하면 저장되지 않은 근무표를 저장됨으로 보이지 않게 비운다.
                 RosterRows = [];
-                SummaryRows.Clear();
                 ValidationWarnings.Clear();
                 shown = StorageErrors.ShownAfterSaveFailure.Cleared;
             }
@@ -834,14 +837,13 @@ public partial class RosterViewModel : ViewModelBase
                     shift = ShiftCodes.WantedOff;
                 }
 
-                cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift, code => Colors.Palette.PrefersLightText(code)));
+                cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift));
             }
 
             rows.Add(new RosterRowViewModel(staff, cells));
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
-        UpdateSummaryRows();
         RunRealTimeValidation(wanted, nightWorkers);
     }
 
@@ -850,7 +852,6 @@ public partial class RosterViewModel : ViewModelBase
     {
         ShownYear = year;
         ShownMonth = month;
-        DaysHeader = new ObservableCollection<int>(Enumerable.Range(1, DateTime.DaysInMonth(ShownYear, ShownMonth)));
     }
 
     // 화면에 보이는 근무표의 직원별 날짜별 근무. 저장, 검사, 내보내기가 같은 값을 쓴다.
@@ -875,51 +876,6 @@ public partial class RosterViewModel : ViewModelBase
         _log.Error(error);
         SetStatus(ErrorTexts.Describe(error), isError: error.Severity == ErrorSeverity.Error);
         DiagnosticBottlenecks.Clear();
-    }
-
-    private void UpdateSummaryRows()
-    {
-        int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
-        var dCounts = new List<int>();
-        var eCounts = new List<int>();
-        var nCounts = new List<int>();
-        var mCounts = new List<int>();
-        var offCounts = new List<int>();
-
-        for (int d = 1; d <= daysInMonth; d++)
-        {
-            int dTotal = 0, eTotal = 0, nTotal = 0, mTotal = 0, offTotal = 0;
-            foreach (var row in RosterRows)
-            {
-                var cell = row.Cells.FirstOrDefault(c => c.Day == d);
-                string code = cell?.ShiftCode ?? ShiftCodes.Off;
-                switch (code)
-                {
-                    case ShiftCodes.Day: dTotal++; break;
-                    case ShiftCodes.Evening: eTotal++; break;
-                    case ShiftCodes.Night: nTotal++; break;
-                    case ShiftCodes.Mid: mTotal++; break;
-                    default: offTotal++; break;
-                }
-            }
-
-            dCounts.Add(dTotal);
-            eCounts.Add(eTotal);
-            nCounts.Add(nTotal);
-            mCounts.Add(mTotal);
-            offCounts.Add(offTotal);
-        }
-
-        var list = new List<DailySummaryRowViewModel>
-        {
-            new() { SummaryType = "낮 (D)", DailyCounts = new ObservableCollection<int>(dCounts) },
-            new() { SummaryType = "저녁 (E)", DailyCounts = new ObservableCollection<int>(eCounts) },
-            new() { SummaryType = "밤 (N)", DailyCounts = new ObservableCollection<int>(nCounts) },
-            new() { SummaryType = "M", DailyCounts = new ObservableCollection<int>(mCounts) },
-            new() { SummaryType = "휴무 (OFF·W)", DailyCounts = new ObservableCollection<int>(offCounts) },
-        };
-
-        SummaryRows = new ObservableCollection<DailySummaryRowViewModel>(list);
     }
 
     private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers)

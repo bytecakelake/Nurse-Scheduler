@@ -450,8 +450,8 @@ public class ShiftColorTests : IDisposable
 
         // 다른 탭에 다녀온 경우
         TypeHex(row, "x");
-        main.SwitchToRosterTabCommand.Execute(null);
-        main.SwitchToColorsTabCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
         Assert.Empty(vm.HexError);
         Assert.Empty(vm.HexErrorCode);
     }
@@ -598,37 +598,34 @@ public class ShiftColorTests : IDisposable
         Assert.False(vm.HasCustomColor);
     }
 
+    [Fact]
+    public void PreviewShowsOffAsASlashLikeTheGrid()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+
+        Assert.Equal("/", vm.Rows.First(r => r.Code == ShiftCodes.Off).PreviewText);
+        Assert.All(vm.Rows.Where(r => r.Code != ShiftCodes.Off), r => Assert.Equal(r.Code, r.PreviewText));
+    }
+
     // 화면 ----------------------------------------------------------------
 
     [Fact]
-    public async Task ChangingAColor_RestylesTheRealRosterCells()
+    public async Task ChangingAColor_RedrawsTheGridWithTheNewTextColor()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(vm);
-        var cells = vm.RosterRows.SelectMany(row => row.Cells).ToList();
-        var evening = cells.Where(c => c.ShiftCode == ShiftCodes.Evening).ToList();
-        var others = cells.Except(evening).ToList();
-        Assert.NotEmpty(evening);
-        Assert.All(evening, c => Assert.False(c.UsesLightText));
+        Assert.Contains(vm.RosterRows.SelectMany(row => row.Cells), c => c.ShiftCode == ShiftCodes.Evening);
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Evening));
+        int redraws = 0;
+        vm.Grid.Changed += () => redraws++;
 
-        var changed = new HashSet<RosterCellViewModel>();
-        foreach (var cell in cells)
-        {
-            cell.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(RosterCellViewModel.UsesLightText))
-                {
-                    changed.Add(cell);
-                }
-            };
-        }
-
-        // 설정 화면의 뷰모델만 거친다. 칸에는 직접 손대지 않는다.
+        // 설정 화면의 뷰모델만 거친다. 격자에는 직접 손대지 않는다.
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Evening).ChooseSwatchCommand.Execute("#3949AB");
 
-        Assert.All(evening, c => Assert.True(c.UsesLightText));
-        Assert.All(evening, c => Assert.Contains(c, changed));
-        Assert.All(others.Where(c => c.ShiftCode is ShiftCodes.Day or ShiftCodes.Night), c => Assert.False(c.UsesLightText));
+        Assert.True(vm.Grid.PrefersLightText(ShiftCodes.Evening));
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Day));
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Night));
+        Assert.True(redraws > 0);
     }
 
     [Fact]
@@ -642,20 +639,20 @@ public class ShiftColorTests : IDisposable
         var shown = roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList();
         Assert.NotEmpty(shown);
 
-        main.SwitchToColorsTabCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
         TypeHex(main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night), "#101010");
-        main.SwitchToRosterTabCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
 
-        Assert.True(main.IsRosterTab);
+        Assert.Equal(AppPage.Roster, main.Page);
         Assert.True(roster.HasRoster);
         Assert.Equal(shown, roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList());
 
         // 직원 탭에서 바꾼 내용은 색상 탭을 거쳐 돌아와도 반영한다.
-        main.SwitchToStaffTabCommand.Execute(null);
+        main.ShowStaffCommand.Execute(null);
         uint deleted = roster.StaffList[^1].Id;
         _db.RemoveStaff(deleted);
-        main.SwitchToColorsTabCommand.Execute(null);
-        main.SwitchToRosterTabCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
 
         Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
     }

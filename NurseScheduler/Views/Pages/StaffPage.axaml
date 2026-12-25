@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             xmlns:m="using:NurseScheduler.Models"
+             xmlns:v="using:NurseScheduler.Views"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:icons="using:Material.Icons"
+             xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
+             x:Class="NurseScheduler.Views.StaffPage"
+             x:DataType="vm:StaffManagementViewModel">
+    <v:PageFrame IsSidePanelOpen="True">
+        <v:PageFrame.ButtonRow>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,8" VerticalAlignment="Center">
+                <TextBlock Classes="title" Text="직원 목록" VerticalAlignment="Center" />
+                <Border Classes="count">
+                    <TextBlock Text="{Binding StaffList.Count, StringFormat='{}{0}명'}" FontWeight="Bold" />
+                </Border>
+                <CheckBox IsChecked="{Binding ShowRetired}" Content="퇴사자 보이기" VerticalAlignment="Center" />
+            </StackPanel>
+        </v:PageFrame.ButtonRow>
+
+        <Grid RowDefinitions="Auto,*">
+            <Border Classes="list-header">
+                <Grid ColumnDefinitions="1.4*,1*,1*,1.6*,132">
+                    <TextBlock Text="이름" />
+                    <TextBlock Grid.Column="1" Text="팀" />
+                    <TextBlock Grid.Column="2" Text="역할" />
+                    <TextBlock Grid.Column="3" Text="최대 연속 근무" />
+                </Grid>
+            </Border>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding StaffList}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="m:StaffMemberEntity">
+                            <Border Classes="list-row">
+                                <Grid ColumnDefinitions="1.4*,1*,1*,1.6*,132">
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding TeamDisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Border Grid.Column="2" Classes="tag">
+                                        <TextBlock Text="{Binding RoleDisplayName}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="3" Text="{Binding MaxConsecutiveDays, StringFormat='{}{0}일'}" VerticalAlignment="Center"
+                                               IsVisible="{Binding !IsRetired}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding LastWorkMonthLabel, StringFormat='퇴사 · {0}까지 근무'}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" IsVisible="{Binding IsRetired}" />
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                        <Button Classes="icon" ToolTip.Tip="수정"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 수정'}"
+                                                Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).StartEditCommand}"
+                                                CommandParameter="{Binding}">
+                                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.PencilOutline}" Width="20" Height="20" />
+                                        </Button>
+                                        <Button Classes="icon" ToolTip.Tip="퇴사 처리" IsVisible="{Binding !IsRetired}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 퇴사 처리'}"
+                                                Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).RetireStaffFromListCommand}"
+                                                CommandParameter="{Binding}">
+                                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.ExitToApp}" Width="20" Height="20" />
+                                        </Button>
+                                        <Button Classes="icon" ToolTip.Tip="재직으로 되돌리기" IsVisible="{Binding IsRetired}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 재직으로 되돌리기'}"
+                                                Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).ReinstateStaffFromListCommand}"
+                                                CommandParameter="{Binding}">
+                                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Undo}" Width="20" Height="20" />
+                                        </Button>
+                                        <Button Classes="icon" ToolTip.Tip="삭제" IsVisible="{Binding IsRetired}" Foreground="{DynamicResource ErrorBrush}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 삭제'}"
+                                                Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).DeleteStaffCommand}"
+                                                CommandParameter="{Binding}">
+                                            <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.DeleteOutline}" Width="20" Height="20" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+
+        <v:PageFrame.SidePanel>
+            <Grid RowDefinitions="Auto,*">
+                <Border Classes="panel-header">
+                    <TextBlock Classes="section" Text="간호사 등록 / 수정" VerticalAlignment="Center" />
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16,12" Spacing="14">
+                        <StackPanel Classes="field">
+                            <TextBlock Text="이름" FontWeight="SemiBold" />
+                            <TextBox x:Name="StaffNameBox" Classes="flat" Text="{Binding NameInput, Mode=TwoWay}" AutomationProperties.Name="이름" />
+                        </StackPanel>
+
+                        <StackPanel Classes="field">
+                            <TextBlock Text="역할" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding AvailableRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="역할">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:NurseRole">
+                                        <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Classes="sub" Text="리더는 저녁 근무를 하지 않으며, 한 달에 밤 근무 4회를 합니다." />
+                        </StackPanel>
+
+                        <StackPanel Classes="field">
+                            <TextBlock Text="소속 팀" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="소속 팀">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:TeamEntity">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Classes="field">
+                            <TextBlock Text="최대 연속 근무일" FontWeight="SemiBold" />
+                            <TextBox Classes="flat" Text="{Binding MaxConsecutiveDaysInput, Mode=TwoWay}" AutomationProperties.Name="최대 연속 근무일" />
+                            <TextBlock Classes="sub" Text="1~4일로 정할 수 있고 기본값은 4일입니다. 이 일수만큼 이어서 근무하면 다음 날은 쉽니다." />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button Content="취소" Command="{Binding ResetFormCommand}" />
+                            <Button Classes="pri" Content="저장하기" Command="{Binding SaveStaffCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Classes="field">
+                            <TextBlock Text="퇴사 처리" FontWeight="SemiBold" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding RetireYearInput}" Width="110"
+                                          AutomationProperties.Name="마지막 근무 연도" />
+                                <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding RetireMonthInput}" Width="90"
+                                          AutomationProperties.Name="마지막 근무 월" />
+                            </StackPanel>
+                            <TextBlock Classes="sub" Text="목록의 퇴사 버튼을 누르면 고른 달까지 근무표에 들어가고 그다음 달부터 빠집니다. 지난 근무표와 희망 휴무는 남고, 언제든 재직으로 되돌릴 수 있습니다. 삭제는 퇴사 처리한 직원만 할 수 있습니다." />
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding StatusMessage}" Classes="sub" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </v:PageFrame.SidePanel>
+    </v:PageFrame>
+</UserControl>

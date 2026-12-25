@@ -7,6 +7,15 @@ using NurseScheduler.Services.Update;
 
 namespace NurseScheduler.ViewModels;
 
+/// <summary>위쪽 메뉴로 여는 화면. 희망 휴무는 메뉴에 없고 근무표 화면의 버튼으로 들어간다.</summary>
+public enum AppPage
+{
+    Roster,
+    WantedOff,
+    Staff,
+    Settings,
+}
+
 public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly DatabaseService _databaseService;
@@ -22,17 +31,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ShiftColorsViewModel ColorsVm => RosterVm.Colors;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRosterTab))]
-    [NotifyPropertyChangedFor(nameof(IsWantedOffTab))]
-    [NotifyPropertyChangedFor(nameof(IsStaffTab))]
-    [NotifyPropertyChangedFor(nameof(IsColorsTab))]
-    private int _selectedTabIndex;
+    [NotifyPropertyChangedFor(nameof(PageIndex))]
+    [NotifyPropertyChangedFor(nameof(IsRosterMenu))]
+    [NotifyPropertyChangedFor(nameof(IsStaffMenu))]
+    [NotifyPropertyChangedFor(nameof(IsSettingsMenu))]
+    private AppPage _page;
 
-    // 상단 탐색 버튼의 선택 표시용
-    public bool IsRosterTab => SelectedTabIndex == 0;
-    public bool IsWantedOffTab => SelectedTabIndex == 1;
-    public bool IsStaffTab => SelectedTabIndex == 2;
-    public bool IsColorsTab => SelectedTabIndex == 3;
+    public int PageIndex => (int)Page;
+
+    // 위쪽 메뉴의 선택 표시. 희망 휴무는 근무표에서 들어가는 쪽이라 근무표 메뉴가 선택된 채로 있다.
+    public bool IsRosterMenu => Page is AppPage.Roster or AppPage.WantedOff;
+    public bool IsStaffMenu => Page == AppPage.Staff;
+    public bool IsSettingsMenu => Page == AppPage.Settings;
 
     public MainViewModel()
         : this(exitApp: static () => { })
@@ -53,36 +63,43 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
         SettingsVm = new SettingsViewModel(_databaseService, log);
         RosterVm = new RosterViewModel(_databaseService, Prompt, log, SettingsVm);
-        WantedOffVm = new WantedOffViewModel(_databaseService);
+        WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
     }
 
     [RelayCommand]
-    private void SwitchToRosterTab()
+    private void ShowRoster()
     {
-        SelectedTabIndex = 0;
+        // 희망 휴무 화면에서 달을 바꿨으면 근무표도 그 달로 옮긴다.
+        if (Page == AppPage.WantedOff)
+        {
+            RosterVm.SelectedYear = WantedOffVm.SelectedYear;
+            RosterVm.SelectedMonth = WantedOffVm.SelectedMonth;
+        }
+
+        Page = AppPage.Roster;
 
         // 직원이나 희망 휴무가 바뀌었을 수 있으므로 저장된 근무표를 다시 불러와 규칙 검사를 새로 한다.
         RosterVm.LoadStaffAndSetupMonth();
     }
 
     [RelayCommand]
-    private void SwitchToStaffTab()
+    private void ShowWantedOff()
     {
-        SelectedTabIndex = 2;
+        Page = AppPage.WantedOff;
+        WantedOffVm.ShowMonth(RosterVm.SelectedYear, RosterVm.SelectedMonth);
+    }
+
+    [RelayCommand]
+    private void ShowStaff()
+    {
+        Page = AppPage.Staff;
         StaffManagementVm.LoadStaffList();
     }
 
     [RelayCommand]
-    private void SwitchToWantedOffTab()
+    private void ShowSettings()
     {
-        SelectedTabIndex = 1;
-        WantedOffVm.LoadMonth();
-    }
-
-    [RelayCommand]
-    private void SwitchToColorsTab()
-    {
-        SelectedTabIndex = 3;
+        Page = AppPage.Settings;
         ColorsVm.ClearHexError();
     }
 

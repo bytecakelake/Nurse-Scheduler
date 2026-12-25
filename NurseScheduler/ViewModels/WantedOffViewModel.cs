@@ -18,12 +18,9 @@ public partial class WantedOffCellViewModel : ObservableObject
     public int Day { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayCode))]
     private bool _isWantedOff;
 
     public event Action? Saved;
-
-    public string DisplayCode => IsWantedOff ? ShiftCodes.WantedOff : "-";
 
     public WantedOffCellViewModel(
         DatabaseService databaseService,
@@ -101,45 +98,72 @@ public partial class WantedOffViewModel : ViewModelBase
     private ObservableCollection<WantedOffRowViewModel> _wantedOffRows = [];
 
     [ObservableProperty]
-    private ObservableCollection<int> _daysHeader = [];
-
-    [ObservableProperty]
     private string _statusMessage = string.Empty;
 
     public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-    public WantedOffViewModel(DatabaseService databaseService)
+    /// <summary>근무 코드 색. 근무표 화면과 같은 팔레트를 쓴다.</summary>
+    public ShiftColorsViewModel Colors { get; }
+
+    /// <summary>희망 휴무 격자가 그리는 내용.</summary>
+    public WantedOffGridSource Grid { get; }
+
+    /// <summary>앱 설정. 격자의 칸 너비(표 밀도)를 따른다.</summary>
+    internal SettingsViewModel Settings { get; }
+
+    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors, SettingsViewModel settings)
     {
         _databaseService = databaseService;
+        Colors = colors;
+        Settings = settings;
         var today = DateTime.Today;
         _selectedYear = today.Year;
         _selectedMonth = today.Month;
+        Grid = new WantedOffGridSource(this);
         LoadMonth();
     }
 
+    // 연도와 월을 함께 정할 때는 한 번만 불러온다.
+    private bool _settingMonth;
+
     partial void OnSelectedYearChanged(int value)
     {
-        LoadMonth();
+        if (!_settingMonth)
+        {
+            LoadMonth();
+        }
     }
 
     partial void OnSelectedMonthChanged(int value)
     {
+        if (!_settingMonth)
+        {
+            LoadMonth();
+        }
+    }
+
+    /// <summary>근무표 화면에서 고른 달로 옮겨 그 달의 희망 휴무를 불러온다.</summary>
+    public void ShowMonth(int year, int month)
+    {
+        _settingMonth = true;
+        SelectedYear = year;
+        SelectedMonth = month;
+        _settingMonth = false;
         LoadMonth();
     }
 
     [RelayCommand]
-    private void RefreshMonth()
+    private void StepMonth(int delta)
     {
-        LoadMonth();
+        var (year, month) = MonthStep.Apply(SelectedYear, SelectedMonth, delta, AvailableYears[0], AvailableYears[^1]);
+        ShowMonth(year, month);
     }
 
     public void LoadMonth()
     {
         // 그 달에 일하는 직원만 보인다. 퇴사한 직원의 희망 휴무는 지우지 않고 남겨 둔다.
         StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetStaffWorkingIn(SelectedYear, SelectedMonth));
-        DaysHeader = new ObservableCollection<int>(
-            Enumerable.Range(1, DateTime.DaysInMonth(SelectedYear, SelectedMonth)));
         var shownIds = StaffList.Select(staff => staff.Id).ToHashSet();
         var selectedDays = _databaseService
             .GetWantedOffs(SelectedYear, SelectedMonth)
