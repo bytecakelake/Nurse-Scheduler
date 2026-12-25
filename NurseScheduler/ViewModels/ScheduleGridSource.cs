@@ -33,7 +33,7 @@ public sealed class ScheduleGridSource : RosterGridSource
     public override GridRowLabel Row(int row)
     {
         var staff = _roster.RosterRows[row].Staff;
-        return new GridRowLabel(staff.TeamDisplayName, staff.Name, RoleTag(staff));
+        return new GridRowLabel(staff.TeamId, _roster.RosterRows[row].TeamLabel, staff.Name, RoleTag(staff));
     }
 
     public override string Code(int row, int day) => Cell(row, day)?.ShiftCode ?? string.Empty;
@@ -99,7 +99,7 @@ public sealed class ScheduleGridSource : RosterGridSource
     private int Required(int day)
     {
         var weekday = new DateTime(Year, Month, day).DayOfWeek;
-        return _roster.Teams.Count * 3 + (weekday is DayOfWeek.Monday or DayOfWeek.Friday ? 1 : 0);
+        return _roster.ShownTeamCount * 3 + (weekday is DayOfWeek.Monday or DayOfWeek.Friday ? 1 : 0);
     }
 
     private RosterCellViewModel? Cell(int row, int day)

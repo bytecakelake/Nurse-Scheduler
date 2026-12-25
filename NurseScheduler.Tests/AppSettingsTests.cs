@@ -628,7 +628,7 @@ public class AppSettingsTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         Assert.Equal(FairnessEffort.Fast, setup.Fairness); // 대화상자는 저장된 기본값에서 시작한다.
-        setup.FairnessOptions.First(o => o.Value == FairnessEffort.Thorough).SelectCommand.Execute(null);
+        setup.FairnessIndex = 2;
         setup.Start();
         await TestRosters.FinishAsync(vm, generation);
         var request = Assert.Single(recorder.Requests);

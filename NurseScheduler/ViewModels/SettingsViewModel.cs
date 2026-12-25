@@ -66,6 +66,8 @@ public partial class SettingsViewModel : ViewModelBase
 
     public bool HasError => ErrorMessage.Length > 0;
 
+    public void ClearError() => ErrorMessage = string.Empty;
+
     public bool SetTableDensity(TableDensity value) =>
         !Enum.IsDefined(value)
             ? Fail(SettingsErrors.InvalidValue(AppSettings.TableDensityName, [$"알 수 없는 표 밀도입니다({(int)value})."]))

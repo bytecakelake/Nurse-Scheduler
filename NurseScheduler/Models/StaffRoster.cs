@@ -25,6 +25,18 @@ public static class StaffRoster
         staff.Where(s => WorksIn(s, year, month)).ToList();
 
     /// <summary>
+    /// 그 달에 있는 팀: 지우지 않은 모든 팀과, 지운 팀 중 그 팀 직원이 그 달에 일하는 팀(퇴사를 다가올 달의 끝으로 정한 경우).
+    /// 팀마다 매일 낮·저녁·밤 1명씩이라는 규칙이 이 목록에 적용되므로, 팀 직원이 일하는 동안에는 지운 팀도 규칙을 그대로 받는다.
+    /// 지우지 않았는데 그 달에 일하는 직원이 없는 팀은 건너뛰지 않고 남겨 두어, 근무표를 만들 수 없다고 알리게 한다.
+    /// 근무표 만들기, 사전 점검, 진단, 최소 인원과 추가 밤 근무자 수, 규칙 검사, 로그, 입력이 바뀌었는지 비교가 모두 이 답을 쓴다.
+    /// </summary>
+    public static List<TeamEntity> TeamsIn(IEnumerable<TeamEntity> teams, IEnumerable<StaffMemberEntity> staff, int year, int month)
+    {
+        var working = WorkingIn(staff, year, month).Select(s => s.TeamId).ToHashSet();
+        return teams.Where(t => !t.IsDeleted || working.Contains(t.Id)).ToList();
+    }
+
+    /// <summary>
     /// 그 달 근무표에 보일 직원: 그 달에 일하는 직원과, 저장된 근무표에 줄이 있는 직원.
     /// 퇴사를 나중에 입력하거나 앞당겨 저장된 근무표에 더는 일하지 않는 직원이 남아 있어도 그 줄을 지우지 않고 규칙 검사기가 알리게 한다.
     /// </summary>

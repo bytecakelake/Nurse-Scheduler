@@ -53,7 +53,7 @@ public partial class RosterViewModel
             int year = SelectedYear;
             int month = SelectedMonth;
             var staff = WorkingStaff(year, month);
-            var teams = Teams.ToList();
+            var teams = MonthTeams(year, month);
             bool replaces = _databaseService.HasSavedSchedule(year, month);
 
             var setup = BuildSetupDialog(year, month, staff, replaces);
@@ -85,7 +85,7 @@ public partial class RosterViewModel
             if (!IsUnchanged(year, month, staff, teams))
             {
                 Dialog.Close(setup);
-                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, Teams)));
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, MonthTeams(year, month))));
                 return;
             }
 
@@ -103,13 +103,15 @@ public partial class RosterViewModel
         var previous = new DateTime(year, month, 1).AddMonths(-1);
         bool hasPrevious = _databaseService.HasSavedSchedule(previous.Year, previous.Month);
 
+        int minimumStaff = MinimumStaff(year, month);
+
         // 사전 점검은 추가 밤 근무자 선택에 따라 달라지므로 선택이 바뀔 때마다 다시 한다.
         IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> nightDelegates)
         {
             var found = new List<GenerationCheck>();
-            if (staff.Count < MinimumStaff)
+            if (staff.Count < minimumStaff)
             {
-                found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, MinimumStaff)), GenerateChoice.GoStaff, "직원으로"));
+                found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, minimumStaff)), GenerateChoice.GoStaff, "직원으로"));
             }
 
             var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), new GenerationOptions(), RandomSeed);
@@ -125,7 +127,7 @@ public partial class RosterViewModel
 
         int wantedCount = _databaseService.GetWantedOffs(year, month).Count;
         var ok = new List<string>();
-        if (staff.Count >= MinimumStaff)
+        if (staff.Count >= minimumStaff)
         {
             ok.Add($"직원 {staff.Count}명");
         }
@@ -138,7 +140,7 @@ public partial class RosterViewModel
 
         var groups = new List<NightGroup>();
         int days = DateTime.DaysInMonth(year, month);
-        foreach (var team in Teams)
+        foreach (var team in MonthTeams(year, month))
         {
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
             int needed = RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader));
@@ -152,7 +154,7 @@ public partial class RosterViewModel
     }
 
     // 근무표를 만들 수 있는 최소 직원 수: 팀마다 낮·저녁·밤에 1명씩.
-    private int MinimumStaff => 3 * Teams.Count;
+    private int MinimumStaff(int year, int month) => 3 * MonthTeams(year, month).Count;
 
     private ScheduleRequest BuildRequest(int year, int month, List<StaffMemberEntity> staff, HashSet<uint> nightDelegates, GenerationOptions options, int seed) => new()
     {
@@ -200,7 +202,7 @@ public partial class RosterViewModel
                 return;
             }
 
-            running.Found(RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.Teams, p.Assignments));
+            running.Found(RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, p.Assignments));
         });
         IProgress<ScheduleProgress> reporter = progress;
 
@@ -293,7 +295,7 @@ public partial class RosterViewModel
             MadeOn = DateTime.Today.ToString("yyyy-MM-dd"),
             Origin = RosterOrigin.Generated,
             StopReason = result.StoppedByUser ? ScheduleStopReason.StoppedByUser : result.StopReason,
-            Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.Teams),
+            Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.MonthTeams),
         };
         var kept = new KeptResult(request, CurrentAssignments(), info, request.LeaderNightDelegates);
         string message = $"{month}월 근무표를 만들어 저장했습니다{NextMonthNote(result)}";
@@ -314,9 +316,9 @@ public partial class RosterViewModel
             changed |= GenerationErrors.ChangedInput.Staff;
         }
 
-        var currentTeams = _databaseService.GetTeams();
-        bool sameTeams = IsSameTeams(request.Teams, currentTeams);
-        bool sameTeamNames = request.Teams.Select(t => t.Name).SequenceEqual(currentTeams.Select(t => t.Name));
+        var currentTeams = SavedMonthTeams(request.Year, request.Month);
+        bool sameTeams = IsSameTeams(request.MonthTeams, currentTeams);
+        bool sameTeamNames = request.MonthTeams.Select(t => t.Name).SequenceEqual(currentTeams.Select(t => t.Name));
         if (!sameTeams || (!feasible && !sameTeamNames))
         {
             changed |= GenerationErrors.ChangedInput.Teams;

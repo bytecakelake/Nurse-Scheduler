@@ -340,5 +340,27 @@ internal static class RosterGridLayout
         return (Math.Clamp(x, 0, metrics.MaxScrollX), Math.Clamp(y, 0, metrics.MaxScrollY));
     }
 
+    /// <summary>
+    /// <paramref name="row"/>가 속한 팀 칸의 줄 범위. 팀 번호가 같은 이웃한 줄을 묶는다.
+    /// 이름이 같은 팀(지운 팀의 이름을 새 팀이 다시 쓴 경우)도 번호가 다르면 따로 묶인다.
+    /// </summary>
+    public static (int Start, int End) TeamGroup(Func<int, int> teamIdOf, int rowCount, int row)
+    {
+        int teamId = teamIdOf(row);
+        int start = row;
+        while (start > 0 && teamIdOf(start - 1) == teamId)
+        {
+            start--;
+        }
+
+        int end = row;
+        while (end + 1 < rowCount && teamIdOf(end + 1) == teamId)
+        {
+            end++;
+        }
+
+        return (start, end);
+    }
+
     private static int Floor(double value) => (int)Math.Floor(value + 1e-6);
 }

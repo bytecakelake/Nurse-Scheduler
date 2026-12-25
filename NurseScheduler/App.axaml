@@ -27,5 +27,6 @@
         <themes:MaterialTheme BaseTheme="Light" PrimaryColor="Indigo" SecondaryColor="Teal" />
         <materialIcons:MaterialIconStyles />
         <StyleInclude Source="avares://NurseScheduler/Styles/AppStyles.axaml" />
+        <StyleInclude Source="avares://NurseScheduler/Styles/SettingsStyles.axaml" />
     </Application.Styles>
 </Application>

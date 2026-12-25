@@ -177,7 +177,7 @@ public partial class RosterViewModel
         int selectedMonth = SelectedMonth;
         var allStaff = StaffList.ToList();
         var staff = WorkingStaff(year, month);
-        var teams = Teams.ToList();
+        var teams = MonthTeams(year, month);
 
         while (true)
         {

@@ -23,6 +23,7 @@ public static class SettingsErrorTexts
         AppSettings.FixedSeedName => "난수 시드",
         AppSettings.FairnessBudgetName => "계산량",
         AppSettings.GenerationGroupName => "근무표 만들기",
+        AppSettings.ShiftColorsName => "근무 색상",
         _ => "이",
     };
 }

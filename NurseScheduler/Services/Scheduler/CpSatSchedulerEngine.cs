@@ -126,11 +126,7 @@ public class CpSatSchedulerEngine
         var built = fairness;
 
         var working = request.WorkingStaff;
-        int teamCount = TeamRoster.Resolve(request.Teams, working).Count;
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, working.Count, teamCount);
-        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
-            built.DaysInMonth, working.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
-            minimumOffDays, maximumOffDays);
+        int fairnessSafeGap = FairnessSafeGap(request);
         var solver = new CpSolver
         {
             StringParameters = CpSatSolverSettings.BuildFairness(
@@ -176,6 +172,20 @@ public class CpSatSchedulerEngine
         result.IsOptimal = result.StopReason == ScheduleStopReason.ProvenFairest;
         result.StoppedByUser = result.StopReason == ScheduleStopReason.StoppedByUser;
         return Verify(result, request);
+    }
+
+    /// <summary>
+    /// 공정성 단계가 일찍 멈춰도 공정성을 잃지 않는 격차. 팀 수는 그 달의 팀이어야 한다:
+    /// 일하는 직원이 없는 지운 팀까지 세면 필요한 근무가 늘어 허용치가 커지고 공정성을 잃는다.
+    /// </summary>
+    internal static int FairnessSafeGap(ScheduleRequest request)
+    {
+        int teamCount = request.MonthTeams.Count;
+        int staffCount = request.WorkingStaff.Count;
+        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, staffCount, teamCount);
+        return CpSatSolverSettings.ComputeFairnessSafeGap(
+            DateTime.DaysInMonth(request.Year, request.Month), staffCount, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
+            minimumOffDays, maximumOffDays);
     }
 
     /// <summary>
@@ -368,7 +378,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, TeamRoster.Resolve(request.Teams, staff).Count) / Math.Max(1, staff.Count);
+        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, request.MonthTeams.Count) / Math.Max(1, staff.Count);
         var workPenalties = new List<IntVar>();
         foreach (var s in staff)
         {
@@ -539,11 +549,16 @@ internal sealed class RosterModel
         }
 
         // 2. 매일 팀별 낮·저녁·밤 1명씩(바꿀 수 없는 기본 규칙). 직원이 없는 팀은 합이 0이라 1이 될 수 없으므로 사전 점검이 먼저 알린다.
-        var teams = TeamRoster.Resolve(request.Teams, staffList);
+        // 미리 보는 날에는 다음 달에 있는 팀만 채운다. 지운 팀은 마지막 직원이 이번 달에 떠나면 다음 달에 없고, 그 팀 직원은 쉬는 것으로 둔다.
+        var teams = request.MonthTeams;
+        var nextTeamIds = lookaheadDays == 0
+            ? []
+            : TeamRoster.Resolve(request.Teams, staffList, nextMonth.Year, nextMonth.Month).Select(t => t.Id).ToHashSet();
         foreach (var team in teams)
         {
             var members = staffList.Where(s => s.TeamId == team.Id).ToList();
-            for (int d = 1; d <= horizon; d++)
+            int teamHorizon = nextTeamIds.Contains(team.Id) ? horizon : days;
+            for (int d = 1; d <= teamHorizon; d++)
             {
                 foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
                 {

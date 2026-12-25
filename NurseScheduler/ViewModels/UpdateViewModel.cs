@@ -3,11 +3,32 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Update;
 using Velopack;
 
 namespace NurseScheduler.ViewModels;
+
+/// <summary>설정에서 직접 확인한 결과의 종류.</summary>
+public enum UpdateCheckOutcome
+{
+    /// <summary>설치 파일로 설치한 앱이 아니라 확인하지 않았다.</summary>
+    NotInstalled,
+
+    /// <summary>지금 쓰는 버전이 최신이다.</summary>
+    Latest,
+
+    /// <summary>새 버전이 있다.</summary>
+    Available,
+
+    /// <summary>확인하지 못했다.</summary>
+    Failed,
+}
+
+/// <param name="NewVersion">새 버전. <see cref="UpdateCheckOutcome.Available"/>일 때만 있다.</param>
+/// <param name="Error">확인하지 못한 이유. <see cref="UpdateCheckOutcome.Failed"/>일 때만 있다.</param>
+public readonly record struct UpdateCheckResult(UpdateCheckOutcome Outcome, string? NewVersion = null, AppError? Error = null);
 
 /// <summary>
 /// 새 버전 알림과 업데이트 진행 상태. 앱 시작 시 한 번 확인하고, 사용자가 종료를 확인하면 내려받아 설치한다.
@@ -60,8 +81,11 @@ public partial class UpdateViewModel : ViewModelBase
 
     private string OfferMessage => $"새 버전 v{NewVersion}이 나왔습니다. 지금 사용 중인 버전은 v{_updater.CurrentVersion}입니다.";
 
+    /// <summary>Velopack 설치 파일로 설치한 앱인지. 아니면 새 버전을 확인하지 않는다.</summary>
+    public bool IsInstalled => _updater.IsInstalled;
+
     /// <summary>
-    /// 최신 버전을 확인한다. 설치되지 않은 실행(dotnet run, 테스트)에서는 확인하지 않는다.
+    /// 시작할 때 최신 버전을 확인한다. 설치되지 않은 실행(dotnet run, 테스트)에서는 확인하지 않는다.
     /// 네트워크 오류나 시간 초과는 조용히 넘긴다(업데이트 확인은 부가 기능).
     /// </summary>
     public async Task CheckAsync(CancellationToken cancellationToken = default)
@@ -71,26 +95,85 @@ public partial class UpdateViewModel : ViewModelBase
             return;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(CheckTimeout);
+        UpdateInfo? found = null;
         try
         {
-            _update = await _updater.CheckAsync(timeout.Token);
+            found = await FetchAsync(cancellationToken);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             _log.Warn("update.check-failed", e);
-            _update = null;
         }
 
+        if (found is not null && !IsBusy && !IsConfirming)
+        {
+            _update = found;
+            Offer();
+        }
+    }
+
+    /// <summary>
+    /// 사용자가 설정에서 직접 확인한다. 시작할 때와 달리 결과를 돌려주고, 실패하면 오류를 돌려주며 로그에 남긴다.
+    /// 새 버전이 있으면 알림 막대도 다시 보여 주어, 막대의 "지금 업데이트"로 이어 갈 수 있다.
+    /// </summary>
+    public async Task<UpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_updater.IsInstalled)
+        {
+            return new UpdateCheckResult(UpdateCheckOutcome.NotInstalled);
+        }
+
+        UpdateInfo? found;
+        try
+        {
+            found = await FetchAsync(cancellationToken);
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            var error = UpdateErrors.CheckFailed(e);
+            _log.Error(error);
+            return new UpdateCheckResult(UpdateCheckOutcome.Failed, Error: error);
+        }
+
+        // 확인하는 동안 사용자가 이미 업데이트를 시작했으면 종료 확인 질문, 내려받는 중 메시지, 받을 파일을 건드리지 않는다.
+        if (IsBusy || IsConfirming)
+        {
+            return found is null
+                ? new UpdateCheckResult(UpdateCheckOutcome.Latest)
+                : new UpdateCheckResult(UpdateCheckOutcome.Available, found.TargetFullRelease.Version.ToString());
+        }
+
+        _update = found;
         if (_update is null)
         {
-            return;
+            // 앞서 보여 준 새 버전 알림이 남아 있으면 거두고, 낡은 "지금 업데이트"가 남지 않게 알린다.
+            IsVisible = false;
+            NotifyOfferChanged();
+            return new UpdateCheckResult(UpdateCheckOutcome.Latest);
         }
 
+        Offer();
+        return new UpdateCheckResult(UpdateCheckOutcome.Available, NewVersion);
+    }
+
+    private async Task<UpdateInfo?> FetchAsync(CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(CheckTimeout);
+        return await _updater.CheckAsync(timeout.Token);
+    }
+
+    // 새 버전을 알림 막대에 보여 준다.
+    private void Offer()
+    {
         ReleaseUrl = $"{VelopackAppUpdater.RepositoryUrl}/releases/tag/v{NewVersion}";
         Message = OfferMessage;
         IsVisible = true;
+        NotifyOfferChanged();
+    }
+
+    private void NotifyOfferChanged()
+    {
         OnPropertyChanged(nameof(CanOfferInstall));
         RequestInstallCommand.NotifyCanExecuteChanged();
         ConfirmInstallCommand.NotifyCanExecuteChanged();

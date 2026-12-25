@@ -1,6 +1,7 @@
 using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Update;
@@ -35,6 +36,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public SettingsViewModel SettingsVm { get; }
     public UpdateViewModel UpdateVm { get; }
     public ShiftColorsViewModel ColorsVm => RosterVm.Colors;
+    public SettingsPageViewModel SettingsPageVm { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PageIndex))]
@@ -62,7 +64,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다.</param>
-    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null)
+    /// <param name="folderOpener">폴더를 여는 방법. 없으면 운영체제의 파일 관리 프로그램.</param>
+    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null)
     {
         _databaseService = databaseService;
         Prompt = new PromptViewModel(Dialog);
@@ -82,6 +85,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
         };
         WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
+        SettingsPageVm = new SettingsPageViewModel(SettingsVm, RosterVm.Colors, UpdateVm, folderOpener ?? new SystemFolderOpener(), DiagnosticLog.DefaultFolder(), log);
     }
 
     [RelayCommand]
@@ -118,7 +122,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void ShowSettings()
     {
         Page = AppPage.Settings;
-        ColorsVm.ClearHexError();
+        SettingsPageVm.StaffCount = StaffRoster.WorkingIn(RosterVm.StaffList, RosterVm.SelectedYear, RosterVm.SelectedMonth).Count;
+        SettingsPageVm.Show();
     }
 
     public void Dispose()

@@ -623,6 +623,21 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.DoesNotContain("팀이름", AllText());
     }
 
+    // 지운 팀은 그 팀 직원이 그 달에 일할 때만 팀 수에 센다.
+    [Theory]
+    [InlineData(202604, 2)] // 4월까지 일하고 그만둔 직원뿐이라 5월에는 팀이 없다.
+    [InlineData(202605, 3)] // 5월까지 일하므로 5월에는 팀이 있다.
+    public void Generation_CountsADeletedTeamOnlyWhileItsPeopleWork(int lastWorkMonth, int teams)
+    {
+        var request = Request();
+        request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다", IsDeleted = true });
+        request.StaffMembers.Add(new StaffMemberEntity { Id = 11, Name = "직원이름11", Role = NurseRole.General, TeamId = 3, LastWorkMonth = lastWorkMonth });
+
+        string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
+
+        Assert.Contains($" teams={teams} ", line);
+    }
+
     // 그 달에 일하지 않는 직원은 직원 수, 팀 수, 희망 휴무 수, 추가 밤 근무자 수에 세지 않는다.
     [Fact]
     public void Generation_CountsOnlyWhoWorksThatMonth()

@@ -224,7 +224,7 @@ public class AutoSaveTests : IDisposable
         var first = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         Assert.Equal(FairnessEffort.Thorough, setup.Fairness);
-        setup.FairnessOptions.First(o => o.Value == FairnessEffort.Fast).SelectCommand.Execute(null);
+        setup.FairnessIndex = 0;
         setup.Start();
         await Within(TestRosters.FinishAsync(vm, first));
         Assert.Equal(FairnessEffort.Fast, gen.LastRequest!.Options.FairnessEffort);

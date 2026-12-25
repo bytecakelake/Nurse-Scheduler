@@ -107,24 +107,7 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
 
-        <!-- 여러 개 중 하나를 고르는 버튼 줄(seg)과 여러 개를 켜고 끄는 칩(chip) -->
-        <Style Selector="^.seg">
-            <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
-            <Setter Property="Padding" Value="16,0" />
-            <Setter Property="CornerRadius" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-        </Style>
-        <Style Selector="^.seg.on">
-            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}" />
-            <Setter Property="FontWeight" Value="Bold" />
-        </Style>
-        <Style Selector="^.seg.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.seg.on:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
-        </Style>
-        <Style Selector="^.seg:focus-visible /template/ Border#PART_Focus">
-            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
-        </Style>
+        <!-- 여러 개를 켜고 끄는 칩(chip). 하나를 고르는 줄은 SettingsStyles의 ListBox.seg를 쓴다. -->
         <Style Selector="^.chip">
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="12,0" />

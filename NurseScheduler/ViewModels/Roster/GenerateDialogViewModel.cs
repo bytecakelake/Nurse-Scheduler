@@ -96,26 +96,6 @@ public sealed partial class NightGroup : ObservableObject
     }
 }
 
-/// <summary>공정성 수준 선택지 하나.</summary>
-public sealed partial class FairnessOption : ObservableObject
-{
-    public FairnessOption(string text, FairnessEffort value, Action<FairnessEffort> select)
-    {
-        Text = text;
-        Value = value;
-        SelectCommand = new RelayCommand(() => select(value));
-    }
-
-    public ICommand SelectCommand { get; }
-
-    public string Text { get; }
-
-    public FairnessEffort Value { get; }
-
-    [ObservableProperty]
-    private bool _isOn;
-}
-
 /// <summary>
 /// 생성하기 대화상자: 확인(팀 인원, 전월 근무표), 고르기(팀별 추가 밤 근무자, 이번만 쓰는 공정성 수준)를 한 번에 보인다.
 /// 확인할 내용은 사전 점검이 정하고 여기서 규칙을 다시 만들지 않는다. 시작은 막는 항목이 있거나 필요한 추가 밤 근무자가 모자라면 누를 수 없다.
@@ -143,13 +123,7 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
         _month = month;
         UpdateTitle();
 
-        FairnessOptions =
-        [
-            new FairnessOption("빠르게", FairnessEffort.Fast, SelectFairness),
-            new FairnessOption("보통", FairnessEffort.Normal, SelectFairness),
-            new FairnessOption("꼼꼼하게", FairnessEffort.Thorough, SelectFairness),
-        ];
-        SelectFairness(defaultFairness);
+        _fairnessIndex = FairnessIndexOf(defaultFairness);
 
         foreach (var pick in nightGroups.SelectMany(g => g.Members))
         {
@@ -220,26 +194,35 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
 
     public IReadOnlyList<NightGroup> NightGroups { get; }
 
-    public IReadOnlyList<FairnessOption> FairnessOptions { get; }
-
     /// <summary>이번 만들기에만 쓰는 공정성 수준. 열 때마다 저장된 기본값에서 시작한다.</summary>
-    public FairnessEffort Fairness => FairnessOptions.First(o => o.IsOn).Value;
+    public FairnessEffort Fairness => FairnessLevels[FairnessIndex];
+
+    private static readonly FairnessEffort[] FairnessLevels = [FairnessEffort.Fast, FairnessEffort.Normal, FairnessEffort.Thorough];
+
+    private static int FairnessIndexOf(FairnessEffort value) => Math.Max(0, Array.IndexOf(FairnessLevels, value));
+
+    private int _fairnessIndex;
+
+    /// <summary>공정성 수준의 선택 줄에 묶는 자리(빠르게 0, 보통 1, 꼼꼼하게 2). 설정 화면의 기본값 줄과 같은 순서다.</summary>
+    public int FairnessIndex
+    {
+        get => _fairnessIndex;
+        set
+        {
+            if (value is >= 0 and <= 2 && value != _fairnessIndex)
+            {
+                _fairnessIndex = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(Fairness));
+            }
+        }
+    }
 
     public string NightSummary => $"{NightGroups.Sum(g => g.Needed)}명 이상 필요 · {NightGroups.Sum(g => g.Chosen)}명 고름";
 
     public bool NightIsShort => NightGroups.Any(g => g.IsShort);
 
     public bool CanStart => !Checks.Any(c => c.IsBlocking);
-
-    public void SelectFairness(FairnessEffort value)
-    {
-        foreach (var option in FairnessOptions)
-        {
-            option.IsOn = option.Value == value;
-        }
-
-        OnPropertyChanged(nameof(Fairness));
-    }
 
     /// <summary>시작 버튼을 누른 것과 같다. 막혀 있으면 아무 일도 없다.</summary>
     public void Start() => _start.Invoke();

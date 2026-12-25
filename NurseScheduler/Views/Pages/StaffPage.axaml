@@ -35,7 +35,7 @@
                             <Border Classes="list-row">
                                 <Grid ColumnDefinitions="1.4*,1*,1*,1.6*,132">
                                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" Text="{Binding TeamDisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding TeamLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     <Border Grid.Column="2" Classes="tag">
                                         <TextBlock Text="{Binding RoleDisplayName}" />
                                     </Border>

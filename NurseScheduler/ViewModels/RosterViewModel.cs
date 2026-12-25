@@ -43,6 +43,9 @@ public partial class RosterRowViewModel : ObservableObject
 {
     public StaffMemberEntity Staff { get; }
 
+    /// <summary>줄 이름 칸에 보일 팀 이름. 그 달에 같은 이름의 팀이 또 있는 지운 팀은 `(삭제한 팀)`이 붙는다.</summary>
+    public string TeamLabel { get; init; }
+
     [ObservableProperty]
     private ObservableCollection<RosterCellViewModel> _cells = [];
 
@@ -67,6 +70,7 @@ public partial class RosterRowViewModel : ObservableObject
     public RosterRowViewModel(StaffMemberEntity staff, IEnumerable<RosterCellViewModel> cells)
     {
         Staff = staff;
+        TeamLabel = staff.TeamDisplayName;
         _cells = new ObservableCollection<RosterCellViewModel>(cells);
         RecalculateCounts();
     }
@@ -265,6 +269,9 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(RosterTitle))]
     private int _shownMonth;
 
+    /// <summary>보이는 근무표가 다루는 팀 수. 일별 인원의 기준(팀 수 × 3명)이 된다. 지운 팀은 그 팀 직원의 줄이 있는 근무표에서만 센다.</summary>
+    public int ShownTeamCount { get; private set; }
+
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
 
     /// <summary>근무표가 없는 달 화면에 보이는, 그 달에 입력된 희망 휴무 건수.</summary>
@@ -359,6 +366,13 @@ public partial class RosterViewModel : ViewModelBase
         LoadSavedSchedule();
     }
 
+    // 지운 팀까지 담은 Teams에서 그 달에 있는 팀만 고른다. 어느 팀이 있는지는 StaffRoster가 정한다.
+    private List<TeamEntity> MonthTeams(int year, int month) => TeamRoster.Resolve(Teams, StaffList, year, month);
+
+    // 화면에 불러 둔 목록이 아니라 지금 저장된 팀과 직원으로 본 그 달의 팀.
+    private List<TeamEntity> SavedMonthTeams(int year, int month) =>
+        TeamRoster.Resolve(_databaseService.GetTeams(), _databaseService.GetAllStaff(), year, month);
+
     // 퇴사한 직원까지 담은 StaffList에서 그 달에 일하는 직원만 고른다. 누가 일하는지는 StaffRoster가 정한다.
     private List<StaffMemberEntity> WorkingStaff(int year, int month) => StaffRoster.WorkingIn(StaffList, year, month);
 
@@ -432,7 +446,7 @@ public partial class RosterViewModel : ViewModelBase
     // 그 달의 직원과 팀이 그대로인지만 본다(고른 달은 보지 않는다). 바뀌었으면 화면의 목록도 새로 불러온다.
     private bool InputsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff, IReadOnlyList<TeamEntity> teams)
     {
-        bool same = IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month)) && IsSameTeams(teams, _databaseService.GetTeams());
+        bool same = IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month)) && IsSameTeams(teams, SavedMonthTeams(year, month));
         if (!same || !IsShowingCurrentTeams())
         {
             LoadStaffAndSetupMonth();
@@ -462,7 +476,7 @@ public partial class RosterViewModel : ViewModelBase
 
     // 화면의 팀 이름이 저장된 이름과 같은지 본다.
     private bool IsShowingCurrentTeams() =>
-        Teams.Select(t => (t.Id, t.Name)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name)));
+        Teams.Select(t => (t.Id, t.Name, t.IsDeleted)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name, t.IsDeleted)));
 
     // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.
     // 저장하거나 가져온 근무표에는 선택이 없으므로(null) 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 검사한다.
@@ -475,6 +489,8 @@ public partial class RosterViewModel : ViewModelBase
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
+        var shownTeams = TeamRoster.ResolveSaved(Teams, StaffList, year, month, assignments.Keys);
+        ShownTeamCount = shownTeams.Count;
 
         // 그 달에 일하는 직원과, 퇴사를 나중에 입력했는데도 저장된 근무표에 줄이 있는 직원을 모두 보인다. 줄을 조용히 빼지 않는다.
         foreach (var staff in StaffRoster.InRoster(StaffList, year, month, assignments.Keys))
@@ -496,7 +512,8 @@ public partial class RosterViewModel : ViewModelBase
                 cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift));
             }
 
-            rows.Add(new RosterRowViewModel(staff, cells));
+            var team = shownTeams.FirstOrDefault(t => t.Id == staff.TeamId);
+            rows.Add(new RosterRowViewModel(staff, cells) { TeamLabel = team is null ? staff.TeamDisplayName : TeamRoster.Label(team, shownTeams) });
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
@@ -601,8 +618,8 @@ public partial class RosterViewModel : ViewModelBase
             var assignments = CurrentAssignments();
             var info = _databaseService.GetSavedRosterInfo(ShownYear, ShownMonth);
             var issues = RosterIssueFinder.Find(
-                ShownYear, ShownMonth, StaffList, Teams, assignments, _databaseService.GetWantedOffs(ShownYear, ShownMonth), ValidationWarnings, info);
-            int spread = RosterIssueFinder.MaxSpread(ShownYear, ShownMonth, RosterRows.Select(r => r.Staff).ToList(), Teams, assignments);
+                ShownYear, ShownMonth, StaffList, MonthTeams(ShownYear, ShownMonth), assignments, _databaseService.GetWantedOffs(ShownYear, ShownMonth), ValidationWarnings, info);
+            int spread = RosterIssueFinder.MaxSpread(ShownYear, ShownMonth, RosterRows.Select(r => r.Staff).ToList(), MonthTeams(ShownYear, ShownMonth), assignments);
             Panel.Update(ShownYear, ShownMonth, issues, info, spread, failure);
         }
 

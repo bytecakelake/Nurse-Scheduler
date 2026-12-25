@@ -33,6 +33,9 @@ public sealed record AppSettings
     /// <summary>만들기 설정을 한꺼번에 저장하다 난 오류에 쓰는 이름. 설정 하나의 이름이 아니다.</summary>
     public const string GenerationGroupName = "generation";
 
+    /// <summary>근무 코드 색을 저장하다 난 오류에 쓰는 이름. 색은 코드마다 따로 저장하지만 오류는 하나로 알린다.</summary>
+    public const string ShiftColorsName = "shift-colors";
+
     public static AppSettings Default { get; } = new();
 
     public TableDensity TableDensity { get; init; } = TableDensity.Auto;
