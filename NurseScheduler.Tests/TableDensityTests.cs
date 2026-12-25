@@ -17,7 +17,7 @@ public class TableDensityTests : IDisposable
     public TableDensityTests()
     {
         Directory.CreateDirectory(_directory);
-        _db = new DatabaseService(Path.Combine(_directory, "density.db"));
+        _db = TestRosters.OpenWithStaff(Path.Combine(_directory, "density.db"));
     }
 
     public void Dispose()

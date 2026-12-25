@@ -19,7 +19,7 @@ public class ViewModelTests : IDisposable
     public ViewModelTests()
     {
         _testDbPath = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid()}.db");
-        _dbService = new DatabaseService(_testDbPath);
+        _dbService = TestRosters.OpenWithStaff(_testDbPath);
     }
 
     [Fact]

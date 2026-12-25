@@ -21,7 +21,41 @@ internal static class TestRosters
     private static readonly Lock Gate = new();
     private static readonly Dictionary<(int Month, int Seed), ScheduleResult> SolvedByMonth = [];
 
-    /// <summary>기본 직원(희망 휴무 없음, 전월 없음)의 2026년 <paramref name="month"/>월 근무표. 규칙을 모두 지키고, 시드가 다르면 배치도 다르다.</summary>
+    /// <summary>데이터베이스를 열고, 직원이 없으면 테스트용 직원 10명(번호 1~10, 팀마다 리더 1·일반 3·신규 1)을 등록한다. 앱의 새 데이터베이스에는 직원이 없다.</summary>
+    public static DatabaseService OpenWithStaff(string path)
+    {
+        var db = new DatabaseService(path);
+        if (db.GetAllStaff().Count == 0)
+        {
+            AddStaffTo(db);
+        }
+
+        return db;
+    }
+
+    /// <summary>직원이 없는 데이터베이스에 <see cref="OpenWithStaff"/>의 직원 10명을 등록한다.</summary>
+    public static void AddStaffTo(DatabaseService db)
+    {
+        (string Name, NurseRole Role, int TeamId)[] people =
+        [
+            ("김수간 (L1)", NurseRole.Leader, 1),
+            ("이간호 (G1)", NurseRole.General, 1),
+            ("박간호 (G2)", NurseRole.General, 1),
+            ("최간호 (G3)", NurseRole.General, 1),
+            ("정신규 (N1)", NurseRole.Newbie, 1),
+            ("한수간 (L2)", NurseRole.Leader, 2),
+            ("윤간호 (G4)", NurseRole.General, 2),
+            ("장간호 (G5)", NurseRole.General, 2),
+            ("임간호 (G6)", NurseRole.General, 2),
+            ("강신규 (N2)", NurseRole.Newbie, 2),
+        ];
+        foreach (var (name, role, teamId) in people)
+        {
+            Assert.Null(db.AddStaff(new StaffMemberEntity { Name = name, Role = role, TeamId = teamId, MaxConsecutiveDays = 4 }));
+        }
+    }
+
+    /// <summary>테스트용 직원(희망 휴무 없음, 전월 없음)의 2026년 <paramref name="month"/>월 근무표. 규칙을 모두 지키고, 시드가 다르면 배치도 다르다.</summary>
     public static ScheduleResult Solved(int month, int seed = 42)
     {
         lock (Gate)
@@ -31,7 +65,7 @@ internal static class TestRosters
                 string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
                 try
                 {
-                    using var db = new DatabaseService(path);
+                    using var db = TestRosters.OpenWithStaff(path);
                     var staff = db.GetAllStaff();
                     solved = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
                     {
@@ -63,7 +97,7 @@ internal static class TestRosters
     private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
 
     /// <summary>
-    /// 기본 직원의 2026년 <paramref name="month"/>월 근무표 가운데 마지막 7일이 <paramref name="ends"/>(직원 순서대로, O는 휴무)인 것.
+    /// 테스트용 직원의 2026년 <paramref name="month"/>월 근무표 가운데 마지막 7일이 <paramref name="ends"/>(직원 순서대로, O는 휴무)인 것.
     /// 마지막 날들을 못 박아 어떤 탐색 순서로 풀어도 다음 달을 이어 갈 수 있는지가 같다.
     /// </summary>
     public static ScheduleResult SolvedEndingWith(int month, string[] ends)
@@ -71,7 +105,7 @@ internal static class TestRosters
         string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
         try
         {
-            using var db = new DatabaseService(path);
+            using var db = TestRosters.OpenWithStaff(path);
             var staff = db.GetAllStaff();
             int days = DateTime.DaysInMonth(2026, month);
             var request = new ScheduleRequest

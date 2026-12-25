@@ -20,7 +20,7 @@ public class DatabaseServiceTests : IDisposable
     public DatabaseServiceTests()
     {
         _testDbPath = Path.Combine(Path.GetTempPath(), $"test_nurse_scheduler_{Guid.NewGuid()}.db");
-        _dbService = new DatabaseService(_testDbPath);
+        _dbService = TestRosters.OpenWithStaff(_testDbPath);
     }
 
     [Fact]

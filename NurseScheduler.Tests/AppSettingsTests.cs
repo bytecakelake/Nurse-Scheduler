@@ -29,7 +29,7 @@ public class AppSettingsTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         _dbPath = Path.Combine(_directory, "settings.db");
-        _db = new DatabaseService(_dbPath);
+        _db = TestRosters.OpenWithStaff(_dbPath);
     }
 
     public void Dispose()
@@ -44,7 +44,7 @@ public class AppSettingsTests : IDisposable
     private void Restart()
     {
         _db.Dispose();
-        _db = new DatabaseService(_dbPath);
+        _db = TestRosters.OpenWithStaff(_dbPath);
     }
 
     // 열려 있는 데이터베이스는 그대로 두고 다른 연결로 표를 지워, 저장소가 거부하는 상황을 만든다.
@@ -75,7 +75,7 @@ public class AppSettingsTests : IDisposable
             }
         }
 
-        _db = new DatabaseService(_dbPath);
+        _db = TestRosters.OpenWithStaff(_dbPath);
     }
 
     private static AppSettings Read(Dictionary<string, string> stored, int cores = Cores) => AppSettings.FromStored(stored, cores);
