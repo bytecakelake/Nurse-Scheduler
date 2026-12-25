@@ -45,7 +45,6 @@ public partial class AboutViewModel : ViewModelBase
 
     /// <summary>새 버전 확인의 결과 글자. 확인하기 전에는 비어 있다.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasUpdateText))]
     private string _updateText = string.Empty;
 
     /// <summary><see cref="UpdateText"/>가 확인하지 못한 이유인지.</summary>
@@ -56,19 +55,14 @@ public partial class AboutViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(CheckUpdateCommand))]
     private bool _isChecking;
 
-    public bool HasUpdateText => UpdateText.Length > 0;
-
     /// <summary>로그 폴더를 열었는지 못 열었는지 알리는 글자.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLogText))]
     private string _logText = string.Empty;
 
     [ObservableProperty]
     private bool _isLogError;
 
-    public bool HasLogText => LogText.Length > 0;
-
-    private bool CanCheckUpdate() => Update.IsInstalled && !IsChecking && !Update.IsBusy && !Update.IsConfirming;
+    private bool CanCheckUpdate() => Update.IsInstalled && !Update.IsBusy && !Update.IsConfirming;
 
     [RelayCommand(CanExecute = nameof(CanCheckUpdate))]
     private async Task CheckUpdateAsync()
@@ -101,7 +95,8 @@ public partial class AboutViewModel : ViewModelBase
         {
             Directory.CreateDirectory(_logFolder);
             _folderOpener.Open(_logFolder);
-            (LogText, IsLogError) = ("로그 폴더를 열었습니다.", false);
+            LogText = string.Empty;
+            IsLogError = false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or Win32Exception or InvalidOperationException)
         {
