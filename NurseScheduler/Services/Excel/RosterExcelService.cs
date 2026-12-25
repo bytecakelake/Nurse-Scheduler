@@ -18,11 +18,14 @@ public class RosterExcelService
         string filePath,
         int year,
         int month,
-        IReadOnlyList<StaffMemberEntity> staffMembers,
+        IReadOnlyList<StaffMemberEntity> allStaff,
         IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
         ShiftPalette? palette = null)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
+
+        // 그 달에 일하는 직원과, 퇴사 전에 저장한 근무표라 줄이 남은 직원을 모두 내보낸다.
+        var staffMembers = StaffRoster.InRoster(allStaff, year, month, assignments.Keys);
         var rows = new List<Dictionary<string, object?>>();
 
         // Build header & staff rows
@@ -169,11 +172,15 @@ public class RosterExcelService
         string filePath,
         int year,
         int month,
-        IReadOnlyList<StaffMemberEntity> staffMembers)
+        IReadOnlyList<StaffMemberEntity> allStaff)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
+
+        // 그 달에 일하는 직원과만 맞춘다. 그 뒤에 퇴사한 직원도 일한 달의 파일에서는 맞고, 이미 퇴사한 달의 파일에서는 맞지 않는 행이 된다.
+        var staffMembers = StaffRoster.WorkingIn(allStaff, year, month);
         var staffByName = staffMembers.ToLookup(s => s.Name);
         var staffById = staffMembers.ToDictionary(s => s.Id);
+        var notWorkingById = allStaff.Where(s => !StaffRoster.WorksIn(s, year, month)).ToDictionary(s => s.Id);
 
         var rows = ReadRows(filePath);
         var columns = ReadColumns(rows, daysInMonth);
@@ -242,6 +249,12 @@ public class RosterExcelService
                 {
                     renamedRows.Add($"엑셀 {excelRow}행 {name}→{byId.Name}");
                 }
+            }
+            else if (uint.TryParse(idText, out uint leftId) && notWorkingById.TryGetValue(leftId, out var left) && left.Name == name)
+            {
+                // 이 달에는 일하지 않는 직원의 행이다. 같은 이름의 다른 직원으로 맞추지 않는다.
+                unmatchedRows.Add($"엑셀 {excelRow}행 {name}(이 달에는 퇴사한 직원)");
+                continue;
             }
             else
             {

@@ -1,0 +1,499 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>퇴사한 직원이 화면(근무표, 희망 휴무, 직원 목록)과 엑셀 입출력, 이월에서 어떻게 다뤄지는지.</summary>
+public class StaffRetirementRosterTests : IDisposable
+{
+    private const int Year = 2026;
+    private const int Month = 5;
+
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"retire_roster_{Guid.NewGuid():N}");
+    private readonly DatabaseService _db;
+
+    public StaffRetirementRosterTests()
+    {
+        Directory.CreateDirectory(_directory);
+        _db = new DatabaseService(Path.Combine(_directory, "retire.db"));
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try { Directory.Delete(_directory, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromMinutes(5));
+
+    private static ScheduleResult Failed() => new() { Year = Year, Month = Month, ErrorMessage = "만들 수 없습니다." };
+
+    private RosterViewModel NewVm(ControlledGenerator gen, int month = Month) =>
+        new(_db, gen.Generate) { SelectedYear = Year, SelectedMonth = month };
+
+    private string NewPath() => Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
+
+    private StaffMemberEntity Staff(uint id) => _db.GetAllStaff().Single(s => s.Id == id);
+
+    // ── 근무표 만들기 ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Generate_SendsOnlyWhoWorksThatMonth_ToTheEngineWithCarryoverAndNightWorkers()
+    {
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1)); // 4월까지 일했다.
+        Assert.Null(_db.RetireStaff(4, Year, Month)); // 5월까지 일한다.
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+        var gen = new ControlledGenerator { Result = Failed() };
+        var vm = NewVm(gen);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        var request = gen.LastRequest!;
+        Assert.DoesNotContain(request.StaffMembers, s => s.Id == 3);
+        Assert.Contains(request.StaffMembers, s => s.Id == 4);
+        Assert.Equal(9, request.StaffMembers.Count);
+        Assert.DoesNotContain(3u, request.Carryover.Keys);
+        Assert.Contains(4u, request.Carryover.Keys);
+        Assert.DoesNotContain(3u, request.LeaderNightDelegates);
+        Assert.Contains(4u, request.LeaderNightDelegates);
+    }
+
+    [Fact]
+    public async Task Generate_WithSomeoneWhoLeftInAnEarlierMonth_ReturnsAResultAndSavesIt()
+    {
+        var left = new StaffMemberEntity { Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1 };
+        Assert.Null(_db.AddStaff(left));
+        Assert.Null(_db.RetireStaff(left.Id, Year, Month - 1));
+        var vm = new RosterViewModel(_db, new CpSatSchedulerEngine().GenerateSchedule) { SelectedYear = Year, SelectedMonth = Month };
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.True(_db.HasSavedSchedule(Year, Month));
+        Assert.DoesNotContain(_db.GetSavedSchedule(Year, Month), c => c.StaffMemberId == left.Id);
+    }
+
+    [Fact]
+    public async Task Generate_MinimumStaffCountsOnlyWhoWorks()
+    {
+        foreach (uint id in new uint[] { 2, 3, 4, 5, 7 }) // 열 명 중 다섯이 4월까지 일했다: 5명 < 팀 둘 × 3명
+        {
+            Assert.Null(_db.RetireStaff(id, Year, Month - 1));
+        }
+
+        var gen = new ControlledGenerator { Result = Failed() };
+        var vm = NewVm(gen);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal(0, gen.Calls);
+        Assert.Equal("최소 6명 이상의 간호사가 필요합니다.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void ExtraNightStaffCount_UsesTheLeadersOfTheSelectedMonth()
+    {
+        var vm = NewVm(new ControlledGenerator());
+        Assert.Equal(2 * 31 - 2 * 4, vm.AdditionalNightShiftCount);
+
+        Assert.Null(_db.RetireStaff(1, Year, Month - 1)); // 1팀 리더가 4월까지 일했다.
+        vm.LoadStaffAndSetupMonth();
+        Assert.Equal(2 * 31 - 1 * 4, vm.AdditionalNightShiftCount);
+
+        vm.SelectedMonth = Month - 1; // 4월에는 아직 두 리더가 일한다.
+        Assert.Equal(2 * 30 - 2 * 4, vm.AdditionalNightShiftCount);
+    }
+
+    [Fact]
+    public void NightWorkerList_FollowsTheSelectedMonth_AndRemembersChoices()
+    {
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+        Assert.DoesNotContain(vm.NightDelegateList, d => d.Staff.Id == 3);
+
+        vm.SelectedMonth = Month - 1;
+        var item = Assert.Single(vm.NightDelegateList, d => d.Staff.Id == 3);
+        item.IsSelected = false;
+
+        vm.SelectedMonth = Month;
+        Assert.DoesNotContain(vm.NightDelegateList, d => d.Staff.Id == 3);
+        vm.SelectedMonth = Month - 1;
+        Assert.False(vm.NightDelegateList.Single(d => d.Staff.Id == 3).IsSelected); // 달을 오가도 선택이 남는다.
+    }
+
+    [Fact]
+    public async Task Generate_ThatMeetsARetirementEnteredWhileCalculating_IsDiscardedAndKeepsTheSavedRoster()
+    {
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+        var gen = new ControlledGenerator();
+        gen.Hold();
+        var vm = NewVm(gen);
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+
+        Assert.Null(_db.RetireStaff(3, Year, Month)); // 5월에는 그대로 일하지만, 6월부터 빠지므로 다음 달 이어 가기 확인이 달라진다.
+        gen.Let();
+        await Within(running);
+
+        Assert.True(vm.HasError);
+        Assert.Contains("직원 정보", vm.StatusMessage);
+        Assert.False(_db.HasSavedSchedule(Year, Month));
+    }
+
+    // ── 저장된 근무표 ───────────────────────────────────────────────────────
+
+    private void SaveMay() => _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
+
+    [Fact]
+    public void SavedRoster_OfAMonthBeforeTheRetirement_ShowsAndExportsThePersonAsBefore()
+    {
+        SaveMay();
+        Assert.Null(_db.RetireStaff(3, Year, Month)); // 5월까지 일했다.
+        var vm = NewVm(new ControlledGenerator());
+
+        vm.LoadSavedSchedule();
+
+        Assert.Contains(vm.RosterRows, r => r.Staff.Id == 3);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "퇴사한 직원");
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.IsHardViolation);
+
+        string path = NewPath();
+        vm.ExportScheduleToExcel(path);
+        Assert.Contains(XlsxTestFile.ReadFirstSheet(path), row => row.Contains(Staff(3).Name));
+    }
+
+    [Fact]
+    public void SavedRoster_OfAMonthAfterTheRetirement_KeepsTheRowAndWarnsByName()
+    {
+        SaveMay();
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1)); // 퇴사를 나중에 입력했다.
+        var vm = NewVm(new ControlledGenerator());
+
+        vm.LoadSavedSchedule();
+
+        string name = Staff(3).Name;
+        Assert.Contains(vm.RosterRows, r => r.Staff.Id == 3);
+        var warning = Assert.Single(vm.ValidationWarnings, w => w.IsHardViolation);
+        Assert.Equal(3u, warning.StaffMemberId);
+        Assert.Contains(name, warning.Message);
+        Assert.Contains("퇴사한 직원", warning.Message);
+        Assert.Contains("확인할 내용", vm.StatusMessage);
+        Assert.False(vm.HasError);
+
+        string path = NewPath();
+        vm.ExportScheduleToExcel(path);
+        Assert.Contains(XlsxTestFile.ReadFirstSheet(path), row => row.Contains(name)); // 줄을 조용히 빼지 않는다.
+    }
+
+    [Fact]
+    public void SavedRoster_OfAMonthAfterTheRetirement_DoesNotCrashWhenThePersonHasNoRowAtAll()
+    {
+        SaveMay();
+        _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments.Where(p => p.Key != 3).ToDictionary(p => p.Key, p => p.Value));
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+
+        vm.LoadSavedSchedule();
+
+        Assert.DoesNotContain(vm.RosterRows, r => r.Staff.Id == 3);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "퇴사한 직원");
+    }
+
+    // ── 엑셀 ────────────────────────────────────────────────────────────────
+
+    private static StaffMemberEntity Nurse(uint id, string name, int team = 1, int? last = null) =>
+        new() { Id = id, Name = name, Role = NurseRole.General, TeamId = team, TeamDisplayName = $"{team}팀", LastWorkMonth = last };
+
+    private static Dictionary<uint, Dictionary<int, string>> Roster(params uint[] ids) =>
+        ids.ToDictionary(id => id, id => Enumerable.Range(1, 30).ToDictionary(d => d, d => d % 2 == 0 ? ShiftCodes.Day : ShiftCodes.Off));
+
+    [Fact]
+    public void Export_IncludesWhoWorksThatMonth_AndWhoHasARowInTheRoster_ButNobodyElse()
+    {
+        var staff = new List<StaffMemberEntity> { Nurse(1, "가"), Nurse(2, "나", last: 202606), Nurse(3, "다", last: 202604) };
+        var service = new RosterExcelService();
+
+        string withRow = NewPath();
+        service.ExportScheduleToExcel(withRow, 2026, 6, staff, Roster(1, 2, 3));
+        var names = XlsxTestFile.ReadFirstSheet(withRow).Select(r => r[1]).ToList();
+        Assert.Contains("가", names);
+        Assert.Contains("나", names);
+        Assert.Contains("다", names); // 6월 근무표에 줄이 남아 있다.
+
+        string withoutRow = NewPath();
+        service.ExportScheduleToExcel(withoutRow, 2026, 6, staff, Roster(1, 2));
+        names = XlsxTestFile.ReadFirstSheet(withoutRow).Select(r => r[1]).ToList();
+        Assert.DoesNotContain("다", names);
+    }
+
+    [Fact]
+    public void Import_OfAnOldMonth_StillMatchesWhoRetiredSince_ButNotForLaterMonths()
+    {
+        var before = new List<StaffMemberEntity> { Nurse(1, "가"), Nurse(2, "나"), Nurse(3, "다") };
+        var service = new RosterExcelService();
+        string file = NewPath();
+        service.ExportScheduleToExcel(file, 2026, 6, before, Roster(1, 2, 3));
+        var now = new List<StaffMemberEntity> { Nurse(1, "가"), Nurse(2, "나"), Nurse(3, "다", last: 202606) }; // 그 뒤에 6월까지로 퇴사 처리
+
+        var june = service.ImportScheduleFromExcel(file, 2026, 6, now);
+        Assert.Equal([1u, 2u, 3u], june.Assignments.Keys.Order());
+        Assert.Empty(june.UnmatchedRows);
+
+        var laterFile = NewPath();
+        service.ExportScheduleToExcel(laterFile, 2026, 9, before, Roster(1, 2, 3).ToDictionary(p => p.Key, p => p.Value.Take(30).ToDictionary(x => x.Key, x => x.Value)));
+        var september = service.ImportScheduleFromExcel(laterFile, 2026, 9, now);
+        Assert.Equal([1u, 2u], september.Assignments.Keys.Order());
+        var unmatched = Assert.Single(september.UnmatchedRows);
+        Assert.Contains("다", unmatched);
+        Assert.Empty(september.MissingStaff);
+    }
+
+    [Fact]
+    public void Import_WithTwoPeopleOfTheSameName_NeverGivesTheRetiredOnesRowToTheOther()
+    {
+        var staff = new List<StaffMemberEntity> { Nurse(1, "김간호", last: 202605), Nurse(2, "나"), Nurse(3, "김간호") };
+        var service = new RosterExcelService();
+        string file = NewPath();
+        var roster = new Dictionary<uint, Dictionary<int, string>>
+        {
+            [1] = Enumerable.Range(1, 30).ToDictionary(d => d, _ => ShiftCodes.Night),
+            [2] = Enumerable.Range(1, 30).ToDictionary(d => d, _ => ShiftCodes.Off),
+            [3] = Enumerable.Range(1, 30).ToDictionary(d => d, _ => ShiftCodes.Day),
+        };
+        service.ExportScheduleToExcel(file, 2026, 6, staff.Select(s => { s.LastWorkMonth = null; return s; }).ToList(), roster);
+        staff[0].LastWorkMonth = 202605; // 6월 파일을 읽을 때는 이미 퇴사한 달이다.
+
+        var result = service.ImportScheduleFromExcel(file, 2026, 6, staff);
+
+        Assert.Equal([2u, 3u], result.Assignments.Keys.Order());
+        Assert.All(result.Assignments[3].Values, code => Assert.Equal(ShiftCodes.Day, code)); // 3번은 자기 행의 근무를 받는다.
+        Assert.Empty(result.DuplicateRows);
+        Assert.Single(result.UnmatchedRows);
+    }
+
+    [Fact]
+    public async Task Import_OfAnOldMonthThroughTheScreen_SavesTheRetiredPersonsRow()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen, Month - 1);
+        var all = _db.GetAllStaff();
+        string file = NewPath();
+        var roster = all.ToDictionary(s => s.Id, s => Enumerable.Range(1, 30).ToDictionary(d => d, _ => ShiftCodes.Off));
+        new RosterExcelService().ExportScheduleToExcel(file, Year, Month - 1, all, roster);
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1)); // 4월까지 일하고 그만둔 직원
+        vm.LoadStaffAndSetupMonth();
+
+        await Within(TestRosters.ImportAsync(vm, file, accept: null));
+
+        Assert.Contains(_db.GetSavedSchedule(Year, Month - 1), c => c.StaffMemberId == 3);
+        Assert.Contains(vm.RosterRows, r => r.Staff.Id == 3);
+    }
+
+    [Fact]
+    public async Task Import_ThroughTheScreen_GivesTheRetiredPersonsRowToNobodyWithTheSameName()
+    {
+        var successor = new StaffMemberEntity { Name = _db.GetAllStaff().Single(s => s.Id == 2).Name, Role = NurseRole.General, TeamId = 1 };
+        Assert.Null(_db.AddStaff(successor));
+        var all = _db.GetAllStaff();
+        string file = NewPath();
+        var roster = all.ToDictionary(s => s.Id, s => Enumerable.Range(1, 30).ToDictionary(d => d, _ => s.Id == 2 ? ShiftCodes.Night : ShiftCodes.Day));
+        new RosterExcelService().ExportScheduleToExcel(file, Year, Month + 1, all, roster);
+        Assert.Null(_db.RetireStaff(2, Year, Month)); // 5월까지 일하고 그만둔 직원. 파일에서는 이 직원의 줄이 먼저 나온다.
+        var vm = NewVm(new ControlledGenerator(), Month + 1);
+
+        await Within(TestRosters.ImportAsync(vm, file, accept: null));
+
+        var saved = _db.GetSavedSchedule(Year, Month + 1);
+        Assert.DoesNotContain(saved, c => c.StaffMemberId == 2);
+        Assert.All(saved.Where(c => c.StaffMemberId == successor.Id), c => Assert.Equal(ShiftCodes.Day, c.ShiftCode));
+        Assert.Equal(all.Count - 1, saved.Select(c => c.StaffMemberId).Distinct().Count());
+    }
+
+    // 이미 퇴사한 직원이 있어도 가져오기 도중 직원이 바뀐 것으로 보지 않는다.
+    [Fact]
+    public async Task Import_WithSomeoneWhoAlreadyLeft_IsNotTakenForAChangeOfStaff()
+    {
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+        string file = NewPath();
+        var working = _db.GetStaffWorkingIn(Year, Month);
+        new RosterExcelService().ExportScheduleToExcel(file, Year, Month, working, working.ToDictionary(s => s.Id, s => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Off)));
+
+        await Within(TestRosters.ImportAsync(vm, file, accept: null));
+
+        Assert.True(_db.HasSavedSchedule(Year, Month));
+        Assert.DoesNotContain(vm.RosterRows, r => r.Staff.Id == 3);
+        Assert.DoesNotContain("불러오지 않았습니다", vm.StatusMessage);
+    }
+
+    // ── 이월 ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Carryover_IsComputedForTheStaffGiven_SoSomeoneWhoLeftIsNotCarried()
+    {
+        TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
+        var working = _db.GetStaffWorkingIn(Year, Month);
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+
+        var carry = _db.GetCarryover(Year, Month, _db.GetStaffWorkingIn(Year, Month));
+
+        Assert.Equal(working.Count - 1, carry.Count);
+        Assert.DoesNotContain(3u, carry.Keys);
+    }
+
+    // ── 희망 휴무 화면 ──────────────────────────────────────────────────────
+
+    [Fact]
+    public void WantedOffPage_ListsOnlyWhoWorksThatMonth_AndKeepsTheRetiredPersonsRequests()
+    {
+        _db.SetWantedOff(3, Year, Month, 4);
+        _db.SetWantedOff(2, Year, Month, 5);
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = new WantedOffViewModel(_db) { SelectedYear = Year, SelectedMonth = Month };
+
+        vm.LoadMonth();
+
+        Assert.DoesNotContain(vm.WantedOffRows, r => r.Staff.Id == 3);
+        Assert.Equal(9, vm.WantedOffRows.Count);
+        Assert.Contains("1건", vm.StatusMessage); // 보이지 않는 직원의 희망 휴무는 세지 않는다.
+        Assert.Equal(2, _db.GetWantedOffs(Year, Month).Count); // 지우지 않고 남긴다.
+
+        vm.SelectedMonth = Month - 1;
+        Assert.Contains(vm.WantedOffRows, r => r.Staff.Id == 3);
+    }
+
+    // ── 직원 관리 화면 ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task StaffPage_RetireUndoAndList_WorkTogether()
+    {
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_db, prompt);
+        var target = vm.StaffList.First(s => s.Role == NurseRole.General);
+        int active = vm.StaffList.Count;
+
+        Assert.True(vm.RetireStaff(target, 2027, 3));
+        Assert.Equal(active - 1, vm.StaffList.Count); // 기본은 재직 중인 직원만 보인다.
+        Assert.Contains("2027년 3월까지 근무표에 들어가고 그다음 달부터 빠집니다", vm.StatusMessage);
+        vm.ShowRetired = true;
+        var retired = Assert.Single(vm.StaffList, s => s.IsRetired);
+        Assert.Equal("2027년 3월", retired.LastWorkMonthLabel);
+        Assert.Equal(active, vm.StaffList.Count);
+
+        Assert.True(vm.ReinstateStaff(retired));
+        Assert.DoesNotContain(vm.StaffList, s => s.IsRetired);
+
+        // 재직 중인 직원은 묻지도 않고 삭제하지 못한다.
+        await Within(vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First()));
+        Assert.False(prompt.IsOpen);
+        Assert.Contains("재직 중이라 삭제할 수 없습니다", vm.StatusMessage);
+        Assert.Equal(active, _db.GetAllStaff().Count);
+    }
+
+    [Fact]
+    public void StaffPage_SavingTheEditFormAfterRetiring_KeepsTheRetirement()
+    {
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+        var target = vm.StaffList.First(s => s.Id == 3);
+        vm.StartEditCommand.Execute(target);
+
+        Assert.True(vm.RetireStaff(target, 2026, 12));
+        vm.NameInput = "고친이름";
+        vm.SaveStaffCommand.Execute(null);
+
+        var stored = Staff(3);
+        Assert.Equal("고친이름", stored.Name);
+        Assert.Equal(202612, stored.LastWorkMonth);
+    }
+
+    [Fact]
+    public void StaffPage_SavingTheEditFormAfterReinstating_KeepsThePersonWorking()
+    {
+        Assert.Null(_db.RetireStaff(3, Year, Month));
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
+        var target = vm.StaffList.First(s => s.Id == 3);
+        vm.StartEditCommand.Execute(target);
+
+        Assert.True(vm.ReinstateStaff(target));
+        vm.NameInput = "고친이름";
+        vm.SaveStaffCommand.Execute(null);
+
+        var stored = Staff(3);
+        Assert.Equal("고친이름", stored.Name);
+        Assert.Null(stored.LastWorkMonth);
+    }
+
+    [Fact]
+    public async Task StaffPage_DeleteQuestion_SaysHowManySavedMonthsLoseThePerson()
+    {
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_db, prompt) { ShowRetired = true };
+        Assert.Null(_db.RetireStaff(3, Year, Month));
+        Assert.Null(_db.RetireStaff(4, Year, Month));
+        _db.ReplaceSavedSchedule(Year, Month, new() { [3] = new() { [1] = ShiftCodes.Day } });
+        vm.LoadStaffList();
+
+        var withRecords = vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First(s => s.Id == 3));
+        Assert.Contains("저장된 1개 달의 근무 기록도", prompt.Message);
+        prompt.CancelCommand.Execute(null);
+        await Within(withRecords);
+
+        var without = vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First(s => s.Id == 4));
+        Assert.Contains("저장된 근무 기록도", prompt.Message);
+        Assert.DoesNotContain("개 달", prompt.Message);
+        prompt.CancelCommand.Execute(null);
+        await Within(without);
+    }
+
+    [Fact]
+    public void StaffPage_RetireWithAnInvalidMonth_ShowsTheErrorAndChangesNothing()
+    {
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+        var target = vm.StaffList.First();
+
+        Assert.False(vm.RetireStaff(target, 2026, 13));
+
+        Assert.Contains("마지막 근무 달로 정할 수 없습니다", vm.StatusMessage);
+        Assert.Null(Staff(target.Id).LastWorkMonth);
+    }
+
+    [Fact]
+    public void StaffPage_RetiringInThePast_WarnsHowManySavedRostersStillHoldThePerson()
+    {
+        SaveMay();
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+
+        Assert.True(vm.RetireStaff(vm.StaffList.First(s => s.Id == 3), 2026, 1));
+
+        Assert.Contains("1개 달의 저장된 근무표에는 이 직원이 남아 있어", vm.StatusMessage);
+    }
+
+    [Fact]
+    public void StaffPage_TwoPeopleWithTheSameName_AreRetiredAndDeletedIndependently()
+    {
+        _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
+        _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+        var twins = vm.StaffList.Where(s => s.Name == "동명이인").ToList();
+
+        Assert.True(vm.RetireStaff(twins[0], 2026, 1));
+
+        Assert.Null(Staff(twins[1].Id).LastWorkMonth);
+        Assert.Equal(202601, Staff(twins[0].Id).LastWorkMonth);
+        Assert.Equal("staff.delete-active", StaffErrorsCode(_db.DeleteStaff(twins[1].Id)));
+        Assert.Null(_db.DeleteStaff(twins[0].Id));
+        Assert.Single(_db.GetAllStaff(), s => s.Name == "동명이인");
+    }
+
+    private static string? StaffErrorsCode(NurseScheduler.Services.Errors.AppError? error) => error?.Code;
+}

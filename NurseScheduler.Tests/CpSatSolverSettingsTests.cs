@@ -148,4 +148,30 @@ public class CpSatSolverSettingsTests
         Assert.Equal(Google.OrTools.Sat.CpSolverStatus.Optimal, status);
         Assert.InRange(solver.Value(x), 3, 5);
     }
+
+    [Fact]
+    public void Build_NegativeSeed_UsesAPlainMinusSignInEveryCulture()
+    {
+        // 스웨덴어 등은 음수 부호가 U+2212라 CP-SAT가 읽지 못하고 앱을 강제 종료한다.
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+            culture.NumberFormat.NegativeSign = "\u2212";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+
+            Assert.All(
+                [
+                    CpSatSolverSettings.BuildFeasibility(-1, 2),
+                    CpSatSolverSettings.BuildLookahead(-1, 2, 1),
+                    CpSatSolverSettings.BuildFairness(-1, 2, 0, 1),
+                    CpSatSolverSettings.BuildConflictSearch(-1, 1),
+                ],
+                text => Assert.StartsWith("random_seed:-1 ", text));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
 }

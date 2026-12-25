@@ -406,6 +406,7 @@
                             <Border Classes="chip">
                                 <TextBlock Text="{Binding StaffList.Count, StringFormat='{}{0}명'}" />
                             </Border>
+                            <CheckBox IsChecked="{Binding ShowRetired}" Content="퇴사자 보이기" VerticalAlignment="Center" />
                         </StackPanel>
 
                         <ScrollViewer Grid.Row="1">
@@ -424,7 +425,8 @@
                                                         <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                         <TextBlock Classes="caption" Text="{Binding Id, StringFormat='[#{0}]'}" VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                    <TextBlock Classes="caption" Text="{Binding MaxConsecutiveDays, StringFormat='최대 연속 근무 {0}일'}" />
+                                                    <TextBlock Classes="caption" Text="{Binding MaxConsecutiveDays, StringFormat='최대 연속 근무 {0}일'}" IsVisible="{Binding !IsRetired}" />
+                                                    <TextBlock Classes="caption" Text="{Binding LastWorkMonthLabel, StringFormat='퇴사 · {0}까지 근무'}" IsVisible="{Binding IsRetired}" />
                                                 </StackPanel>
                                                 <Border Grid.Column="2" Classes="chip primary" Margin="8,0,6,0">
                                                     <TextBlock Text="{Binding TeamDisplayName}" />
@@ -439,7 +441,19 @@
                                                             CommandParameter="{Binding}">
                                                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.PencilOutline}" Width="20" Height="20" />
                                                     </Button>
-                                                    <Button Classes="danger-text" Padding="8" ToolTip.Tip="삭제"
+                                                    <Button Classes="flat" Padding="8" ToolTip.Tip="퇴사 처리" IsVisible="{Binding !IsRetired}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 퇴사 처리'}"
+                                                            Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).RetireStaffFromListCommand}"
+                                                            CommandParameter="{Binding}">
+                                                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.ExitToApp}" Width="20" Height="20" />
+                                                    </Button>
+                                                    <Button Classes="flat" Padding="8" ToolTip.Tip="재직으로 되돌리기" IsVisible="{Binding IsRetired}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 재직으로 되돌리기'}"
+                                                            Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).ReinstateStaffFromListCommand}"
+                                                            CommandParameter="{Binding}">
+                                                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Undo}" Width="20" Height="20" />
+                                                    </Button>
+                                                    <Button Classes="danger-text" Padding="8" ToolTip.Tip="삭제" IsVisible="{Binding IsRetired}"
                                                             AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 삭제'}"
                                                             Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).DeleteStaffCommand}"
                                                             CommandParameter="{Binding}">
@@ -493,6 +507,17 @@
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                                 <Button Content="취소" Classes="flat" Command="{Binding ResetFormCommand}" />
                                 <Button Content="저장하기" Command="{Binding SaveStaffCommand}" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="title" Text="퇴사 처리" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding RetireYearInput}" Width="110"
+                                              assists:ComboBoxAssist.Label="마지막 근무 연도" Theme="{StaticResource MaterialOutlineComboBox}" />
+                                    <ComboBox ItemsSource="{Binding AvailableMonths}" SelectedItem="{Binding RetireMonthInput}" Width="90"
+                                              assists:ComboBoxAssist.Label="월" Theme="{StaticResource MaterialOutlineComboBox}" />
+                                </StackPanel>
+                                <TextBlock Classes="caption" Text="* 목록의 퇴사 버튼을 누르면 고른 달까지 근무표에 들어가고 그다음 달부터 빠집니다.&#10;지난 근무표와 희망 휴무는 남고, 언제든 재직으로 되돌릴 수 있습니다. 삭제는 퇴사 처리한 직원만 할 수 있습니다." />
                             </StackPanel>
 
                             <TextBlock Text="{Binding StatusMessage}" Classes="caption" />

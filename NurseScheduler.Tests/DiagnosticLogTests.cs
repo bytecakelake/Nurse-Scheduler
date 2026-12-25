@@ -537,6 +537,9 @@ public sealed class DiagnosticLogTests : IDisposable
         AppError[] errors =
         [
             StorageErrors.DeleteStaffFailed(7, "김수간", cause),
+            StaffErrors.DeleteActive(7, "김수간"),
+            StaffErrors.LastWorkMonthInvalid(7, 2026, 13),
+            StaffErrors.NotFound(7),
             FileErrors.ExportWriteFailed(@"C:\근무표\김수간_5월.xlsx", cause),
             FileErrors.ImportReadFailed("/home/수간/근무표.xlsx", cause),
             GenerationErrors.ResultBreaksRules(violations, 2026, 5, savedRosterKept: true),
@@ -618,6 +621,22 @@ public sealed class DiagnosticLogTests : IDisposable
 
         Assert.Contains(" staff=10 teams=3 ", line);
         Assert.DoesNotContain("팀이름", AllText());
+    }
+
+    // 그 달에 일하지 않는 직원은 직원 수, 팀 수, 희망 휴무 수, 추가 밤 근무자 수에 세지 않는다.
+    [Fact]
+    public void Generation_CountsOnlyWhoWorksThatMonth()
+    {
+        var request = Request(); // 직원 1~10(희망 휴무 2건은 1번 직원, 추가 밤 근무자 1~3번)
+        request.StaffMembers.Add(new StaffMemberEntity { Id = 11, Name = "그만둔이름", Role = NurseRole.General, TeamId = 3, LastWorkMonth = 202604 });
+        request.StaffMembers[0].LastWorkMonth = 202604; // 1번 직원도 4월까지만 일했다.
+        request.WantedRequests.Add(new WantedOffEntity { StaffMemberId = 11, Year = 2026, Month = 5, Day = 9 });
+        request.LeaderNightDelegates.Add(11);
+
+        string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
+
+        Assert.Contains(" staff=9 teams=2 wantedOff=0 extraNight=2 ", line);
+        Assert.DoesNotContain("그만둔이름", AllText());
     }
 
     [Theory]
