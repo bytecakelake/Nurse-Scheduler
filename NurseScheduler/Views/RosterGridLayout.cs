@@ -108,7 +108,6 @@ internal static class RosterGridLayout
 
     public const int TeamWidth = 26;
     public const int NameWidth = 96;
-    public const int LabelWidth = TeamWidth + NameWidth;
     public const int HeaderHeight = 42;
     public const int FooterHeight = 36;
 

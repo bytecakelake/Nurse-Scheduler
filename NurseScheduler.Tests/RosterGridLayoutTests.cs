@@ -85,7 +85,7 @@ public class RosterGridLayoutTests
     public void SpareWidthStaysBetweenLastDayAndTotals(int days, int width, int height)
     {
         var metrics = Grid(width, height, 14, days);
-        int need = RosterGridLayout.LabelWidth + metrics.Pitch * days + metrics.TotalsWidth;
+        int need = metrics.LabelWidth + metrics.Pitch * days + metrics.TotalsWidth;
 
         Assert.Equal(width - need, metrics.SpareWidth);
         Assert.Equal(width, metrics.TableWidth);
