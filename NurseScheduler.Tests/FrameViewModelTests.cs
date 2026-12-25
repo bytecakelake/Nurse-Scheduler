@@ -21,7 +21,7 @@ public class FrameViewModelTests : IDisposable
     public FrameViewModelTests()
     {
         Directory.CreateDirectory(_directory);
-        _db = new DatabaseService(Path.Combine(_directory, "frame.db"));
+        _db = TestRosters.OpenWithStaff(Path.Combine(_directory, "frame.db"));
     }
 
     public void Dispose()

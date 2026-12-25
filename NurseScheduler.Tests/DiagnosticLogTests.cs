@@ -699,7 +699,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "vm.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-        using var db = new DatabaseService(dbPath);
+        using var db = TestRosters.OpenWithStaff(dbPath);
         using var log = Open();
         var generator = new ControlledGenerator();
         var vm = new RosterViewModel(db, generator.Generate, log: log) { SelectedYear = 2026, SelectedMonth = 5 };
@@ -725,7 +725,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "staff.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-        using var db = new DatabaseService(dbPath);
+        using var db = TestRosters.OpenWithStaff(dbPath);
         using var log = Open();
         var vm = new StaffManagementViewModel(db, new PromptViewModel(), log) { NameInput = "  " };
 
@@ -813,10 +813,9 @@ public sealed class DiagnosticLogTests : IDisposable
             {
                 log.Info("queued", ("n", i));
             }
-
-            release.Set();
         }
 
+        release.Set(); // 파일을 놓은 뒤에 풀어야 한다. 먼저 풀면 기다림 없는 재시도가 파일을 놓기 전에 끝나 줄이 버려질 수 있다.
         Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
 
         var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
@@ -963,7 +962,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string root = Path.GetDirectoryName(_folder)!;
         Directory.CreateDirectory(root);
-        using var db = new DatabaseService(Path.Combine(root, "import.db"));
+        using var db = TestRosters.OpenWithStaff(Path.Combine(root, "import.db"));
         using var log = Open();
         var generator = new ControlledGenerator();
         var vm = new RosterViewModel(db, generator.Generate, new SkippingExcelService(), log: log) { SelectedYear = 2026, SelectedMonth = 5 };
