@@ -35,7 +35,7 @@ public class AutoSaveTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         _dbPath = Path.Combine(_directory, "autosave.db");
-        _db = new DatabaseService(_dbPath);
+        _db = TestRosters.OpenWithStaff(_dbPath);
     }
 
     public void Dispose()
@@ -1424,6 +1424,7 @@ public class AutoSaveTests : IDisposable
     {
         string path = Path.Combine(_directory, "failing.db");
         using var db = new FailingDatabase(path);
+        TestRosters.AddStaffTo(db);
         var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
         db.SaveFailure = new InvalidOperationException("disk quota exceeded");
         db.FailReadingTargetMonth = readingFailsToo;
@@ -1452,6 +1453,7 @@ public class AutoSaveTests : IDisposable
     {
         string path = Path.Combine(_directory, "failing_import.db");
         using var db = new FailingDatabase(path);
+        TestRosters.AddStaffTo(db);
         var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
         string file = Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
         new RosterExcelService().ExportScheduleToExcel(file, Year, Month, db.GetAllStaff(), Alternative().Assignments);

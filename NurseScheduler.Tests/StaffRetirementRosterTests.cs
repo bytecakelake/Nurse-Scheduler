@@ -24,7 +24,7 @@ public class StaffRetirementRosterTests : IDisposable
     public StaffRetirementRosterTests()
     {
         Directory.CreateDirectory(_directory);
-        _db = new DatabaseService(Path.Combine(_directory, "retire.db"));
+        _db = TestRosters.OpenWithStaff(Path.Combine(_directory, "retire.db"));
     }
 
     public void Dispose()

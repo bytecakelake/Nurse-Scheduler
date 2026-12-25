@@ -15,7 +15,7 @@ public class TeamDeletionStorageTests : IDisposable
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"test_team_deletion_{Guid.NewGuid():N}.db");
     private readonly DatabaseService _db;
 
-    public TeamDeletionStorageTests() => _db = new DatabaseService(_path);
+    public TeamDeletionStorageTests() => _db = TestRosters.OpenWithStaff(_path);
 
     public void Dispose()
     {

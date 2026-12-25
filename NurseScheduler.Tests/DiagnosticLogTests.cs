@@ -714,7 +714,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "vm.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-        using var db = new DatabaseService(dbPath);
+        using var db = TestRosters.OpenWithStaff(dbPath);
         using var log = Open();
         var generator = new ControlledGenerator();
         var vm = new RosterViewModel(db, generator.Generate, log: log) { SelectedYear = 2026, SelectedMonth = 5 };
@@ -740,7 +740,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "staff.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-        using var db = new DatabaseService(dbPath);
+        using var db = TestRosters.OpenWithStaff(dbPath);
         using var log = Open();
         var vm = new StaffManagementViewModel(db, new PromptViewModel(), log) { NameInput = "  " };
 
@@ -977,7 +977,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         string root = Path.GetDirectoryName(_folder)!;
         Directory.CreateDirectory(root);
-        using var db = new DatabaseService(Path.Combine(root, "import.db"));
+        using var db = TestRosters.OpenWithStaff(Path.Combine(root, "import.db"));
         using var log = Open();
         var generator = new ControlledGenerator();
         var vm = new RosterViewModel(db, generator.Generate, new SkippingExcelService(), log: log) { SelectedYear = 2026, SelectedMonth = 5 };

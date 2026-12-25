@@ -47,7 +47,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void ReopeningADatabase_ChangesNothingAndKeepsRenames()
     {
-        using (var first = new DatabaseService(_path))
+        using (var first = TestRosters.OpenWithStaff(_path))
         {
             Assert.Null(first.RenameTeam(1, "내과"));
             Assert.Null(first.AddTeam("외과"));
@@ -81,7 +81,7 @@ public class TeamStorageTests : IDisposable
         Raw("DROP TABLE TeamEntity");
         using var db = new DatabaseService(_path);
         Assert.Equal([(1, "1팀"), (2, "2팀")], Summary(db.GetTeams()));
-        Assert.Equal(10, db.GetAllStaff().Count);
+        Assert.Empty(db.GetAllStaff());
     }
 
     // 앱을 두 번 실행하면 파일을 같은 순간에 열 수 있다. 나중에 온 쪽은 먼저 온 쪽이 끝나기를 기다려 열려야 하고,
@@ -121,26 +121,29 @@ public class TeamStorageTests : IDisposable
             threads.ForEach(t => t.Join());
 
             Assert.All(results, r => Assert.True(r.Error is null, r.Error?.ToString()));
-            Assert.All(results, r => Assert.Equal((2, 10), (r.Teams, r.Staff)));
+            Assert.All(results, r => Assert.Equal((2, 0), (r.Teams, r.Staff)));
             Dispose(); // 다음 판은 새 파일에서 시작한다.
         }
     }
 
     [Fact]
-    public void NewDatabase_HasTeams1And2AndTheDefaultStaffInThem()
+    public void NewDatabase_HasTeams1And2AndNoStaff_AlsoWhenOpenedAgain()
     {
-        using var db = new DatabaseService(_path);
+        using (var db = new DatabaseService(_path))
+        {
+            Assert.Equal([(1, "1팀"), (2, "2팀")], Summary(db.GetTeams()));
+            Assert.Empty(db.GetAllStaff());
+        }
 
-        Assert.Equal([(1, "1팀"), (2, "2팀")], Summary(db.GetTeams()));
-        var staff = db.GetAllStaff();
-        Assert.Equal([1, 1, 1, 1, 1, 2, 2, 2, 2, 2], staff.Select(s => s.TeamId));
-        Assert.Equal(["1팀", "2팀"], staff.Select(s => s.TeamDisplayName).Distinct());
+        // 직원이 한 명도 없는 파일을 다시 열어도 직원을 만들어 넣지 않는다.
+        using var reopened = new DatabaseService(_path);
+        Assert.Empty(reopened.GetAllStaff());
     }
 
     [Fact]
     public void AddTeam_TrimsTheNameAndNeverReusesADeletedId()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         Assert.Null(db.AddTeam("  내과  "));
 
@@ -163,7 +166,7 @@ public class TeamStorageTests : IDisposable
     [InlineData("  2팀 ", TeamErrors.NameTakenCode)]
     public void AddTeam_RejectsBadNamesWithoutChangingAnything(string name, string code)
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         var error = db.AddTeam(name);
 
@@ -174,7 +177,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void TeamNames_AreUniqueIgnoringCaseAndSurroundingSpaces_AndTheLimitIs30Characters()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         Assert.Null(db.AddTeam("ICU"));
 
         Assert.Equal(TeamErrors.NameTakenCode, db.AddTeam("icu")!.Code);
@@ -187,7 +190,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void RenameTeam_KeepsTheIdSoStaffFollow_AndAllowsChangingOnlyTheCase()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         Assert.Null(db.AddTeam("icu"));
         var staffIds = db.GetAllStaff().Where(s => s.TeamId == 1).Select(s => s.Id).ToList();
 
@@ -202,7 +205,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void RenameAndDelete_OfAnUnknownTeam_ReportTeamNotFound()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         Assert.Equal(TeamErrors.NotFoundCode, db.RenameTeam(99, "내과")!.Code);
         Assert.Equal(TeamErrors.NotFoundCode, db.DeleteTeam(99)!.Code);
@@ -211,7 +214,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void DeleteTeam_WithStaffIsRefused_UntilTheStaffAreMoved()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var staffInSecond = db.GetAllStaff().Where(s => s.TeamId == 2).ToList();
 
         var refused = db.DeleteTeam(2)!;
@@ -237,7 +240,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void DeleteTeam_WithASingleStaffMemberIsStillRefused()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         Assert.Null(db.AddTeam("내과"));
         var team = db.GetTeams().Single(t => t.Name == "내과");
         Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "내과직원", Role = NurseRole.General, TeamId = team.Id }));
@@ -252,7 +255,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void DeleteTeam_TheLastTeamIsRefusedEvenWhenEmpty()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         foreach (var member in db.GetAllStaff().Where(s => s.TeamId == 2))
         {
             member.TeamId = 1;
@@ -269,7 +272,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void AddAndUpdateStaff_RefuseATeamThatDoesNotExist_AndWriteNothing()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         var added = db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 9 });
         var member = db.GetAllStaff()[0];
@@ -285,7 +288,7 @@ public class TeamStorageTests : IDisposable
     [Fact]
     public void TeamNameFailuresCarryNoNameInTheirLogValues()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         var taken = db.AddTeam("1팀")!;
         var hasStaff = db.DeleteTeam(1)!;

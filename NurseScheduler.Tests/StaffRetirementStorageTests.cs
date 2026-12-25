@@ -36,7 +36,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void ReopeningTheDatabase_KeepsWhoRetired()
     {
-        using (var first = new DatabaseService(_path))
+        using (var first = TestRosters.OpenWithStaff(_path))
         {
             Assert.Null(first.RetireStaff(3, 2026, 12));
         }
@@ -50,7 +50,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void NewDatabase_HasEveryoneWorking()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         Assert.All(db.GetAllStaff(), s => Assert.Null(s.LastWorkMonth));
     }
@@ -58,7 +58,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Retire_StoresTheLastMonth_ChangesItOnRetiringAgain_AndReinstateUndoesIt()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var target = db.GetAllStaff().First(s => s.Role == NurseRole.General);
 
         Assert.Null(db.RetireStaff(target.Id, 2026, 12));
@@ -79,7 +79,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Update_ChangesOnlyNameRoleTeamAndMaxDays_AndLeavesTheStoredLastMonthAlone()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var loaded = db.GetAllStaff().First(s => s.Role == NurseRole.General && s.TeamId == 1);
         Assert.Null(db.RetireStaff(loaded.Id, 2026, 12)); // 고치는 화면이 사람을 읽은 뒤에 퇴사 처리한다.
 
@@ -97,7 +97,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Update_OfSomeoneReinstatedMeanwhile_DoesNotRetireThemAgain()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         Assert.Null(db.RetireStaff(3, 2026, 12));
         var loaded = db.GetAllStaff().Single(s => s.Id == 3); // 퇴사한 직원을 읽어 고치기 시작한다.
         Assert.Null(db.ReinstateStaff(3));
@@ -113,7 +113,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Update_OfAPersonWhoIsGone_SaysNotFoundAndRecreatesNobody()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var loaded = db.GetAllStaff().First();
         int count = db.GetAllStaff().Count;
         Assert.Null(db.RetireStaff(loaded.Id, 2026, 1));
@@ -126,7 +126,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Add_AlwaysCreatesSomeoneWhoWorks_EvenIfTheGivenPersonHasALastMonth()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var added = new StaffMemberEntity { Name = "새사람", TeamId = 1, LastWorkMonth = 202601 };
 
         Assert.Null(db.AddStaff(added));
@@ -137,7 +137,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Retire_KeepsEverythingElseOfThePersonAndNobodyElse()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var all = db.GetAllStaff();
         var target = all.First(s => s.Role == NurseRole.Newbie);
         db.SetWantedOff(target.Id, 2026, 5, 3);
@@ -162,7 +162,7 @@ public class StaffRetirementStorageTests : IDisposable
     [InlineData(10000, 5)]
     public void Retire_RejectsAMonthThatDoesNotExist_AndChangesNothing(int year, int month)
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var target = db.GetAllStaff().First();
 
         var error = db.RetireStaff(target.Id, year, month);
@@ -178,7 +178,7 @@ public class StaffRetirementStorageTests : IDisposable
     [InlineData(9999, 12)]
     public void Retire_AcceptsAnyRealMonth_FarInThePastOrTheFuture(int year, int month)
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var target = db.GetAllStaff().First();
 
         Assert.Null(db.RetireStaff(target.Id, year, month));
@@ -189,7 +189,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void RetireAndReinstate_OfAPersonWhoIsGone_SayNotFound()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
 
         Assert.Equal(StaffErrors.NotFoundCode, db.RetireStaff(999, 2026, 5)!.Code);
         Assert.Equal(StaffErrors.NotFoundCode, db.ReinstateStaff(999)!.Code);
@@ -199,7 +199,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Delete_OfAnActivePerson_IsRefusedAndDeletesNothing()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var target = db.GetAllStaff().First(s => s.Role == NurseRole.General);
         db.SetWantedOff(target.Id, 2026, 5, 3);
         db.ReplaceSavedSchedule(2026, 5, new() { [target.Id] = new() { [1] = ShiftCodes.Day } });
@@ -217,7 +217,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Delete_OfARetiredPerson_RemovesThePersonWantedOffsAndRecords_ButNobodyElses()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var staff = db.GetAllStaff();
         var target = staff[1];
         var other = staff[2];
@@ -243,7 +243,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Delete_AfterUndoingTheRetirement_IsRefusedAgain()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var target = db.GetAllStaff().First();
         Assert.Null(db.RetireStaff(target.Id, 2026, 5));
         Assert.Null(db.ReinstateStaff(target.Id));
@@ -256,7 +256,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void Delete_OfAPersonWhoIsAlreadyGone_ChangesNothing()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         int count = db.GetAllStaff().Count;
 
         Assert.Null(db.DeleteStaff(999));
@@ -267,7 +267,7 @@ public class StaffRetirementStorageTests : IDisposable
     [Fact]
     public void SavedMonthsOf_ListsEveryMonthThePersonHasRecordsIn_InOrder()
     {
-        using var db = new DatabaseService(_path);
+        using var db = TestRosters.OpenWithStaff(_path);
         var staff = db.GetAllStaff();
         db.ReplaceSavedSchedule(2026, 12, new() { [staff[0].Id] = new() { [1] = ShiftCodes.Day }, [staff[1].Id] = new() { [1] = ShiftCodes.Day } });
         db.ReplaceSavedSchedule(2026, 3, new() { [staff[0].Id] = new() { [1] = ShiftCodes.Day, [2] = ShiftCodes.Day } });

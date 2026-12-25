@@ -26,7 +26,7 @@ public class TeamDeletionRosterTests : IDisposable
     public TeamDeletionRosterTests()
     {
         Directory.CreateDirectory(_directory);
-        _db = new DatabaseService(Path.Combine(_directory, "teams.db"));
+        _db = TestRosters.OpenWithStaff(Path.Combine(_directory, "teams.db"));
     }
 
     public void Dispose()

@@ -60,7 +60,7 @@ public class DatabaseService : IDisposable
     private const string SecondTeamName = "2팀";
 
     /// <summary>
-    /// 표를 만들고 팀과 첫 직원을 채우는 일을 한 트랜잭션으로 한다. 도중에 실패하면 이 열기에서 한 일이 모두 취소되고,
+    /// 표를 만들고 첫 팀을 채우는 일을 한 트랜잭션으로 한다. 도중에 실패하면 이 열기에서 한 일이 모두 취소되고,
     /// 이미 채워진 파일은 다시 열어도 아무것도 바뀌지 않는다.
     /// </summary>
     private void Initialize()
@@ -80,13 +80,12 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<TeamEntity>();
 
         SeedInitialTeamsIfEmpty();
-        SeedInitialStaffIfEmpty();
 
         // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
         _db.Execute("COMMIT");
     }
 
-    // 새 파일에는 기본 직원이 속할 1팀과 2팀을 번호 1, 2로 만든다.
+    // 새 파일은 1팀과 2팀으로 시작한다. 직원은 넣지 않는다.
     private void SeedInitialTeamsIfEmpty()
     {
         if (!_db.Table<TeamEntity>().Any())
@@ -96,42 +95,12 @@ public class DatabaseService : IDisposable
         }
     }
 
-    // 번호를 정해 넣는다. 기본 직원이 가리키는 번호와 같은 팀이어야 하기 때문이다.
+    // 새 파일의 첫 팀은 언제나 번호 1과 2다.
     private void InsertTeam(int id, string name) =>
         _db.Execute(
             "INSERT INTO TeamEntity (Id, Name, IsDeleted) VALUES (@id, @name, 0)",
             new SQLiteParameter { Name = "@id", Value = id },
             new SQLiteParameter { Name = "@name", Value = name });
-
-    private void SeedInitialStaffIfEmpty()
-    {
-        var staffTable = _db.Table<StaffMemberEntity>();
-        if (!staffTable.Any())
-        {
-            // Seed a realistic default roster
-            // 1팀(번호 1): 리더 1, 일반 3, 신규 1
-            // 2팀(번호 2): 리더 1, 일반 3, 신규 1
-            var initialStaff = new List<StaffMemberEntity>
-            {
-                new() { Name = "김수간 (L1)", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = 4 },
-                new() { Name = "이간호 (G1)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-                new() { Name = "박간호 (G2)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-                new() { Name = "최간호 (G3)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-                new() { Name = "정신규 (N1)", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = 4 },
-
-                new() { Name = "한수간 (L2)", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = 4 },
-                new() { Name = "윤간호 (G4)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-                new() { Name = "장간호 (G5)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-                new() { Name = "임간호 (G6)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-                new() { Name = "강신규 (N2)", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = 4 },
-            };
-
-            foreach (var staff in initialStaff)
-            {
-                staffTable.Add(staff);
-            }
-        }
-    }
 
     /// <summary>퇴사한 직원까지 모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
     public List<StaffMemberEntity> GetAllStaff()
