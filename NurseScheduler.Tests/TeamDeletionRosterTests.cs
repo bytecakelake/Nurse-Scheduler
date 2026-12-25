@@ -250,6 +250,32 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.False(_db.HasSavedSchedule(Year, March));
     }
 
+    // 계산하는 동안 팀을 지워 표시만 바뀌어도(그 달의 팀은 그대로) 화면의 팀 목록은 새로 불러온다.
+    [Fact]
+    public async Task Generate_WhoseTeamIsDeletedWhileCalculatingButStillWorksThatMonth_ReloadsTheTeamList()
+    {
+        var team = AddThirdTeam();
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == team.Id))
+        {
+            Assert.Null(_db.RetireStaff(member.Id, Year, February));
+        }
+
+        TestRosters.SavePreviousMonthAllOff(_db, Year, February);
+        var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = February, ErrorMessage = "만들 수 없습니다." } };
+        gen.Hold();
+        var vm = NewVm(gen, February);
+        vm.LoadStaffAndSetupMonth();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => gen.Calls == 1);
+        Assert.False(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
+
+        Assert.Null(_db.DeleteTeam(team.Id)); // 2월까지 일하므로 2월의 팀은 그대로다.
+        gen.Let();
+        await Within(running);
+
+        Assert.True(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
+    }
+
     // ── 직원 화면 ──────────────────────────────────────────────────────────
 
     [Fact]
@@ -274,6 +300,21 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Equal(team.Id, stored.TeamId);
         Assert.True(_db.GetTeams().Single(t => t.Id == team.Id).IsDeleted);
         Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id)); // 폼을 비우면 지운 팀은 다시 빠진다.
+        Assert.Equal(1, vm.SelectedTeam!.Id);
+    }
+
+    [Fact]
+    public void StaffPage_CancellingTheEditOfARetiredPersonOfADeletedTeam_TakesTheTeamOutOfTheChoices()
+    {
+        var team = AddThirdTeam();
+        RetireThirdTeamAfterFebruaryAndDeleteIt(team);
+        var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
+        vm.StartEditCommand.Execute(vm.StaffList.First(s => s.TeamId == team.Id));
+        Assert.Contains(vm.AvailableTeams, t => t.Id == team.Id);
+
+        vm.ResetFormCommand.Execute(null);
+
+        Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id));
         Assert.Equal(1, vm.SelectedTeam!.Id);
     }
 

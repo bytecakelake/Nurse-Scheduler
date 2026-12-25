@@ -90,10 +90,10 @@ public partial class StaffManagementViewModel : ViewModelBase
     }
 
     // 선택한 팀이 사라졌으면(다른 화면에서 지움) 첫 팀으로 돌아간다. 같은 번호의 팀은 바뀐 이름으로 다시 고른다.
-    // 퇴사한 직원이 속한 팀이 지운 팀이면 그 직원을 고치는 동안에는 그대로 둘 수 있게 함께 보인다.
+    // 고치는 직원이 속한 팀이 지운 팀이면(재직 중인 직원은 지운 팀에 속하지 않으므로 퇴사한 직원이다) 그 팀을 그대로 둘 수 있게 함께 보인다.
     private void LoadTeams()
     {
-        int? keptTeamId = IsEditing && SelectedStaff is { IsRetired: true } ? SelectedStaff.TeamId : null;
+        int? keptTeamId = SelectedStaff?.TeamId;
         var teams = _databaseService.GetTeams().Where(t => !t.IsDeleted || t.Id == keptTeamId).ToList();
         AvailableTeams = new ObservableCollection<TeamEntity>(teams);
         SelectedTeam = teams.FirstOrDefault(t => t.Id == SelectedTeam?.Id) ?? teams.FirstOrDefault();
