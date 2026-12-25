@@ -59,7 +59,7 @@
                 <v:RosterPage DataContext="{Binding RosterVm}" />
                 <v:WantedOffPage DataContext="{Binding WantedOffVm}" />
                 <v:StaffPage x:Name="StaffPageView" DataContext="{Binding StaffManagementVm}" />
-                <v:SettingsPage DataContext="{Binding ColorsVm}" />
+                <v:SettingsPage DataContext="{Binding SettingsPageVm}" />
             </Carousel>
 
             <v:PromptDialog x:Name="PromptDialogView" Grid.RowSpan="3" DataContext="{Binding Prompt}" />

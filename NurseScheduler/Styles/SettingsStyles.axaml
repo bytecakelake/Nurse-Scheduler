@@ -1,0 +1,153 @@
+<!--
+  설정 화면의 컨트롤. 항목을 고르는 줄(TabStrip.tabs), 여러 선택지 중 하나를 고르는 묶음(ListBox.seg), 설정 한 줄(Border.set)과 구획 머리(Border.sec).
+  플랫: 면의 색만 쓰고 포커스는 안쪽 3픽셀 선으로 보인다. 색은 Styles/Tokens.axaml의 토큰만 쓴다.
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <!-- 항목 줄: 선택한 항목은 굵은 글씨와 아래의 3픽셀 선으로 보이고, 방향키로 옮기면 곧바로 선택된다. -->
+        <ControlTheme x:Key="FlatTabStripTheme" TargetType="TabStrip">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="FlatTabStripItemTheme" TargetType="TabStripItem">
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Padding" Value="22,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Border x:Name="PART_Background" Background="{TemplateBinding Background}">
+                            <ContentPresenter x:Name="PART_ContentPresenter"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              Padding="{TemplateBinding Padding}"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <Border x:Name="PART_Line" Height="3" VerticalAlignment="Bottom" Background="Transparent" IsHitTestVisible="False" />
+                        <Border x:Name="PART_Focus" BorderThickness="3" BorderBrush="Transparent" IsHitTestVisible="False" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_Background">
+                <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+            </Style>
+            <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryHoverBrush}" />
+                <Setter Property="FontWeight" Value="Bold" />
+            </Style>
+            <Style Selector="^:selected /template/ Border#PART_Line">
+                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+            </Style>
+            <Style Selector="^:focus-visible /template/ Border#PART_Focus">
+                <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+            </Style>
+        </ControlTheme>
+
+        <!-- 선택지 묶음: 하나만 고르고, 고른 것은 주요 색으로 보인다. Tab으로 묶음에 들어가 방향키로 옮긴다. -->
+        <ControlTheme x:Key="FlatSegmentedTheme" TargetType="ListBox">
+            <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True">
+                        <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="FlatSegmentItemTheme" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Background="{TemplateBinding Background}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          Padding="{TemplateBinding Padding}"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <Border x:Name="PART_Focus" BorderThickness="3" BorderBrush="Transparent" IsHitTestVisible="False" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+            </Style>
+            <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}" />
+                <Setter Property="FontWeight" Value="Bold" />
+            </Style>
+            <Style Selector="^:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}" />
+            </Style>
+            <Style Selector="^:focus-visible /template/ Border#PART_Focus">
+                <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+            </Style>
+            <Style Selector="^:selected:focus-visible /template/ Border#PART_Focus">
+                <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+            </Style>
+        </ControlTheme>
+    </Styles.Resources>
+
+    <Style Selector="TabStrip.tabs">
+        <Setter Property="Theme" Value="{StaticResource FlatTabStripTheme}" />
+        <Setter Property="ItemContainerTheme" Value="{StaticResource FlatTabStripItemTheme}" />
+    </Style>
+    <Style Selector="ListBox.seg">
+        <Setter Property="Theme" Value="{StaticResource FlatSegmentedTheme}" />
+        <Setter Property="ItemContainerTheme" Value="{StaticResource FlatSegmentItemTheme}" />
+    </Style>
+
+    <!-- 근무 색상의 단추: 색 칸과 글자만 보이고 면은 없다. -->
+    <Style Selector="Button.color">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.color:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <!-- 설정 한 줄과 구획 머리. 아래 1픽셀 선으로 나눈다. -->
+    <Style Selector="Border.set">
+        <Setter Property="Padding" Value="20,12" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.sec">
+        <Setter Property="Padding" Value="20,8" />
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+</Styles>

@@ -1,91 +1,259 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NurseScheduler.ViewModels"
-             xmlns:m="using:NurseScheduler.Models"
              xmlns:v="using:NurseScheduler.Views"
              xmlns:mi="using:Material.Icons.Avalonia"
              xmlns:icons="using:Material.Icons"
-             xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
              x:Class="NurseScheduler.Views.SettingsPage"
-             x:DataType="vm:ShiftColorsViewModel">
-    <!-- 설정은 위 버튼 줄에서 항목을 고르고 내용을 위에서 아래로 쌓는다. 지금은 근무 색상 한 항목뿐이다. -->
+             x:DataType="vm:SettingsPageViewModel">
+    <UserControl.Resources>
+        <!-- 숫자 입력칸: 틀린 입력은 칸에 붉은 테두리와 이유가 보이고, 쓰고 있는 값은 그대로다. -->
+        <DataTemplate x:Key="EntryTemplate" x:DataType="vm:SettingEntryViewModel">
+            <StackPanel Spacing="4">
+                <Panel Width="120" HorizontalAlignment="Left">
+                    <TextBox Classes="flat" Text="{Binding Text, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" />
+                    <Border BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="2" CornerRadius="{DynamicResource ControlCornerRadius}"
+                            IsHitTestVisible="False" IsVisible="{Binding HasError}" />
+                </Panel>
+                <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding HasError}" AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <v:PageFrame>
         <v:PageFrame.ButtonRow>
-            <Grid ColumnDefinitions="*,Auto" Margin="12,8" VerticalAlignment="Center">
-                <!-- 긴 안내는 자리가 모자라면 말줄임표로 줄이고, 마우스를 올리면 전부 보인다. -->
-                <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                    <TextBlock Classes="title" Text="근무 색상" Margin="0,0,12,0" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" x:Name="HintText" Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다."
-                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding !HexError.Length}"
-                               ToolTip.Tip="{Binding Text, ElementName=HintText}" />
-                    <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->
-                    <TextBlock Grid.Column="1" Classes="error" Text="{Binding HexError}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                               IsVisible="{Binding HexError.Length}" ToolTip.Tip="{Binding HexError}" AutomationProperties.LiveSetting="Assertive" />
-                </Grid>
-                <Button Grid.Column="1" Classes="sm" Margin="12,0,0,0" Content="모두 기본색으로" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}" />
-            </Grid>
+            <TabStrip Classes="tabs" KeyboardNavigation.TabNavigation="Once" SelectedIndex="{Binding SelectedTab}" AutomationProperties.Name="설정 항목" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <TabStripItem Content="화면" />
+                <TabStripItem Content="생성" />
+                <TabStripItem Content="프로그램 정보" />
+            </TabStrip>
         </v:PageFrame.ButtonRow>
 
-        <Grid RowDefinitions="Auto,Auto,*">
-            <Border Classes="note warn" IsVisible="{Binding HasSameColorWarning}">
-                <TextBlock Text="{Binding SameColorWarning}" TextWrapping="Wrap" />
-            </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- 저장하지 못한 이유는 어느 항목에서나 위쪽에 보인다. -->
+                <Border Classes="note error" IsVisible="{Binding HasError}">
+                    <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                </Border>
 
-            <Border Grid.Row="1" Classes="list-header" Padding="12,0">
-                <Grid ColumnDefinitions="56, 110, 72, 150, *, 90">
-                    <TextBlock Grid.Column="0" Text="코드" />
-                    <TextBlock Grid.Column="1" Text="뜻" />
-                    <TextBlock Grid.Column="2" Text="미리보기" />
-                    <TextBlock Grid.Column="3" Text="색 (#RRGGBB)" />
-                    <TextBlock Grid.Column="4" Text="견본" />
-                    <TextBlock Grid.Column="5" Text="되돌리기" />
-                </Grid>
-            </Border>
+                <!-- 화면 -->
+                <StackPanel IsVisible="{Binding IsViewTab}">
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="표 밀도" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="자동은 창 크기와 직원 수에 맞춥니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Classes="seg" SelectedIndex="{Binding DensityIndex}" AutomationProperties.Name="표 밀도">
+                                <ListBoxItem Content="자동" />
+                                <ListBoxItem Content="넓게" />
+                                <ListBoxItem Content="보통" />
+                                <ListBoxItem Content="좁게" />
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
 
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                <ItemsControl ItemsSource="{Binding Rows}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
-                            <Border Classes="list-row" Padding="12,6">
-                                <Grid ColumnDefinitions="56, 110, 72, 150, *, 90">
-                                    <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Meaning}" VerticalAlignment="Center" />
-                                    <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
-                                            Background="{Binding Background}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding PreviewText}" />
-                                    </Border>
-                                    <TextBox Grid.Column="3" Classes="flat" Margin="0,0,8,0" VerticalAlignment="Center"
-                                             Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
-                                             AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
-                                    <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="0,6,0,0">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:ShiftSwatchOption">
-                                                <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding ToolTipText}"
-                                                        AutomationProperties.Name="{Binding AutomationName}"
-                                                        Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
-                                                        CommandParameter="{Binding Hex}">
-                                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Check}" Width="16" Height="16"
-                                                                     Foreground="{Binding MarkBrush}" IsVisible="{Binding IsSelected}" />
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <Button Grid.Column="5" Classes="icon" Command="{Binding ResetCommand}" IsEnabled="{Binding IsCustom}"
-                                            HorizontalAlignment="Left" VerticalAlignment="Center"
-                                            ToolTip.Tip="기본색으로 되돌리기" AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 기본색으로 되돌리기'}">
-                                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="20" Height="20" />
-                                    </Button>
-                                </Grid>
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="36">
+                                <TextBlock Text="근무 색상" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="누르면 색을 바꿉니다. 내보낸 파일에도 같은 색을 씁니다" Margin="8,0,8,0" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Classes="sm" Content="기본값으로" Command="{Binding Colors.ResetAllCommand}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding Colors.Rows}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
+                                        <Panel Margin="0,0,18,0">
+                                            <Button x:Name="ColorButton" Classes="sm color" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding AutomationName}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Border Width="36" Height="36" CornerRadius="{DynamicResource ControlCornerRadius}" Background="{Binding Background}" />
+                                                    <TextBlock VerticalAlignment="Center">
+                                                        <Run Text="{Binding Label}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Meaning}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Button>
+                                            <Popup IsOpen="{Binding IsOpen, Mode=TwoWay}" PlacementTarget="{Binding #ColorButton}" Placement="BottomEdgeAlignedLeft"
+                                                   IsLightDismissEnabled="True" WindowManagerAddShadowHint="False"
+                                                   Opened="ColorPickerOpened" Closed="ColorPickerClosed">
+                                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="1" Padding="12"
+                                                        KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="{Binding AutomationName}">
+                                                    <StackPanel Spacing="10" Width="232">
+                                                        <TextBlock Classes="section" Text="{Binding AutomationName}" />
+                                                        <ItemsControl ItemsSource="{Binding Swatches}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="vm:ShiftSwatchOption">
+                                                                    <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding ToolTipText}"
+                                                                            AutomationProperties.Name="{Binding AutomationName}"
+                                                                            Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
+                                                                            CommandParameter="{Binding Hex}">
+                                                                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Check}" Width="16" Height="16"
+                                                                                         Foreground="{Binding MarkBrush}" IsVisible="{Binding IsSelected}" />
+                                                                    </Button>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <ContentControl Content="{Binding Hex}" ContentTemplate="{StaticResource EntryTemplate}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Popup>
+                                        </Panel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Border Classes="note warn" IsVisible="{Binding Colors.HasSameColorWarning}">
+                                <TextBlock Text="{Binding Colors.SameColorWarning}" TextWrapping="Wrap" />
                             </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-        </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="20,12">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="미리보기" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="글자색은 배경에 맞춰 자동으로 바뀝니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <v:ShiftPreview Palette="{Binding Colors.Palette}"
+                                            Density="{Binding Settings.TableDensity, Converter={x:Static v:TableDensityConverter.Instance}}"
+                                            FrameWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
+                                            FrameHeight="{Binding $parent[v:PageFrame].Bounds.Height}"
+                                            StaffCount="{Binding StaffCount}"
+                                            HorizontalAlignment="Left" AutomationProperties.Name="근무 색상 미리보기" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 생성 -->
+                <StackPanel IsVisible="{Binding IsGenerationTab}">
+                  <StackPanel DataContext="{Binding Generation}" x:DataType="vm:GenerationSettingsViewModel">
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="공정성 수준 기본값" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="생성하기 팝업에서 그때만 바꿀 수도 있습니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Classes="seg" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준 기본값">
+                                <ListBoxItem Content="빠르게" />
+                                <ListBoxItem Content="보통" />
+                                <ListBoxItem Content="꼼꼼하게" />
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="sec">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Text="고급" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Classes="sub" Text="바꾸지 않아도 됩니다" Margin="8,0,8,0" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Classes="sm" Content="기본값으로" Background="{DynamicResource SurfaceBrush}" Command="{Binding ResetCommand}" />
+                        </Grid>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="CPU 코어" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="계산에 쓸 코어 수" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ListBox Classes="seg" SelectedIndex="{Binding WorkersChoice}" AutomationProperties.Name="CPU 코어" VerticalAlignment="Top">
+                                    <ListBoxItem Content="자동" />
+                                    <ListBoxItem Content="직접 정하기" />
+                                </ListBox>
+                                <ContentControl Content="{Binding Workers}" ContentTemplate="{StaticResource EntryTemplate}" IsVisible="{Binding IsWorkersOwn}" />
+                                <TextBlock Classes="sub" Text="{Binding WorkersRange}" IsVisible="{Binding IsWorkersOwn}" VerticalAlignment="Top" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="난수 시드" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="고정하면 같은 조건에서 비슷한 결과가 나옵니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ListBox Classes="seg" SelectedIndex="{Binding SeedChoice}" AutomationProperties.Name="난수 시드" VerticalAlignment="Top">
+                                    <ListBoxItem Content="매번 다르게" />
+                                    <ListBoxItem Content="고정" />
+                                </ListBox>
+                                <ContentControl Content="{Binding Seed}" ContentTemplate="{StaticResource EntryTemplate}" IsVisible="{Binding IsSeedFixed}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="계산량" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="공정성 수준별로 정합니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ListBox Classes="seg" SelectedIndex="{Binding BudgetChoice}" AutomationProperties.Name="계산량" VerticalAlignment="Top">
+                                    <ListBoxItem Content="기본값" />
+                                    <ListBoxItem Content="직접 정하기" />
+                                </ListBox>
+                                <ContentControl Content="{Binding Budget}" ContentTemplate="{StaticResource EntryTemplate}" IsVisible="{Binding IsBudgetOwn}" />
+                            </StackPanel>
+                            <TextBlock Classes="sub" Text="{Binding BudgetHelp}" />
+                        </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- 프로그램 정보 -->
+                <StackPanel IsVisible="{Binding IsInfoTab}">
+                  <StackPanel DataContext="{Binding About}" x:DataType="vm:AboutViewModel">
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="버전" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="지금 쓰는 버전" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="{Binding Version}" FontWeight="Bold" MinHeight="36" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="업데이트" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="새 버전이 나오면 알려 드립니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8" MinHeight="36">
+                                <Button Classes="sm" Content="업데이트 확인" Command="{Binding CheckUpdateCommand}" />
+                                <TextBlock Classes="sub" Text="{Binding UpdateHint}" IsVisible="{Binding HasUpdateHint}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding UpdateText}" IsVisible="{Binding !IsUpdateError}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock Classes="error" Text="{Binding UpdateText}" IsVisible="{Binding IsUpdateError}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                                <Button Classes="sm pri" Content="지금 업데이트" Command="{Binding Update.RequestInstallCommand}" IsVisible="{Binding Update.CanOfferInstall}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="문제 기록" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="개발자에게 보낼 기록입니다. 직원 이름은 없습니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8" MinHeight="36">
+                                <Button Classes="sm" Content="로그 폴더 열기" Command="{Binding OpenLogFolderCommand}" />
+                                <TextBlock Text="{Binding LogText}" IsVisible="{Binding !IsLogError}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock Classes="error" Text="{Binding LogText}" IsVisible="{Binding IsLogError}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
     </v:PageFrame>
 </UserControl>
