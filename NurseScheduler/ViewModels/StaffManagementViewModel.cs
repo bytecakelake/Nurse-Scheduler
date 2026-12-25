@@ -77,7 +77,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     public NurseRole[] AvailableRoles { get; } = [NurseRole.Leader, NurseRole.General, NurseRole.Newbie];
 
-    /// <summary>직원이 속할 수 있는 팀(저장된 팀을 만든 순서대로).</summary>
+    /// <summary>직원이 속할 수 있는 팀(지우지 않은 팀을 만든 순서대로). 지운 팀에 속한 퇴사한 직원을 고칠 때만 그 팀이 함께 나온다.</summary>
     [ObservableProperty]
     private ObservableCollection<TeamEntity> _availableTeams = [];
 
@@ -86,8 +86,15 @@ public partial class StaffManagementViewModel : ViewModelBase
         var list = _databaseService.GetAllStaff().Where(s => ShowRetired || !s.IsRetired).ToList();
         StaffList = new ObservableCollection<StaffMemberEntity>(list);
 
-        // 선택한 팀이 사라졌으면(다른 화면에서 지움) 첫 팀으로 돌아간다. 같은 번호의 팀은 바뀐 이름으로 다시 고른다.
-        var teams = _databaseService.GetTeams();
+        LoadTeams();
+    }
+
+    // 선택한 팀이 사라졌으면(다른 화면에서 지움) 첫 팀으로 돌아간다. 같은 번호의 팀은 바뀐 이름으로 다시 고른다.
+    // 퇴사한 직원이 속한 팀이 지운 팀이면 그 직원을 고치는 동안에는 그대로 둘 수 있게 함께 보인다.
+    private void LoadTeams()
+    {
+        int? keptTeamId = IsEditing && SelectedStaff is { IsRetired: true } ? SelectedStaff.TeamId : null;
+        var teams = _databaseService.GetTeams().Where(t => !t.IsDeleted || t.Id == keptTeamId).ToList();
         AvailableTeams = new ObservableCollection<TeamEntity>(teams);
         SelectedTeam = teams.FirstOrDefault(t => t.Id == SelectedTeam?.Id) ?? teams.FirstOrDefault();
     }
@@ -155,9 +162,10 @@ public partial class StaffManagementViewModel : ViewModelBase
         SelectedStaff = staff;
         NameInput = staff.Name;
         SelectedRole = staff.Role;
-        SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == staff.TeamId);
         MaxConsecutiveDaysInput = staff.MaxConsecutiveDays;
         IsEditing = true;
+        LoadTeams();
+        SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == staff.TeamId);
         StatusMessage = $"'{staff.Name}' 정보 수정 모드";
     }
 
@@ -269,9 +277,10 @@ public partial class StaffManagementViewModel : ViewModelBase
         SelectedStaff = null;
         NameInput = string.Empty;
         SelectedRole = NurseRole.General;
-        SelectedTeam = AvailableTeams.FirstOrDefault();
         MaxConsecutiveDaysInput = 4;
         IsEditing = false;
+        LoadTeams();
+        SelectedTeam = AvailableTeams.FirstOrDefault();
     }
 }
 
