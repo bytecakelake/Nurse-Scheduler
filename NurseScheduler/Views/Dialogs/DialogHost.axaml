@@ -246,7 +246,7 @@
 
     <Border x:Name="Scrim" Background="{DynamicResource DialogScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="Box" Background="{DynamicResource SurfaceBrush}" Width="{Binding Width}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                MaxHeight="{Binding $parent[UserControl].Bounds.Height}"
+                Margin="0,16"
                 AutomationProperties.Name="{Binding Current.Title}" AutomationProperties.HelpText="{Binding Current.Description}">
             <Grid RowDefinitions="Auto,*,Auto">
                 <Border BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
