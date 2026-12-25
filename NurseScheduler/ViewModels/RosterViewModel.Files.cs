@@ -20,7 +20,7 @@ public partial class RosterViewModel
     public Func<Task<string?>>? PickImportFile { get; set; }
 
     /// <summary>내보내기 대화상자가 처음 보이는 폴더. 문서 폴더가 없으면 사용자 폴더다.</summary>
-    internal string ExportFolder { get; set; } = DefaultExportFolder();
+    public string ExportFolder { get; set; } = DefaultExportFolder();
 
     private static string DefaultExportFolder()
     {

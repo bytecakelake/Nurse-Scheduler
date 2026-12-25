@@ -205,7 +205,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <TextBlock Text="저장할 곳" FontWeight="Bold" VerticalAlignment="Center" />
                         <Border Grid.Column="1" Classes="note" Margin="8,0" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="12,7">
-                            <TextBlock Text="{Binding Path}" TextTrimming="PathCharacterEllipsis" />
+                            <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
                         </Border>
                         <Button Grid.Column="2" Classes="sm" Content="바꾸기" Command="{Binding ChangePathCommand}" IsVisible="{Binding CanChangePath}" />
                     </Grid>
