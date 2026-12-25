@@ -32,13 +32,13 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Classes="bar" Classes.current="{Binding IsRosterMenu}" Command="{Binding ShowRosterCommand}" AutomationProperties.Name="근무표">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarMonth}" Width="18" Height="18" />
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarBlankOutline}" Width="18" Height="18" />
                                 <TextBlock Text="근무표" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Classes="bar" Classes.current="{Binding IsStaffMenu}" Command="{Binding ShowStaffCommand}" AutomationProperties.Name="직원">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AccountGroup}" Width="18" Height="18" />
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AccountMultipleOutline}" Width="18" Height="18" />
                                 <TextBlock Text="직원" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>

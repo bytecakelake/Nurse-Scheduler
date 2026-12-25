@@ -169,7 +169,15 @@
                                     <ListBoxItem Content="직접 정하기" />
                                 </ListBox>
                                 <ContentControl Content="{Binding Workers}" ContentTemplate="{StaticResource EntryTemplate}" IsVisible="{Binding IsWorkersOwn}" />
-                                <TextBlock Classes="sub" Text="{Binding WorkersRange}" IsVisible="{Binding IsWorkersOwn}" VerticalAlignment="Top" Margin="0,8,0,0" />
+                                <TextBlock Classes="sub" Text="{Binding WorkersRange}" VerticalAlignment="Top" Margin="0,8,0,0">
+                                    <!-- 틀린 입력이면 칸 아래의 이유가 범위를 말한다. -->
+                                    <TextBlock.IsVisible>
+                                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                            <Binding Path="IsWorkersOwn" />
+                                            <Binding Path="!Workers.HasError" />
+                                        </MultiBinding>
+                                    </TextBlock.IsVisible>
+                                </TextBlock>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -203,7 +211,7 @@
                                 </ListBox>
                                 <ContentControl Content="{Binding Budget}" ContentTemplate="{StaticResource EntryTemplate}" IsVisible="{Binding IsBudgetOwn}" />
                             </StackPanel>
-                            <TextBlock Classes="sub" Text="{Binding BudgetHelp}" />
+                            <TextBlock Classes="sub" Text="{Binding BudgetHelp}" IsVisible="{Binding IsBudgetOwn}" />
                         </StackPanel>
                     </Border>
                   </StackPanel>

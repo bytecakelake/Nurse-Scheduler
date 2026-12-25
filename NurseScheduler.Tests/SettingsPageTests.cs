@@ -217,6 +217,12 @@ public class SettingsPageTests : IDisposable
     }
 
     [Fact]
+    public void Colors_EveryDefaultColorIsOneOfTheSwatches()
+    {
+        Assert.All(Page().Colors.Rows, row => Assert.Single(row.Swatches, s => s.IsSelected));
+    }
+
+    [Fact]
     public void Colors_TheSwatchOfTheCurrentColorIsMarked()
     {
         var page = Page();
