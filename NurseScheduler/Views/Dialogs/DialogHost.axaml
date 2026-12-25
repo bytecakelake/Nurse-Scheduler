@@ -235,7 +235,7 @@
 
         <!-- 퇴사 처리: 마지막으로 근무하는 달 -->
         <DataTemplate DataType="vm:RetireDialogViewModel" x:DataType="vm:RetireDialogViewModel">
-            <StackPanel>
+            <StackPanel Classes="lines">
                 <StackPanel Classes="field" Margin="20,11">
                     <TextBlock Text="마지막으로 근무하는 달" FontWeight="SemiBold" />
                     <ComboBox x:Name="RetireMonths" ItemsSource="{Binding Months}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch"
@@ -261,7 +261,7 @@
 
         <!-- 직원 삭제 -->
         <DataTemplate DataType="vm:DeleteStaffDialogViewModel" x:DataType="vm:DeleteStaffDialogViewModel">
-            <StackPanel>
+            <StackPanel Classes="lines">
                 <Border Classes="note error">
                     <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
                 </Border>
@@ -273,13 +273,13 @@
 
         <!-- 팀 관리 -->
         <DataTemplate DataType="vm:TeamsDialogViewModel" x:DataType="vm:TeamsDialogViewModel">
-            <StackPanel>
+            <StackPanel Classes="lines">
                 <ItemsControl ItemsSource="{Binding Rows}" AutomationProperties.Name="팀 목록">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:TeamRowViewModel">
                             <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,11">
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                                    <TextBox Classes="flat" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="{Binding NameLabel}" MaxLength="30" />
+                                    <TextBox Classes="flat" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="{Binding NameLabel}" MaxLength="30" Loaded="TeamNameLoaded" />
                                     <TextBlock Grid.Column="1" Classes="sub" Width="150" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding CountText}"
                                                ToolTip.Tip="{Binding ShortDetail}" />
                                     <Button Grid.Column="2" Classes="sm" Content="지우기" IsEnabled="{Binding CanDelete}" ToolTip.Tip="{Binding DeleteHint}"
@@ -312,7 +312,7 @@
                 AutomationProperties.Name="{Binding Current.Title}" AutomationProperties.HelpText="{Binding Current.Description}">
             <Grid RowDefinitions="Auto,*,Auto">
                 <Border BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
-                    <TextBlock Classes="title" Text="{Binding Current.Title}" TextWrapping="Wrap" />
+                    <TextBlock Classes="title" Text="{Binding Current.Title}" TextWrapping="Wrap" LineHeight="26" />
                 </Border>
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ContentControl Content="{Binding Current}" />

@@ -4,7 +4,8 @@
              xmlns:m="using:NurseScheduler.Models"
              xmlns:v="using:NurseScheduler.Views"
              x:Class="NurseScheduler.Views.WantedOffPage"
-             x:DataType="vm:WantedOffViewModel">
+             x:DataType="vm:WantedOffViewModel"
+             Classes="lines">
     <v:PageFrame>
         <v:PageFrame.ButtonRow>
             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="12,8" VerticalAlignment="Center">

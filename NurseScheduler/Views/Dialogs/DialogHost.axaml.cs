@@ -14,20 +14,6 @@ public partial class DialogHost : UserControl
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, EscapeKeyDown, RoutingStrategies.Tunnel);
-
-        // 팀 관리에서 방금 더한 줄은 이름 입력칸이 선택되어 바로 고칠 수 있다.
-        AddHandler(LoadedEvent, (_, e) =>
-        {
-            if (e.Source is TextBox { DataContext: TeamRowViewModel { WantsFocus: true } row } box)
-            {
-                row.WantsFocus = false;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    box.Focus(NavigationMethod.Tab);
-                    box.SelectAll();
-                }, DispatcherPriority.Loaded);
-            }
-        });
         DataContextChanged += (_, _) =>
         {
             if (DataContext is DialogHostViewModel host)
@@ -41,6 +27,20 @@ public partial class DialogHost : UserControl
                 };
             }
         };
+    }
+
+    // 팀 관리에서 방금 더한 줄은 이름 입력칸이 선택되어 바로 고칠 수 있다.
+    private void TeamNameLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: TeamRowViewModel { WantsFocus: true } row } box)
+        {
+            row.WantsFocus = false;
+            Dispatcher.UIThread.Post(() =>
+            {
+                box.Focus(NavigationMethod.Tab);
+                box.SelectAll();
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private void EscapeKeyDown(object? sender, KeyEventArgs e)

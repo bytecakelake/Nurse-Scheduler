@@ -20,6 +20,9 @@
     <Style Selector="ScrollBar">
         <Setter Property="Theme" Value="{StaticResource FlatScrollBarTheme}" />
     </Style>
+    <Style Selector="CheckBox">
+        <Setter Property="Theme" Value="{StaticResource FlatCheckBoxTheme}" />
+    </Style>
     <Style Selector="ComboBox">
         <Setter Property="Theme" Value="{StaticResource FlatComboBoxTheme}" />
     </Style>
@@ -48,6 +51,23 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- 시안의 줄 간격(글자 크기의 1.45배)을 쓰는 화면과 대화상자. 글자 높이가 시안과 같아야 입력칸과 줄의 자리가 같다. -->
+    <Style Selector=".lines TextBlock">
+        <Setter Property="LineHeight" Value="20" />
+    </Style>
+    <Style Selector=".lines TextBlock.sub, .lines TextBlock.error">
+        <Setter Property="LineHeight" Value="19" />
+    </Style>
+    <Style Selector=".lines TextBlock.section">
+        <Setter Property="LineHeight" Value="22" />
+    </Style>
+    <Style Selector=".lines TextBlock.title">
+        <Setter Property="LineHeight" Value="26" />
+    </Style>
+    <Style Selector=".lines Border.tag TextBlock">
+        <Setter Property="LineHeight" Value="18" />
     </Style>
 
     <!-- 위쪽 막대 -->

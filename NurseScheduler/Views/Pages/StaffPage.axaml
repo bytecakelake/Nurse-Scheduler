@@ -3,7 +3,8 @@
              xmlns:vm="using:NurseScheduler.ViewModels"
              xmlns:v="using:NurseScheduler.Views"
              x:Class="NurseScheduler.Views.StaffPage"
-             x:DataType="vm:StaffManagementViewModel">
+             x:DataType="vm:StaffManagementViewModel"
+             Classes="lines">
     <v:PageFrame IsSidePanelOpen="True">
         <v:PageFrame.ButtonRow>
             <Grid ColumnDefinitions="*,Auto" Margin="12,8" VerticalAlignment="Center">
