@@ -18,7 +18,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r <RID>   # Nati
 NurseScheduler/
   Models/                  도메인 모델
   Services/
-    DatabaseService.cs     SQLite 저장소(직원, 팀, 근무표, 색, 설정). 표 만들기와 기본 팀·직원 채우기는 한 트랜잭션
+    DatabaseService.cs     SQLite 저장소(직원, 팀, 근무표, 색, 설정). 표 만들기와 기본 팀 채우기는 한 트랜잭션
     Errors/                오류 객체(AppError)와 기능별 오류 코드
     Logging/               일정량만 보관하는 진단 로그
     Excel/                 월간 근무표 엑셀 입출력

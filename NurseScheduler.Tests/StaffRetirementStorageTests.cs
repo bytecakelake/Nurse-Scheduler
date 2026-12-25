@@ -41,7 +41,7 @@ public class StaffRetirementStorageTests : IDisposable
             Assert.Null(first.RetireStaff(3, 2026, 12));
         }
 
-        using var second = TestRosters.OpenWithStaff(_path);
+        using var second = new DatabaseService(_path);
         Assert.Equal(202612, second.GetAllStaff().Single(s => s.Id == 3).LastWorkMonth);
         Assert.Equal(9, second.GetAllStaff().Count(s => s.LastWorkMonth is null));
         Assert.Equal(202612, Query<int>("SELECT LastWorkMonth FROM StaffMemberEntity WHERE Id = 3").Single());

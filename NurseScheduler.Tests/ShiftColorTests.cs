@@ -344,10 +344,10 @@ public class ShiftColorTests : IDisposable
             raw.Execute("DROP TABLE ShiftColorEntity");
         }
 
-        using var upgraded = TestRosters.OpenWithStaff(path);
+        using var upgraded = new DatabaseService(path);
 
         Assert.Empty(upgraded.GetShiftColors());
-        Assert.NotEmpty(upgraded.GetAllStaff());
+        Assert.Equal(10, upgraded.GetAllStaff().Count);
         Assert.Single(upgraded.GetWantedOffs(Year, Month));
         Assert.Single(upgraded.GetSavedSchedule(Year, Month));
         upgraded.SetShiftColor(ShiftCodes.Mid, Rgb("#112233"));
