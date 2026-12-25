@@ -191,8 +191,27 @@ public sealed class DiagnosticLogTests : IDisposable
     [Fact]
     public async Task TwoWritersOnOneFolderLoseNothingAndNeverMixLines()
     {
-        using var a = Open();
-        using var b = Open();
+        // 상대가 파일을 잡고 있어 열지 못하면 정해진 횟수만 다시 시도하고 버리는 것이 로그의 약속이다.
+        // 이 시험은 그 횟수를 PC 속도에 맡기지 않고, 기다리는 쪽이 상대가 파일을 잡지 않은 때에만 다시 시도하게 한다.
+        // b는 a가 다 쓸 때까지 쉬고, a는 b가 쉬거나 다 쓸 때까지 쉰다. 서로를 기다리지 않으므로 멈추지 않는다.
+        // 30초는 시험이 멈추지 않게 하는 안전장치일 뿐이고, 정상일 때는 조건이 맞는 순간 바로 돌아온다.
+        var guard = TimeSpan.FromSeconds(30);
+        using var allQueued = new ManualResetEventSlim();
+        bool bResting = false;
+        DiagnosticLog? b = null;
+        using var a = Open(sleep: _ =>
+        {
+            allQueued.Wait(guard);
+            SpinWait.SpinUntil(() => Volatile.Read(ref bResting) || b!.Flush(TimeSpan.Zero), guard);
+        });
+        b = Open(sleep: _ =>
+        {
+            Volatile.Write(ref bResting, true);
+            allQueued.Wait(guard);
+            a.Flush(guard);
+            Volatile.Write(ref bResting, false);
+        });
+        using var disposeB = b;
         async Task Write(DiagnosticLog log, string who) => await Task.Run(() =>
         {
             for (int i = 0; i < 300; i++)
@@ -202,6 +221,7 @@ public sealed class DiagnosticLogTests : IDisposable
         });
 
         await Task.WhenAll(Write(a, "a"), Write(b, "b"));
+        allQueued.Set();
         Assert.True(a.Flush());
         Assert.True(b.Flush());
 
