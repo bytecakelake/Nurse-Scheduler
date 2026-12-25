@@ -120,7 +120,7 @@ public class ViewModelTests : IDisposable
 
         Assert.True(prompt.IsOpen);
         Assert.Equal("직원을 삭제할까요?", prompt.Title);
-        Assert.Equal($"'{target.Name}'의 희망 휴무와\n저장된 모든 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?", prompt.Message);
+        Assert.Equal($"'{target.Name}'의 희망 휴무와\n저장된 2개 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?", prompt.Message);
         Assert.Equal("삭제", prompt.AcceptLabel);
         Assert.Equal(count, _dbService.GetAllStaff().Count); // 묻는 동안에는 아무것도 지우지 않았다.
 

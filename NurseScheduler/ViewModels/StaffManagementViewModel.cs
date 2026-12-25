@@ -228,9 +228,11 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
+        int savedMonths = _databaseService.GetSavedMonthsOf(staff.Id).Count;
+        string records = savedMonths > 0 ? $"저장된 {savedMonths}개 달의 근무 기록" : "저장된 근무 기록";
         if (!await _prompt.AskAsync(
             "직원을 삭제할까요?",
-            $"'{staff.Name}'의 희망 휴무와\n저장된 모든 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?",
+            $"'{staff.Name}'의 희망 휴무와\n{records}도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?",
             "삭제"))
         {
             return;

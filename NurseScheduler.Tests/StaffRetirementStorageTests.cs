@@ -77,6 +77,64 @@ public class StaffRetirementStorageTests : IDisposable
     }
 
     [Fact]
+    public void Update_ChangesOnlyNameRoleTeamAndMaxDays_AndLeavesTheStoredLastMonthAlone()
+    {
+        using var db = new DatabaseService(_path);
+        var loaded = db.GetAllStaff().First(s => s.Role == NurseRole.General && s.TeamId == 1);
+        Assert.Null(db.RetireStaff(loaded.Id, 2026, 12)); // 고치는 화면이 사람을 읽은 뒤에 퇴사 처리한다.
+
+        loaded.Name = "고친이름";
+        loaded.Role = NurseRole.Newbie;
+        loaded.TeamId = 2;
+        loaded.MaxConsecutiveDays = 3;
+        Assert.Null(db.UpdateStaff(loaded));
+
+        var stored = db.GetAllStaff().Single(s => s.Id == loaded.Id);
+        Assert.Equal(("고친이름", NurseRole.Newbie, 2, 3), (stored.Name, stored.Role, stored.TeamId, stored.MaxConsecutiveDays));
+        Assert.Equal(202612, stored.LastWorkMonth);
+    }
+
+    [Fact]
+    public void Update_OfSomeoneReinstatedMeanwhile_DoesNotRetireThemAgain()
+    {
+        using var db = new DatabaseService(_path);
+        Assert.Null(db.RetireStaff(3, 2026, 12));
+        var loaded = db.GetAllStaff().Single(s => s.Id == 3); // 퇴사한 직원을 읽어 고치기 시작한다.
+        Assert.Null(db.ReinstateStaff(3));
+
+        loaded.Name = "고친이름";
+        Assert.Null(db.UpdateStaff(loaded));
+
+        var stored = db.GetAllStaff().Single(s => s.Id == 3);
+        Assert.Equal("고친이름", stored.Name);
+        Assert.Null(stored.LastWorkMonth);
+    }
+
+    [Fact]
+    public void Update_OfAPersonWhoIsGone_SaysNotFoundAndRecreatesNobody()
+    {
+        using var db = new DatabaseService(_path);
+        var loaded = db.GetAllStaff().First();
+        int count = db.GetAllStaff().Count;
+        Assert.Null(db.RetireStaff(loaded.Id, 2026, 1));
+        Assert.Null(db.DeleteStaff(loaded.Id));
+
+        Assert.Equal(StaffErrors.NotFoundCode, db.UpdateStaff(loaded)?.Code);
+        Assert.Equal(count - 1, db.GetAllStaff().Count);
+    }
+
+    [Fact]
+    public void Add_AlwaysCreatesSomeoneWhoWorks_EvenIfTheGivenPersonHasALastMonth()
+    {
+        using var db = new DatabaseService(_path);
+        var added = new StaffMemberEntity { Name = "새사람", TeamId = 1, LastWorkMonth = 202601 };
+
+        Assert.Null(db.AddStaff(added));
+
+        Assert.Null(db.GetAllStaff().Single(s => s.Name == "새사람").LastWorkMonth);
+    }
+
+    [Fact]
     public void Retire_KeepsEverythingElseOfThePersonAndNobodyElse()
     {
         using var db = new DatabaseService(_path);

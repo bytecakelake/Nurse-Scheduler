@@ -153,7 +153,7 @@ public class DatabaseService : IDisposable
     public List<StaffMemberEntity> GetStaffWorkingIn(int year, int month) =>
         StaffRoster.WorkingIn(GetAllStaff(), year, month);
 
-    /// <summary>직원을 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
+    /// <summary>직원을 재직 중으로 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
     public AppError? AddStaff(StaffMemberEntity staff)
     {
         if (!TeamExists(staff.TeamId))
@@ -161,19 +161,36 @@ public class DatabaseService : IDisposable
             return TeamErrors.NotFound(staff.TeamId);
         }
 
+        staff.LastWorkMonth = null;
         _db.Table<StaffMemberEntity>().Add(staff);
         return null;
     }
 
-    /// <summary>직원을 고친다. 팀이 없으면 고치지 않고 오류를 돌려준다.</summary>
+    /// <summary>
+    /// 직원의 이름, 역할, 팀, 최대 연속 근무일만 고친다. 저장된 마지막 근무 달은 건드리지 않는다(<see cref="RetireStaff"/>와 <see cref="ReinstateStaff"/>만 바꾼다).
+    /// 팀이 없거나 직원이 없으면 고치지 않고 오류를 돌려준다.
+    /// </summary>
     public AppError? UpdateStaff(StaffMemberEntity staff)
     {
+        using var transaction = _db.BeginTransaction();
+
         if (!TeamExists(staff.TeamId))
         {
             return TeamErrors.NotFound(staff.TeamId);
         }
 
-        _db.Table<StaffMemberEntity>().Update(staff);
+        var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
+        if (stored is null)
+        {
+            return StaffErrors.NotFound(staff.Id);
+        }
+
+        stored.Name = staff.Name;
+        stored.Role = staff.Role;
+        stored.TeamId = staff.TeamId;
+        stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
+        _db.Table<StaffMemberEntity>().Update(stored);
+        transaction.Commit();
         return null;
     }
 

@@ -16,8 +16,6 @@ public static class StaffRoster
     /// <summary>마지막 근무 달로 정할 수 있는 달인지(1~9999년, 1~12월).</summary>
     public static bool IsValidMonth(int year, int month) => year is >= 1 and <= 9999 && month is >= 1 and <= 12;
 
-    public static (int Year, int Month) NextMonth(int year, int month) => month == 12 ? (year + 1, 1) : (year, month + 1);
-
     /// <summary>그 달에 일하는지. 마지막 근무 달이 없거나 그 달이 마지막 근무 달 이전이면 일한다.</summary>
     public static bool WorksIn(StaffMemberEntity staff, int year, int month) =>
         staff.LastWorkMonth is not { } last || MonthKey(year, month) <= last;

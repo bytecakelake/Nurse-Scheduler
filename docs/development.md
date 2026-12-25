@@ -36,7 +36,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 스케줄링 규칙은 Avalonia 화면과 저장 코드에 두지 않습니다. 화면은 상태와 명령만 보여 주고 솔버·저장 규칙을 다시 구현하지 않습니다.
 - 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
 - 만든 근무표는 규칙 검사기를 통과한 것만 저장하고, 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않습니다. 솔버의 중간 결과는 화면에만 보이고 저장하지 않습니다. 근무표 교체는 한 트랜잭션으로 처리합니다.
-- 퇴사는 직원의 `LastWorkMonth`(연 × 100 + 월, 비어 있으면 재직)로 표현하고, 누가 어느 달에 일하는지는 `Models/StaffRoster`만 정합니다. 직원 목록을 쓰는 새 코드는 `GetAllStaff()`를 그대로 쓰지 않고 `StaffRoster.WorkingIn`(`ScheduleRequest.WorkingStaff`, `DatabaseService.GetStaffWorkingIn`)이나 저장된 줄이 있는 직원까지 담는 `InRoster`를 거칩니다. 엔진의 미리 보는 날은 다음 달에 일하지 않는 직원을 쉬는 것으로 둡니다. 재직 중인 직원의 삭제는 `DatabaseService.DeleteStaff`가 막으므로 화면에 같은 검사를 다시 두지 않습니다.
+- 퇴사는 직원의 `LastWorkMonth`(연 × 100 + 월, 비어 있으면 재직)로 표현하고, 누가 어느 달에 일하는지는 `Models/StaffRoster`만 정합니다. 직원 목록을 쓰는 새 코드는 `GetAllStaff()`를 그대로 쓰지 않고 `StaffRoster.WorkingIn`(`ScheduleRequest.WorkingStaff`, `DatabaseService.GetStaffWorkingIn`)이나 저장된 줄이 있는 직원까지 담는 `InRoster`를 거칩니다. 엔진의 미리 보는 날은 다음 달에 일하지 않는 직원을 쉬는 것으로 둡니다. 재직 중인 직원의 삭제는 `DatabaseService.DeleteStaff`가 막습니다. 직원 화면도 묻기 전에 같은 오류를 보여 주지만, 규칙은 저장 쪽에서 지킵니다. 마지막 근무 달은 `RetireStaff`와 `ReinstateStaff`만 바꾸며, `AddStaff`와 `UpdateStaff`는 건드리지 않습니다.
 - 직원은 팀을 번호(`StaffMemberEntity.TeamId`)로 가리킵니다. 팀 표(`TeamEntity`)는 `DatabaseService`가 처음 열 때 1팀과 2팀으로 채웁니다. 열기는 `BEGIN IMMEDIATE`로 쓰기 잠금을 먼저 잡고 제한 시간까지 기다립니다. 읽다가 쓰기로 올리는 방식은 기다리지 않고 바로 `database is locked`로 실패하므로 바꾸지 않습니다. 팀의 순서는 번호(만든 순서)이고, 팀 번호만으로 입력이 같은지 비교합니다. 이름은 결과와 무관합니다. 팀 이름은 사용자 글자라 로그에 남기지 않고, 엑셀에는 수식이 아닌 문자열 칸으로 씁니다.
 - 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
