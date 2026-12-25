@@ -31,6 +31,8 @@ public class ErrorObjectTests
             "근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 저장된 근무표도 읽지 못해 화면을 비웠습니다. (원인: 원본 예외)" },
         { "storage.delete-staff-failed", StorageErrors.DeleteStaffFailed(7, "김수간", Cause),
             "'김수간'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 원본 예외)" },
+        { "storage.save-wanted-off-failed", StorageErrors.SaveWantedOffFailed(7, "김수간", 2026, 5, 12, Cause),
+            "'김수간'의 5월 12일 희망 휴무를 저장하지 못했습니다. 칸은 저장된 값 그대로입니다. (원인: 원본 예외)" },
         { "settings.save-failed", SettingsErrors.SaveFailed(AppSettings.TableDensityName, Cause),
             "표 밀도 설정을 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 화면의 값은 바꾸지 않았습니다. (원인: 원본 예외)" },
         { "settings.invalid-value", SettingsErrors.InvalidValue(AppSettings.WorkersName, ["CPU 작업 수는 1~4 사이여야 합니다(지금 9)."]),
@@ -100,6 +102,10 @@ public class ErrorObjectTests
         { "staff.not-found", StaffErrors.NotFound(7), "간호사를 찾을 수 없습니다. 다른 곳에서 삭제되었는지 확인해 주세요." },
         { "staff.last-work-month-invalid", StaffErrors.LastWorkMonthInvalid(7, 2026, 13), "2026년 13월은 마지막 근무 달로 정할 수 없습니다. 1~9999년의 1~12월 중에서 골라 주세요." },
         { "staff.delete-active", StaffErrors.DeleteActive(7, "김수간"), "'김수간'은(는) 재직 중이라 삭제할 수 없습니다. 먼저 퇴사 처리한 뒤에 삭제해 주세요." },
+        { "staff.save-failed", StaffErrors.SaveFailed(Cause),
+            "직원 정보를 저장하지 못했습니다. 아무것도 바꾸지 않았습니다. 저장 공간과 파일 권한을 확인하고 다른 프로그램이 데이터를 쓰고 있지 않은지 본 뒤 다시 저장해 주세요. (원인: 원본 예외)" },
+        { "team.save-failed", TeamErrors.SaveFailed(Cause),
+            "팀을 저장하지 못했습니다. 아무것도 바꾸지 않았습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 저장해 주세요. (원인: 원본 예외)" },
         { "team.name-missing", TeamErrors.NameMissing(), "팀 이름을 입력해 주세요." },
         { "team.name-too-long", TeamErrors.NameTooLong(31, 30), "팀 이름은 30자 이하여야 합니다." },
         { "team.name-invalid", TeamErrors.NameInvalid(), "팀 이름에는 줄바꿈 같은 제어 문자를 쓸 수 없습니다." },
@@ -131,6 +137,17 @@ public class ErrorObjectTests
 
         Assert.Equal(defined.Count, defined.Distinct().Count());
         Assert.Equal(defined.Order(), AllErrors().Select(row => (string)row[0]).Distinct().Order());
+    }
+
+    [Fact]
+    public void SaveWantedOffFailure_LogsTheIdsAndTheDayButNotTheName()
+    {
+        var error = StorageErrors.SaveWantedOffFailed(7, "김수간", 2026, 5, 12, Cause);
+
+        Assert.Equal(7u, error.Log["staffId"]);
+        Assert.Equal(12, error.Log["day"]);
+        Assert.DoesNotContain("김수간", error.Log.Values.Select(v => v.ToString()));
+        Assert.Same(Cause, error.Cause);
     }
 
     [Fact]

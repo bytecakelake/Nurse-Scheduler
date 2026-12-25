@@ -325,11 +325,120 @@ public class DatabaseService : IDisposable
         return null;
     }
 
+    /// <summary>
+    /// 팀 추가, 이름 바꾸기, 지우기를 한 트랜잭션으로 저장한다. <paramref name="edits"/>는 저장 뒤의 지우지 않은 팀 전부이고(순서는 상관없다),
+    /// 번호가 있는 항목은 그 팀의 새 이름, 번호가 없는 항목은 새 팀이다. 목록에 없는 팀은 지운다.
+    /// 규칙은 <see cref="AddTeam"/>, <see cref="RenameTeam"/>, <see cref="DeleteTeam"/>과 같고, 이름은 저장한 뒤의 모습으로 겹치는지 본다.
+    /// 그래서 두 팀의 이름을 맞바꾸거나 지우는 팀의 이름을 새 팀이 바로 쓸 수 있다. 하나라도 어긋나거나 저장소가 거부하면 아무것도 바뀌지 않는다.
+    /// </summary>
+    public AppError? SaveTeams(IReadOnlyList<TeamEdit> edits)
+    {
+        try
+        {
+            using var transaction = _db.BeginTransaction();
+
+            var teams = GetSelectableTeams();
+            var names = edits.Select(e => e.Name.Trim()).ToList();
+            foreach (string name in names)
+            {
+                if (ValidateTeamNameText(name) is { } nameError)
+                {
+                    return nameError;
+                }
+            }
+
+            var kept = new HashSet<int>();
+            foreach (var edit in edits.Where(e => e.Id is not null))
+            {
+                if (teams.All(t => t.Id != edit.Id) || !kept.Add(edit.Id!.Value))
+                {
+                    return TeamErrors.NotFound(edit.Id!.Value);
+                }
+            }
+
+            for (int i = 0; i < names.Count; i++)
+            {
+                for (int j = i + 1; j < names.Count; j++)
+                {
+                    if (string.Equals(names[i], names[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        return TeamErrors.NameTaken(names[j], edits[i].Id ?? 0);
+                    }
+                }
+            }
+
+            var removed = teams.Where(t => !kept.Contains(t.Id)).ToList();
+            if (edits.Count == 0)
+            {
+                return teams.Count == 0 ? TeamErrors.NotFound(0) : TeamErrors.LastTeam(teams[0].Id, teams[0].Name);
+            }
+
+            foreach (var team in removed)
+            {
+                int activeCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == team.Id && s.LastWorkMonth == null);
+                if (activeCount > 0)
+                {
+                    return TeamErrors.HasStaff(team.Id, team.Name, activeCount);
+                }
+            }
+
+            foreach (var team in removed)
+            {
+                if (IsKeptWhenDeleted(team.Id))
+                {
+                    team.IsDeleted = true;
+                    _db.Table<TeamEntity>().Update(team);
+                }
+                else
+                {
+                    _db.Table<TeamEntity>().Where(t => t.Id == team.Id).ExecuteDelete();
+                }
+            }
+
+            for (int i = 0; i < edits.Count; i++)
+            {
+                if (edits[i].Id is { } id)
+                {
+                    var team = teams.First(t => t.Id == id);
+                    if (team.Name != names[i])
+                    {
+                        team.Name = names[i];
+                        _db.Table<TeamEntity>().Update(team);
+                    }
+                }
+                else
+                {
+                    _db.Table<TeamEntity>().Add(new TeamEntity { Name = names[i] });
+                }
+            }
+
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return TeamErrors.SaveFailed(e);
+        }
+    }
+
     // 엑셀(XML)에 쓸 수 없는 글자: 제어 문자(줄바꿈 포함), 짝이 없는 대리 글자(읽으면 U+FFFD), 문자가 아닌 U+FFFE·U+FFFF.
     private static bool HasUnwritableCharacter(string text) =>
         text.EnumerateRunes().Any(rune => Rune.IsControl(rune) || rune.Value is 0xFFFD or 0xFFFE or 0xFFFF);
 
     private static AppError? ValidateTeamName(string name, IReadOnlyList<TeamEntity> teams, int? exceptTeamId)
+    {
+        if (ValidateTeamNameText(name) is { } error)
+        {
+            return error;
+        }
+
+        string trimmed = name.Trim();
+        var same = FindSameName(teams, trimmed, exceptTeamId);
+        return same is null ? null : TeamErrors.NameTaken(trimmed, same.Id);
+    }
+
+    // 이름 한 개만 보고 알 수 있는 오류: 비었음, 너무 김, 쓸 수 없는 글자.
+    private static AppError? ValidateTeamNameText(string name)
     {
         string trimmed = name.Trim();
         if (trimmed.Length == 0)
@@ -342,13 +451,7 @@ public class DatabaseService : IDisposable
             return TeamErrors.NameTooLong(trimmed.Length, TeamEntity.MaxNameLength);
         }
 
-        if (HasUnwritableCharacter(trimmed))
-        {
-            return TeamErrors.NameInvalid();
-        }
-
-        var same = FindSameName(teams, trimmed, exceptTeamId);
-        return same is null ? null : TeamErrors.NameTaken(trimmed, same.Id);
+        return HasUnwritableCharacter(trimmed) ? TeamErrors.NameInvalid() : null;
     }
 
     // 같은 이름(대소문자 무시)의 팀을 찾는다. 지운 팀의 이름은 다시 쓸 수 있으므로 부르는 쪽이 지우지 않은 팀만 넘긴다.

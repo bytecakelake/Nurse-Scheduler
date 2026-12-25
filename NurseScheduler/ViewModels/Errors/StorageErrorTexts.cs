@@ -12,6 +12,8 @@ public static class StorageErrorTexts
             $"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{Shown((StorageErrors.ShownAfterSaveFailure)error.Screen["shown"])} (원인: {error.Cause?.Message})",
         StorageErrors.DeleteStaffFailedCode =>
             $"'{error.Screen["staffName"]}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {error.Cause?.Message})",
+        StorageErrors.SaveWantedOffFailedCode =>
+            $"'{error.Screen["staffName"]}'의 {error.Screen["month"]}월 {error.Screen["day"]}일 희망 휴무를 저장하지 못했습니다. 칸은 저장된 값 그대로입니다. (원인: {error.Cause?.Message})",
         _ => null,
     };
 

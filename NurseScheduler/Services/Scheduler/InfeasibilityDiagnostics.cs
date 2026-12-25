@@ -30,33 +30,20 @@ public static class InfeasibilityDiagnostics
         {
             string teamName = TeamRoster.Label(team, teams);
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
-            var leaders = members.Where(s => s.Role == NurseRole.Leader).ToList();
-            var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
-            // 1. 팀 인원: 매일 낮·저녁·밤에 1명씩
+            // 1~3. 팀 인원, 역할 구성, 근무 용량
+            foreach (var issue in StaffingIssues(team, teams, members, days, minOff, maxOff))
+            {
+                issues.Add(issue.Text);
+            }
+
             if (members.Count < 3)
             {
-                issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다." +
-                           (team.IsDeleted ? DeletedTeamAdvice()
-                            : members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요(지난 근무표는 그대로 남습니다)." : string.Empty));
                 continue;
             }
 
-            // 2. 리더는 저녁 근무를 하지 않는다
-            if (nonLeaders.Count == 0)
-            {
-                issues.Add($"[{teamName} 역할 구성] {teamName}에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다.");
-            }
-
-            // 3. 팀 근무 용량: 휴무를 전 직원에게 고르게 나누면 1인당 근무 상한이 정해진다.
-            int needed = 3 * days;
-            int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, s.MaxConsecutiveDays)));
-            if (capacity < needed)
-            {
-                issues.Add($"[{teamName} 근무 인원 부족] {teamName}에서는 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
-                           $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
-                           (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요."));
-            }
+            var leaders = members.Where(s => s.Role == NurseRole.Leader).ToList();
+            var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
             // 4. 팀 밤 근무: 리더가 4회씩, 나머지는 이 팀의 추가 밤 근무자만 맡는다.
             int leaderNights = leaders.Count * 4;
@@ -129,6 +116,56 @@ public static class InfeasibilityDiagnostics
         return (issues.Count == 0, issues);
     }
 
+    /// <summary>
+    /// 팀에 사람이 모자라 생기는 사전 점검 결과(팀 인원, 역할 구성, 근무 용량)를 팀마다 돌려준다. 직원 화면이 팀 옆에 표시를 붙이는 데 쓰며,
+    /// 새 규칙은 없고 <see cref="PreValidate"/>가 쓰는 같은 점검이다.
+    /// </summary>
+    public static List<TeamStaffingIssue> TeamStaffing(ScheduleRequest request)
+    {
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        var staff = request.WorkingStaff;
+        var teams = request.MonthTeams;
+        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
+        return [.. teams.SelectMany(team => StaffingIssues(team, teams, staff.Where(s => s.TeamId == team.Id).ToList(), days, minOff, maxOff))];
+    }
+
+    // 팀 인원이 3명 미만이면 다른 점검은 의미가 없으므로 그것 하나만 돌려준다.
+    private static List<TeamStaffingIssue> StaffingIssues(TeamEntity team, IReadOnlyList<TeamEntity> teams, List<StaffMemberEntity> members, int days, int minOff, int maxOff)
+    {
+        string teamName = TeamRoster.Label(team, teams);
+        var found = new List<TeamStaffingIssue>();
+
+        // 1. 팀 인원: 매일 낮·저녁·밤에 1명씩
+        if (members.Count < 3)
+        {
+            found.Add(new TeamStaffingIssue(team.Id, "인력 부족",
+                $"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다." +
+                (team.IsDeleted ? DeletedTeamAdvice()
+                 : members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요(지난 근무표는 그대로 남습니다)." : string.Empty)));
+            return found;
+        }
+
+        // 2. 리더는 저녁 근무를 하지 않는다
+        if (members.All(s => s.Role == NurseRole.Leader))
+        {
+            found.Add(new TeamStaffingIssue(team.Id, "역할 구성",
+                $"[{teamName} 역할 구성] {teamName}에 리더만 있습니다. 리더는 저녁(E) 근무를 하지 않으므로 저녁 근무자를 배정할 수 없습니다."));
+        }
+
+        // 3. 팀 근무 용량: 휴무를 전 직원에게 고르게 나누면 1인당 근무 상한이 정해진다.
+        int needed = 3 * days;
+        int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, s.MaxConsecutiveDays)));
+        if (capacity < needed)
+        {
+            found.Add(new TeamStaffingIssue(team.Id, "근무 인원 부족",
+                $"[{teamName} 근무 인원 부족] {teamName}에서는 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
+                $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
+                (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.")));
+        }
+
+        return found;
+    }
+
     // 지운 팀으로는 직원을 옮길 수 없다(저장소가 거절한다). 직원의 팀과 마지막 근무 달은 직원 화면에서 바꾼다.
     private static string DeletedTeamAdvice() =>
         " 이 팀은 삭제했지만 이번 달에도 일하는 직원이 있습니다. 직원을 다른 팀으로 옮기거나, 마지막 근무 달을 이번 달보다 앞으로 바꾸거나, " +
@@ -153,3 +190,6 @@ public static class InfeasibilityDiagnostics
         return starts.Count > 0 && starts.Any(p => starts.Any(q => q >= p + 4));
     }
 }
+
+/// <summary>팀 하나에 사람이 모자라다는 사전 점검 결과. <see cref="Title"/>은 짧은 이름, <see cref="Text"/>는 사전 점검 문장 전체다.</summary>
+public sealed record TeamStaffingIssue(int TeamId, string Title, string Text);

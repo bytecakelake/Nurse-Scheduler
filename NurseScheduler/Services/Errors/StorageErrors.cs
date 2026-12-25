@@ -7,6 +7,7 @@ public static class StorageErrors
 {
     public const string SaveRosterFailedCode = "storage.save-roster-failed";
     public const string DeleteStaffFailedCode = "storage.delete-staff-failed";
+    public const string SaveWantedOffFailedCode = "storage.save-wanted-off-failed";
 
     /// <summary>근무표를 저장하고 난 뒤 화면에 남은 것.</summary>
     public enum ShownAfterSaveFailure
@@ -31,5 +32,12 @@ public static class StorageErrors
         new(DeleteStaffFailedCode,
             screen: AppError.Values(("staffName", staffName)),
             log: AppError.Values(("staffId", staffId)),
+            cause: cause);
+
+    /// <summary>희망 휴무 한 칸을 저장하지 못했다. 칸은 저장된 값 그대로다.</summary>
+    public static AppError SaveWantedOffFailed(uint staffId, string staffName, int year, int month, int day, Exception cause) =>
+        new(SaveWantedOffFailedCode,
+            screen: AppError.Values(("staffName", staffName), ("month", month), ("day", day)),
+            log: AppError.Values(("staffId", staffId), ("year", year), ("month", month), ("day", day)),
             cause: cause);
 }

@@ -17,6 +17,7 @@ public static class TeamErrorTexts
         TeamErrors.LastTeamCode => $"마지막 남은 팀('{error.Screen["teamName"]}')은 삭제할 수 없습니다. 근무표에는 팀이 하나 이상 있어야 합니다.",
         TeamErrors.RestoreNameTakenCode =>
             $"'{error.Screen["staffName"]}'을(를) 되돌릴 수 없습니다. 삭제한 팀의 이름('{error.Screen["teamName"]}')을 다른 팀이 쓰고 있습니다. 그 팀의 이름을 바꾼 뒤 다시 되돌려 주세요.",
+        TeamErrors.SaveFailedCode => $"팀을 저장하지 못했습니다. 아무것도 바꾸지 않았습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 저장해 주세요. (원인: {error.Cause?.Message})",
         _ => null,
     };
 }

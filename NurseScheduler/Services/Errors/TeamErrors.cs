@@ -1,3 +1,5 @@
+using System;
+
 namespace NurseScheduler.Services.Errors;
 
 /// <summary>팀을 만들고 고치고 지우다 난 오류의 코드와 값. 문구는 <c>ViewModels/Errors/TeamErrorTexts.cs</c>가 만든다. 로그용 값에는 팀 이름 대신 번호만 담는다.</summary>
@@ -11,6 +13,7 @@ public static class TeamErrors
     public const string HasStaffCode = "team.has-staff";
     public const string LastTeamCode = "team.last-team";
     public const string RestoreNameTakenCode = "team.restore-name-taken";
+    public const string SaveFailedCode = "team.save-failed";
 
     public static AppError NameMissing() => new(NameMissingCode);
 
@@ -48,4 +51,8 @@ public static class TeamErrors
         new(RestoreNameTakenCode,
             screen: AppError.Values(("teamName", teamName), ("staffName", staffName)),
             log: AppError.Values(("teamId", teamId), ("existingTeamId", existingTeamId), ("staffId", staffId)));
+
+    /// <summary>저장소가 팀 변경을 거부했다. 한 트랜잭션이므로 아무것도 바뀌지 않았다.</summary>
+    public static AppError SaveFailed(Exception cause) =>
+        new(SaveFailedCode, cause: cause);
 }
