@@ -26,15 +26,17 @@ public static class GenerationLog
     private static void WriteCore(DiagnosticLog log, ScheduleRequest request, ScheduleResult result, TimeSpan duration)
     {
         string outcome = Outcome(result);
+        var working = request.WorkingStaff;
+        var workingIds = working.Select(s => s.Id).ToHashSet();
         (string, object?)[] values =
         [
             ("outcome", outcome),
             ("year", request.Year),
             ("month", request.Month),
-            ("staff", request.StaffMembers.Count),
-            ("teams", TeamRoster.Resolve(request.Teams, request.StaffMembers).Count),
-            ("wantedOff", request.WantedRequests.Count(w => w.Year == request.Year && w.Month == request.Month)),
-            ("extraNight", request.LeaderNightDelegates.Count),
+            ("staff", working.Count),
+            ("teams", TeamRoster.Resolve(request.Teams, working).Count),
+            ("wantedOff", request.WantedRequests.Count(w => w.Year == request.Year && w.Month == request.Month && workingIds.Contains(w.StaffMemberId))),
+            ("extraNight", request.LeaderNightDelegates.Count(workingIds.Contains)),
             ("fairness", request.Options.FairnessEffort),
             ("workers", CpSatSolverSettings.ResolveWorkers(request.Options, Environment.ProcessorCount)),
             ("seed", CpSatSolverSettings.ResolveSeed(request)),

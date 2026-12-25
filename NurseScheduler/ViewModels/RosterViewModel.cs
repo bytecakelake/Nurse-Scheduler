@@ -311,7 +311,7 @@ public partial class RosterViewModel : ViewModelBase
     private void UpdateAdditionalStaffCount()
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
-        int leaderCount = StaffList.Count(staff => staff.Role == NurseRole.Leader);
+        int leaderCount = WorkingStaff(SelectedYear, SelectedMonth).Count(staff => staff.Role == NurseRole.Leader);
         AdditionalNightShiftCount = Math.Max(0, (daysInMonth * Teams.Count) - (leaderCount * 4));
         RequiredAdditionalStaffCount = (int)Math.Ceiling(AdditionalNightShiftCount / 15d);
         SelectedNightDelegateCount = NightDelegateList.Count(item => item.IsSelected);
@@ -332,25 +332,60 @@ public partial class RosterViewModel : ViewModelBase
 
         _reloadPending = false;
 
-        var staff = _databaseService.GetAllStaff();
-        StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+        StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetAllStaff());
         Teams = _databaseService.GetTeams();
-
-        // 추가 밤 근무자 선택(일반·신규 직원)은 앱을 실행하는 동안 남아 있는 직원에 대해 유지하고, 새 직원은 선택한 채로 둔다.
-        var previousChoices = NightDelegateList.ToDictionary(item => item.Staff.Id, item => item.IsSelected);
-        var nonLeaders = staff.Where(s => s.Role != NurseRole.Leader).ToList();
-        var delegateItems = nonLeaders
-            .Select(s => new DelegateSelectionItem(s, isSelected: !previousChoices.TryGetValue(s.Id, out bool chosen) || chosen))
-            .ToList();
-        foreach (var item in delegateItems)
-        {
-            item.PropertyChanged += (_, _) => UpdateAdditionalStaffCount();
-        }
-        NightDelegateList = new ObservableCollection<DelegateSelectionItem>(delegateItems);
-        UpdateAdditionalStaffCount();
+        RebuildNightDelegates();
 
         LoadSavedSchedule();
         ShowFailureAgain();
+    }
+
+    // 퇴사한 직원까지 담은 StaffList에서 그 달에 일하는 직원만 고른다. 누가 일하는지는 StaffRoster가 정한다.
+    private List<StaffMemberEntity> WorkingStaff(int year, int month) => StaffRoster.WorkingIn(StaffList, year, month);
+
+    // 추가 밤 근무자 선택(일반·신규 직원)은 앱을 실행하는 동안 직원마다 기억하고, 새 직원은 선택한 채로 둔다.
+    // 목록에는 고른 달에 일하는 직원만 보이지만 기억은 그대로라, 달을 바꿨다 돌아와도 선택이 남는다.
+    private readonly Dictionary<uint, bool> _nightChoices = [];
+
+    private void RebuildNightDelegates()
+    {
+        foreach (var item in NightDelegateList)
+        {
+            _nightChoices[item.Staff.Id] = item.IsSelected;
+        }
+
+        var delegateItems = WorkingStaff(SelectedYear, SelectedMonth)
+            .Where(s => s.Role != NurseRole.Leader)
+            .Select(s => new DelegateSelectionItem(s, isSelected: _nightChoices.GetValueOrDefault(s.Id, true)))
+            .ToList();
+        foreach (var item in delegateItems)
+        {
+            item.PropertyChanged += (_, _) =>
+            {
+                _nightChoices[item.Staff.Id] = item.IsSelected;
+                UpdateAdditionalStaffCount();
+            };
+        }
+
+        NightDelegateList = new ObservableCollection<DelegateSelectionItem>(delegateItems);
+        UpdateAdditionalStaffCount();
+    }
+
+    // 달을 바꾸면 그 달에 일하는 직원으로 추가 밤 근무자 목록을 다시 만든다. 바쁜 동안에는 선택을 바꿀 수 없으므로 끝난 뒤 다시 불러올 때 만든다.
+    partial void OnSelectedYearChanged(int value)
+    {
+        if (!IsBusy)
+        {
+            RebuildNightDelegates();
+        }
+    }
+
+    partial void OnSelectedMonthChanged(int value)
+    {
+        if (!IsBusy)
+        {
+            RebuildNightDelegates();
+        }
     }
 
     // 만들기나 불러오기가 실패한 이유. 다른 탭에서 고치고 돌아와도 보이도록, 다시 만들거나 불러오거나 새로 고칠 때까지 남긴다.
@@ -394,7 +429,7 @@ public partial class RosterViewModel : ViewModelBase
     private void RefreshMonth()
     {
         _lastFailure = null;
-        UpdateAdditionalStaffCount();
+        RebuildNightDelegates();
         LoadSavedSchedule();
     }
 
@@ -475,7 +510,7 @@ public partial class RosterViewModel : ViewModelBase
     // 팀은 번호만 비교한다. 이름이 바뀌어도 모델과 규칙은 그대로이므로 결과는 쓸 수 있고, 화면의 이름만 새로 불러온다.
     private bool IsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff, IReadOnlyList<TeamEntity> teams)
     {
-        bool same = IsSameStaff(staff, _databaseService.GetAllStaff()) && IsSameTeams(teams, _databaseService.GetTeams());
+        bool same = IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month)) && IsSameTeams(teams, _databaseService.GetTeams());
         if (!same || !IsShowingCurrentTeams())
         {
             LoadStaffAndSetupMonth();
@@ -508,16 +543,17 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (StaffList.Count < MinimumStaff)
+        // 묻는 동안 바뀌지 않았는지 대답 뒤에 다시 보려고 달과 직원을 먼저 적어 둔다. 직원은 그 달에 일하는 사람만이다.
+        int year = SelectedYear;
+        int month = SelectedMonth;
+        var staff = WorkingStaff(year, month);
+
+        if (staff.Count < MinimumStaff)
         {
-            ShowError(GenerationErrors.TooFewStaff(StaffList.Count, MinimumStaff));
+            ShowError(GenerationErrors.TooFewStaff(staff.Count, MinimumStaff));
             return;
         }
 
-        // 묻는 동안 바뀌지 않았는지 대답 뒤에 다시 보려고 달과 직원을 먼저 적어 둔다.
-        int year = SelectedYear;
-        int month = SelectedMonth;
-        var staff = StaffList.ToList();
         var teams = Teams.ToList();
 
         // 솔버를 시작하기 전에 묻는다. 취소하면 화면도 저장된 근무표도 바꾸지 않는다.
@@ -554,7 +590,7 @@ public partial class RosterViewModel : ViewModelBase
             StaffMembers = staff,
             Teams = _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
             WantedRequests = GetWantedOffsWithNextMonth(year, month),
-            LeaderNightDelegates = SelectedNightDelegateIds(),
+            LeaderNightDelegates = SelectedNightDelegateIds(year, month),
             Carryover = _databaseService.GetCarryover(year, month, staff),
             RandomSeed = RandomSeed
         };
@@ -590,7 +626,7 @@ public partial class RosterViewModel : ViewModelBase
 
         // 계산하는 동안 입력이 바뀌었으면 결과는 지금 입력으로는 규칙을 어길 수 있으므로 쓰지 않는다. 저장된 근무표는 그대로다.
         GenerationErrors.ChangedInput changed = 0;
-        bool sameStaff = IsSameStaff(request.StaffMembers, _databaseService.GetAllStaff());
+        bool sameStaff = IsSameStaff(request.StaffMembers, _databaseService.GetStaffWorkingIn(year, month));
         if (!sameStaff)
         {
             changed |= GenerationErrors.ChangedInput.Staff;
@@ -611,7 +647,7 @@ public partial class RosterViewModel : ViewModelBase
             changed |= GenerationErrors.ChangedInput.WantedOffs;
         }
 
-        if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds()))
+        if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds(year, month)))
         {
             changed |= GenerationErrors.ChangedInput.NightDelegates;
         }
@@ -707,8 +743,12 @@ public partial class RosterViewModel : ViewModelBase
         return [.. _databaseService.GetWantedOffs(year, month), .. _databaseService.GetWantedOffs(following.Year, following.Month)];
     }
 
-    private HashSet<uint> SelectedNightDelegateIds() =>
-        NightDelegateList.Where(d => d.IsSelected).Select(d => d.Staff.Id).ToHashSet();
+    // 고른 달에 일하는 일반·신규 직원 중 추가 밤 근무자로 고른 사람.
+    private HashSet<uint> SelectedNightDelegateIds(int year, int month) =>
+        WorkingStaff(year, month)
+            .Where(s => s.Role != NurseRole.Leader && _nightChoices.GetValueOrDefault(s.Id, true))
+            .Select(s => s.Id)
+            .ToHashSet();
 
     private static bool IsSameWantedOffs(IEnumerable<WantedOffEntity> before, IEnumerable<WantedOffEntity> after) =>
         before.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()
@@ -737,8 +777,8 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
-        before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays))
-            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays)));
+        before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth))
+            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth)));
 
     // 팀의 번호가 같은지만 본다(팀은 번호 순서다).
     private static bool IsSameTeams(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>
@@ -767,7 +807,8 @@ public partial class RosterViewModel : ViewModelBase
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
 
-        foreach (var staff in StaffList)
+        // 그 달에 일하는 직원과, 퇴사를 나중에 입력했는데도 저장된 근무표에 줄이 있는 직원을 모두 보인다. 줄을 조용히 빼지 않는다.
+        foreach (var staff in StaffRoster.InRoster(StaffList, year, month, assignments.Keys))
         {
             var cells = new List<RosterCellViewModel>();
             for (int d = 1; d <= daysInMonth; d++)
@@ -875,13 +916,14 @@ public partial class RosterViewModel : ViewModelBase
     {
         var assignments = CurrentAssignments();
 
-        var delegates = nightWorkers ?? StaffList.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet();
-        var carryover = _databaseService.GetCarryover(ShownYear, ShownMonth, StaffList);
+        var shownStaff = RosterRows.Select(row => row.Staff).ToList();
+        var delegates = nightWorkers ?? shownStaff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet();
+        var carryover = _databaseService.GetCarryover(ShownYear, ShownMonth, shownStaff);
 
         var warnings = RosterValidator.ValidateRoster(
             ShownYear,
             ShownMonth,
-            StaffList,
+            shownStaff,
             assignments,
             wanted,
             delegates,
@@ -919,7 +961,7 @@ public partial class RosterViewModel : ViewModelBase
 
         try
         {
-            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, StaffList, CurrentAssignments(), Colors.Palette);
+            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, RosterRows.Select(row => row.Staff).ToList(), CurrentAssignments(), Colors.Palette);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -970,14 +1012,15 @@ public partial class RosterViewModel : ViewModelBase
         // 읽는 동안 고른 달이나 직원이 바뀌면 읽은 내용이 지금 화면과 맞지 않는다.
         int year = SelectedYear;
         int month = SelectedMonth;
-        var staff = StaffList.ToList();
+        var allStaff = StaffList.ToList();
+        var staff = WorkingStaff(year, month);
         var teams = Teams.ToList();
 
         RosterImportResult result;
         IsImporting = true;
         try
         {
-            result = await Task.Run(() => _excelService.ImportScheduleFromExcel(filePath, year, month, staff));
+            result = await Task.Run(() => _excelService.ImportScheduleFromExcel(filePath, year, month, allStaff));
         }
         catch (RosterImportException e)
         {

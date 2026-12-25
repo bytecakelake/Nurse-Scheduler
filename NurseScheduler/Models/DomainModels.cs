@@ -158,6 +158,18 @@ public class StaffMemberEntity
         set => field = Math.Clamp(value, 1, ConsecutiveDaysLimit);
     } = ConsecutiveDaysLimit;
 
+    /// <summary>
+    /// 마지막으로 근무하는 달(연 × 100 + 월, 예: 2026년 12월은 202612). 비어 있으면 재직 중이다.
+    /// 이 달까지는 근무표에 들어가고 그다음 달부터 빠진다. 누가 어느 달에 일하는지는 <see cref="StaffRoster"/>가 정한다.
+    /// </summary>
+    public int? LastWorkMonth { get; set; }
+
+    /// <summary>퇴사 처리했는지(마지막 근무 달이 정해져 있는지). 처리한 달이 아직 오지 않았어도 true다.</summary>
+    public bool IsRetired => LastWorkMonth is not null;
+
+    /// <summary>화면과 안내에 쓸 마지막 근무 달(예: 2026년 12월). 재직 중이면 비어 있다.</summary>
+    public string LastWorkMonthLabel => LastWorkMonth is { } key ? $"{key / 100}년 {key % 100}월" : string.Empty;
+
     public string RoleDisplayName => NurseNames.Role(Role);
 }
 
@@ -259,7 +271,14 @@ public class ScheduleRequest
 {
     public int Year { get; set; }
     public int Month { get; set; }
+
+    /// <summary>
+    /// 직원 목록. 퇴사한 직원이 섞여 있어도 되며, 엔진과 사전 점검은 <see cref="WorkingStaff"/>만 쓴다.
+    /// </summary>
     public List<StaffMemberEntity> StaffMembers { get; set; } = [];
+
+    /// <summary>이 요청의 달에 일하는 직원. 만들기, 사전 점검, 진단, 규칙 검사, 로그가 모두 이 목록을 쓴다.</summary>
+    public List<StaffMemberEntity> WorkingStaff => StaffRoster.WorkingIn(StaffMembers, Year, Month);
 
     /// <summary>
     /// 팀 목록(앞에 있는 팀이 먼저). 직원이 없는 팀도 담아야 사전 점검과 규칙 검사가 그 팀에 근무자가 없다고 알린다.

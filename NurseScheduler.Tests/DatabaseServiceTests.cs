@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
 using SQLite.Framework;
 using Xunit;
@@ -86,8 +87,10 @@ public class DatabaseServiceTests : IDisposable
         Assert.Equal("수정간호사", updated.Name);
         Assert.Equal(NurseRole.Leader, updated.Role);
 
-        // Delete
-        _dbService.DeleteStaff(added.Id);
+        // Delete: 재직 중인 직원은 지워지지 않고, 퇴사 처리한 뒤에 지워진다.
+        Assert.Equal(StaffErrors.DeleteActiveCode, _dbService.DeleteStaff(added.Id)!.Code);
+        Assert.NotNull(_dbService.GetAllStaff().FirstOrDefault(s => s.Id == added.Id));
+        _dbService.RemoveStaff(added.Id);
         var deleted = _dbService.GetAllStaff().FirstOrDefault(s => s.Id == added.Id);
         Assert.Null(deleted);
     }
