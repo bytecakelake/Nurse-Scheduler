@@ -23,9 +23,8 @@ public class DatabaseServiceTests : IDisposable
     }
 
     [Fact]
-    public void GetAllStaff_LimitsConsecutiveDaysSavedByOlderVersions()
+    public void GetAllStaff_LimitsConsecutiveDaysOutOfRange()
     {
-        // 예전 화면은 7일까지 저장할 수 있었다.
         using (var db = new SQLiteDatabase(new SQLiteOptionsBuilder(_testDbPath).Build()))
         {
             db.OpenConnection();
@@ -221,6 +220,7 @@ public class DatabaseServiceTests : IDisposable
             Assert.False(Path.GetFullPath(AppFolders.Data).StartsWith(Path.GetFullPath(install), StringComparison.OrdinalIgnoreCase), AppFolders.Data);
         }
 
+        Assert.True(Path.IsPathRooted(AppFolders.Data), AppFolders.Data);
         Assert.Equal(Path.Combine(AppFolders.Data, "logs"), DiagnosticLog.DefaultFolder());
     }
 

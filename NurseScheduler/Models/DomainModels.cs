@@ -142,7 +142,7 @@ public class StaffMemberEntity
     public const int ConsecutiveDaysLimit = 4;
 
     /// <summary>
-    /// 이 직원의 최대 연속 근무일. 상한보다 짧게만 정할 수 있으며, 범위를 벗어난 값(예전 버전이 저장한 5~7일)은 범위 안으로 맞춘다.
+    /// 이 직원의 최대 연속 근무일. 상한보다 짧게만 정할 수 있으며, 범위를 벗어난 값은 범위 안으로 맞춘다.
     /// </summary>
     public int MaxConsecutiveDays
     {

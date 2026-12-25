@@ -20,7 +20,7 @@ public class DatabaseService : IDisposable
         if (string.IsNullOrWhiteSpace(customPath))
         {
             Directory.CreateDirectory(AppFolders.Data);
-            _dbPath = Path.Combine(AppFolders.Data, "nurse_scheduler.db");
+            _dbPath = Path.Combine(AppFolders.Data, "roster.db");
         }
         else
         {
