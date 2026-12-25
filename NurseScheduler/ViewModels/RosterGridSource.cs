@@ -5,8 +5,8 @@ using NurseScheduler.Models;
 
 namespace NurseScheduler.ViewModels;
 
-/// <summary>격자 한 줄의 이름 칸. <see cref="Role"/>은 일반 직원이면 비어 있다.</summary>
-public readonly record struct GridRowLabel(string Team, string Name, string Role);
+/// <summary>격자 한 줄의 이름 칸. 팀 칸은 <see cref="TeamId"/>가 같은 이웃한 줄을 묶고(이름이 같은 팀도 따로), <see cref="Role"/>은 일반 직원이면 비어 있다.</summary>
+public readonly record struct GridRowLabel(int TeamId, string Team, string Name, string Role);
 
 /// <summary>합계 칸의 머리글. <see cref="ShiftCode"/>가 있으면 그 근무 색의 칸으로 보인다.</summary>
 public readonly record struct GridTotalHeader(string Text, string? ShiftCode);

@@ -10,6 +10,7 @@ public static class TeamErrors
     public const string NotFoundCode = "team.not-found";
     public const string HasStaffCode = "team.has-staff";
     public const string LastTeamCode = "team.last-team";
+    public const string RestoreNameTakenCode = "team.restore-name-taken";
 
     public static AppError NameMissing() => new(NameMissingCode);
 
@@ -30,7 +31,7 @@ public static class TeamErrors
     public static AppError NotFound(int teamId) =>
         new(NotFoundCode, log: AppError.Values(("teamId", teamId)));
 
-    /// <summary>직원이 남은 팀은 지울 수 없다. 직원을 다른 팀으로 옮긴 뒤에 지워야 한다.</summary>
+    /// <summary>재직 중인 직원이 남은 팀은 지울 수 없다. 직원을 퇴사 처리하거나 다른 팀으로 옮긴 뒤에 지워야 한다.</summary>
     public static AppError HasStaff(int teamId, string teamName, int staffCount) =>
         new(HasStaffCode,
             screen: AppError.Values(("teamName", teamName), ("staffCount", staffCount)),
@@ -41,4 +42,10 @@ public static class TeamErrors
         new(LastTeamCode,
             screen: AppError.Values(("teamName", teamName)),
             log: AppError.Values(("teamId", teamId)));
+
+    /// <summary>지운 팀의 직원을 되돌리려는데 그동안 다른 팀이 같은 이름을 가졌다. 다른 팀의 이름을 바꾼 뒤에 되돌려야 한다.</summary>
+    public static AppError RestoreNameTaken(int teamId, string teamName, int existingTeamId, uint staffId, string staffName) =>
+        new(RestoreNameTakenCode,
+            screen: AppError.Values(("teamName", teamName), ("staffName", staffName)),
+            log: AppError.Values(("teamId", teamId), ("existingTeamId", existingTeamId), ("staffId", staffId)));
 }

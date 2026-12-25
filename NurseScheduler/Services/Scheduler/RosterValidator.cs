@@ -39,7 +39,7 @@ public static class RosterValidator
         var staffMap = staffMembers.ToDictionary(s => s.Id);
 
         // 1. 팀별 일일 인원과 M 근무
-        var teams = TeamRoster.Resolve(teamList, staffMembers);
+        var teams = TeamRoster.ResolveSaved(teamList, allStaff, year, month, assignments.Keys);
         int totalWorkingShiftsNeeded = RosterMath.TotalWorkingShifts(year, month, teams.Count);
         for (int day = 1; day <= daysInMonth; day++)
         {
@@ -53,7 +53,11 @@ public static class RosterValidator
             {
                 if (assignments.TryGetValue(staff.Id, out var dayMap) && dayMap.TryGetValue(day, out var shift))
                 {
-                    shiftsByTeam[staff.TeamId].Add((staff, shift));
+                    // 팀 목록에 없는 팀을 가리키는 퇴사한 직원은 위에서 이미 알렸으므로 팀별 인원에 세지 않는다.
+                    if (shiftsByTeam.TryGetValue(staff.TeamId, out var teamShiftList))
+                    {
+                        teamShiftList.Add((staff, shift));
+                    }
 
                     if (shift == ShiftCodes.Mid)
                         mCount++;
@@ -75,7 +79,7 @@ public static class RosterValidator
                     {
                         Day = day,
                         RuleName = "팀 일일 근무 인원",
-                        Message = $"{day}일 {team.Name} 근무 인원이 맞지 않습니다(낮 {d}명, 저녁 {e}명, 밤 {n}명). 각 1명이어야 합니다.",
+                        Message = $"{day}일 {TeamRoster.Label(team, teams)} 근무 인원이 맞지 않습니다(낮 {d}명, 저녁 {e}명, 밤 {n}명). 각 1명이어야 합니다.",
                         IsHardViolation = true
                     });
                 }
@@ -484,5 +488,5 @@ public static class RosterValidator
     }
 
     private static string TeamNameOf(IReadOnlyList<TeamEntity> teams, StaffMemberEntity staff) =>
-        teams.First(t => t.Id == staff.TeamId).Name;
+        TeamRoster.Label(teams.First(t => t.Id == staff.TeamId), teams);
 }

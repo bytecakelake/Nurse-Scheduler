@@ -859,7 +859,7 @@ internal sealed class RosterGrid : Decorator
 
             // 줄과 팀 경계
             context.DrawRectangle(b.Line, null, Dip(area.X, y + pitch - 1, area.Width, 1));
-            if (row > 0 && source.Row(row).Team != source.Row(row - 1).Team)
+            if (row > 0 && source.Row(row).TeamId != source.Row(row - 1).TeamId)
             {
                 context.DrawRectangle(b.StrongLine, null, Dip(area.X, y, area.Width, 1));
             }
@@ -929,23 +929,15 @@ internal sealed class RosterGrid : Decorator
     {
         var m = _metrics;
         int pitch = m.Pitch;
-        int groupStart = firstRow;
+        int TeamIdOf(int row) => source.Row(row).TeamId;
 
-        // 팀 칸은 같은 팀의 줄을 하나로 묶는다.
-        while (groupStart > 0 && source.Row(groupStart - 1).Team == source.Row(firstRow).Team)
-        {
-            groupStart--;
-        }
+        // 팀 칸은 같은 팀(번호)의 이웃한 줄을 하나로 묶는다.
+        int groupStart = source.RowCount == 0 ? firstRow : RosterGridLayout.TeamGroup(TeamIdOf, source.RowCount, firstRow).Start;
 
         var area = new Rect(0, m.HeaderHeight, m.LabelWidth, m.BodyHeight);
         for (int start = groupStart; start <= lastRow && start < source.RowCount;)
         {
-            string team = source.Row(start).Team;
-            int end = start;
-            while (end + 1 < source.RowCount && source.Row(end + 1).Team == team)
-            {
-                end++;
-            }
+            int end = RosterGridLayout.TeamGroup(TeamIdOf, source.RowCount, start).End;
 
             int top = m.HeaderHeight + start * pitch - _offsetY;
             int bottom = m.HeaderHeight + (end + 1) * pitch - _offsetY;
@@ -956,7 +948,7 @@ internal sealed class RosterGrid : Decorator
                 context.DrawRectangle(b.StrongLine, null, Dip(0, top, m.TeamWidth, 1));
             }
 
-            DrawTeamName(context, b, team, new Rect(0, top, m.TeamWidth, bottom - top), area);
+            DrawTeamName(context, b, source.Row(start).Team, new Rect(0, top, m.TeamWidth, bottom - top), area);
             start = end + 1;
         }
 
@@ -965,7 +957,7 @@ internal sealed class RosterGrid : Decorator
             int y = m.HeaderHeight + row * pitch - _offsetY;
             context.DrawRectangle(row == hoverRow ? b.Highlight : b.Surface, null, Dip(m.TeamWidth, y, m.NameWidth, pitch));
             context.DrawRectangle(b.Line, null, Dip(m.TeamWidth, y + pitch - 1, m.NameWidth, 1));
-            if (row > 0 && source.Row(row).Team != source.Row(row - 1).Team)
+            if (row > 0 && TeamIdOf(row) != TeamIdOf(row - 1))
             {
                 context.DrawRectangle(b.StrongLine, null, Dip(m.TeamWidth, y, m.NameWidth, 1));
             }

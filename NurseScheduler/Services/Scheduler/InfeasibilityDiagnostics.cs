@@ -17,7 +17,7 @@ public static class InfeasibilityDiagnostics
         var issues = new List<string>();
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         var staff = request.WorkingStaff;
-        var teams = TeamRoster.Resolve(request.Teams, staff);
+        var teams = request.MonthTeams;
         var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
 
         var wantedByStaff = request.WantedRequests
@@ -28,7 +28,7 @@ public static class InfeasibilityDiagnostics
 
         foreach (var team in teams)
         {
-            string teamName = team.Name;
+            string teamName = TeamRoster.Label(team, teams);
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
             var leaders = members.Where(s => s.Role == NurseRole.Leader).ToList();
             var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
@@ -37,7 +37,8 @@ public static class InfeasibilityDiagnostics
             if (members.Count < 3)
             {
                 issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다." +
-                           (members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요." : string.Empty));
+                           (team.IsDeleted ? DeletedTeamAdvice()
+                            : members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요(지난 근무표는 그대로 남습니다)." : string.Empty));
                 continue;
             }
 
@@ -54,7 +55,7 @@ public static class InfeasibilityDiagnostics
             {
                 issues.Add($"[{teamName} 근무 인원 부족] {teamName}에서는 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
                            $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
-                           $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.");
+                           (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요."));
             }
 
             // 4. 팀 밤 근무: 리더가 4회씩, 나머지는 이 팀의 추가 밤 근무자만 맡는다.
@@ -127,6 +128,11 @@ public static class InfeasibilityDiagnostics
 
         return (issues.Count == 0, issues);
     }
+
+    // 지운 팀으로는 직원을 옮길 수 없다(저장소가 거절한다). 직원의 팀과 마지막 근무 달은 직원 화면에서 바꾼다.
+    private static string DeletedTeamAdvice() =>
+        " 이 팀은 삭제했지만 이번 달에도 일하는 직원이 있습니다. 직원을 다른 팀으로 옮기거나, 마지막 근무 달을 이번 달보다 앞으로 바꾸거나, " +
+        "퇴사를 취소해 팀을 다시 쓸 수 있게 해 주세요(같은 이름의 팀이 있으면 그 팀의 이름을 먼저 바꿔야 합니다).";
 
     /// <summary>
     /// 희망 휴무만 보고 리더의 밤 근무 블록(NN, 뒤로 이틀 휴무) 두 개를 겹치지 않게 넣을 수 있는지 확인한다.
