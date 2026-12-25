@@ -176,7 +176,7 @@ public class ExcelServiceTests : IDisposable
     public void Export_ListsStaffInTheOrderTheyAreGiven_SoTheTeamsComeInCreationOrderEvenAfterRenames()
     {
         string dbPath = Path.Combine(_directory, "teams.db");
-        using var db = new NurseScheduler.Services.DatabaseService(dbPath);
+        using var db = TestRosters.OpenWithStaff(dbPath);
         Assert.Null(db.AddTeam("가나다"));
         Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 3 }));
         Assert.Null(db.RenameTeam(1, "하하")); // 이름이 뒤로 가도 순서는 만든 순서다.

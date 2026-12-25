@@ -27,7 +27,7 @@ public class ShiftColorTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         _dbPath = Path.Combine(_directory, "colors.db");
-        _db = new DatabaseService(_dbPath);
+        _db = TestRosters.OpenWithStaff(_dbPath);
     }
 
     public void Dispose()
@@ -268,7 +268,7 @@ public class ShiftColorTests : IDisposable
         vm.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
         _db.Dispose();
 
-        using var reopened = new DatabaseService(_dbPath);
+        using var reopened = TestRosters.OpenWithStaff(_dbPath);
         var stored = reopened.GetShiftColors();
         Assert.Equal(2, stored.Count);
         Assert.Equal("#123ABC", stored[ShiftCodes.Evening]);
@@ -306,7 +306,7 @@ public class ShiftColorTests : IDisposable
         _db.SetShiftColor(ShiftCodes.Day, Rgb("#E6F4EA"));
         _db.SetShiftColor(ShiftCodes.WantedOff, Rgb("#FFCDD2"));
         _db.Dispose();
-        using var reopened = new DatabaseService(_dbPath);
+        using var reopened = TestRosters.OpenWithStaff(_dbPath);
 
         var vm = new ShiftColorsViewModel(reopened);
 
@@ -332,7 +332,7 @@ public class ShiftColorTests : IDisposable
     public void OlderDatabaseWithoutTheColorTable_OpensWithoutLosingData()
     {
         string path = Path.Combine(_directory, "older.db");
-        using (var old = new DatabaseService(path))
+        using (var old = TestRosters.OpenWithStaff(path))
         {
             old.SetWantedOff(1, Year, Month, 3);
             old.ReplaceSavedSchedule(Year, Month, new() { [1] = new() { [1] = ShiftCodes.Day } });
@@ -344,7 +344,7 @@ public class ShiftColorTests : IDisposable
             raw.Execute("DROP TABLE ShiftColorEntity");
         }
 
-        using var upgraded = new DatabaseService(path);
+        using var upgraded = TestRosters.OpenWithStaff(path);
 
         Assert.Empty(upgraded.GetShiftColors());
         Assert.NotEmpty(upgraded.GetAllStaff());
@@ -367,7 +367,7 @@ public class ShiftColorTests : IDisposable
             raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('M', '#112233')");
         }
 
-        using var reopened = new DatabaseService(_dbPath);
+        using var reopened = TestRosters.OpenWithStaff(_dbPath);
         var vm = new ShiftColorsViewModel(reopened);
 
         Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
