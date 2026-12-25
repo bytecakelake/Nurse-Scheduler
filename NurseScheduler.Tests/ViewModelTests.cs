@@ -75,7 +75,9 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.IsEditing);
         Assert.Contains(vm.StaffList, s => s.Name == "변경된이름");
 
-        // Delete
+        // Delete: 재직 중인 직원은 바로 지울 수 없으므로 퇴사 처리한 뒤 지운다.
+        Assert.True(vm.RetireStaff(vm.StaffList.First(s => s.Name == "변경된이름"), 2026, 5));
+        vm.ShowRetired = true;
         var toDelete = vm.StaffList.First(s => s.Name == "변경된이름");
         var deleting = vm.DeleteStaffCommand.ExecuteAsync(toDelete);
         Assert.True(prompt.IsOpen);
@@ -84,6 +86,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(initialCount, vm.StaffList.Count);
     }
 
+    // 지우기 시험의 직원: 2026년 5월까지 근무하고 퇴사 처리했으며, 4월과 5월 근무표와 희망 휴무가 있다.
     private (StaffManagementViewModel Vm, PromptViewModel Prompt, StaffMemberEntity Target) StaffWithHistory()
     {
         var prompt = new PromptViewModel();
@@ -101,6 +104,9 @@ public class ViewModelTests : IDisposable
             });
         }
 
+        Assert.True(vm.RetireStaff(target, 2026, 5));
+        vm.ShowRetired = true;
+        target = vm.StaffList.First(s => s.Id == target.Id);
         return (vm, prompt, target);
     }
 
@@ -196,7 +202,9 @@ public class ViewModelTests : IDisposable
     public void DeleteStaff_UsesTheSameDialogAsTheRoster_SoTheRosterWaitsForTheAnswer()
     {
         var main = new MainViewModel(() => { }, _dbService);
-        var target = main.StaffManagementVm.StaffList[0];
+        Assert.True(main.StaffManagementVm.RetireStaff(main.StaffManagementVm.StaffList[0], 2026, 5));
+        main.StaffManagementVm.ShowRetired = true;
+        var target = main.StaffManagementVm.StaffList.First(s => s.IsRetired);
         Assert.False(main.RosterVm.IsBusy);
 
         _ = main.StaffManagementVm.DeleteStaffCommand.ExecuteAsync(target);
@@ -1039,7 +1047,7 @@ public class ViewModelTests : IDisposable
             }
             else
             {
-                _dbService.DeleteStaff(vm.StaffList[^1].Id);
+                _dbService.RemoveStaff(vm.StaffList[^1].Id);
                 vm.LoadStaffAndSetupMonth(); // 직원 탭에서 지우고 돌아온 경우
             }
 
