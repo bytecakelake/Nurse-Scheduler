@@ -311,7 +311,7 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void WantedOffViewModel_SavesMonthlySelection()
     {
-        var vm = new WantedOffViewModel(_dbService)
+        var vm = new WantedOffViewModel(_dbService, new ShiftColorsViewModel(_dbService))
         {
             SelectedYear = 2026,
             SelectedMonth = 7

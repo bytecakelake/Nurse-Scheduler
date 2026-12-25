@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Media;
 using NurseScheduler.Models;
@@ -16,6 +17,9 @@ internal static class ShiftBrushes
         (ShiftCodes.Off, "ShiftOffBrush"),
         (ShiftCodes.WantedOff, "ShiftWantedOffBrush"),
     ];
+
+    /// <summary>근무 코드의 배경 브러시를 가리키는 앱 자원 키.</summary>
+    public static string Key(string code) => Array.Find(Keys, k => k.Code == code).Key ?? "ShiftOffBrush";
 
     public static void Apply(ShiftPalette palette)
     {

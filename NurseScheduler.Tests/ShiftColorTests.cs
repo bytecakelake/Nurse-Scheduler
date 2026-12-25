@@ -381,8 +381,8 @@ public class ShiftColorTests : IDisposable
 
         // 다른 탭에 다녀온 경우
         TypeHex(row, "x");
-        main.SwitchToRosterTabCommand.Execute(null);
-        main.SwitchToColorsTabCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
         Assert.Empty(vm.HexError);
         Assert.Empty(vm.HexErrorCode);
     }
@@ -573,20 +573,20 @@ public class ShiftColorTests : IDisposable
         var shown = roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList();
         Assert.NotEmpty(shown);
 
-        main.SwitchToColorsTabCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
         TypeHex(main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night), "#101010");
-        main.SwitchToRosterTabCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
 
-        Assert.True(main.IsRosterTab);
+        Assert.Equal(AppPage.Roster, main.Page);
         Assert.True(roster.HasRoster);
         Assert.Equal(shown, roster.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode)).ToList());
 
         // 직원 탭에서 바꾼 내용은 색상 탭을 거쳐 돌아와도 반영한다.
-        main.SwitchToStaffTabCommand.Execute(null);
+        main.ShowStaffCommand.Execute(null);
         uint deleted = roster.StaffList[^1].Id;
         _db.DeleteStaff(deleted);
-        main.SwitchToColorsTabCommand.Execute(null);
-        main.SwitchToRosterTabCommand.Execute(null);
+        main.ShowSettingsCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
 
         Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
     }

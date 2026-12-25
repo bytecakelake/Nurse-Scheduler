@@ -1,252 +1,174 @@
 <!--
-  앱 공통 스타일. Material 테마 위에 카드, 상태 배너, 글자 위계, 근무 코드 셀을 정의한다.
+  앱 공통 스타일. 플랫: 그림자와 테두리 상자 없이 면의 색과 1픽셀 선으로 나누고, 버튼과 입력칸만 4픽셀 둥글다.
   색은 Styles/Tokens.axaml의 토큰만 쓴다.
 -->
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:mi="using:Material.Icons.Avalonia"
-        xmlns:icons="using:Material.Icons">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- 모든 글자는 번들된 Pretendard -->
     <Style Selector="Window">
         <Setter Property="FontFamily" Value="{StaticResource PretendardFont}" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource OnSurfaceBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    </Style>
+
+    <!-- 컨트롤 템플릿: Material 대신 플랫 템플릿을 쓴다. -->
+    <Style Selector="Button">
+        <Setter Property="Theme" Value="{StaticResource FlatButtonTheme}" />
+    </Style>
+    <Style Selector="RadioButton.seg">
+        <Setter Property="Theme" Value="{StaticResource SegmentOptionTheme}" />
+    </Style>
+    <Style Selector="TextBox.flat">
+        <Setter Property="Theme" Value="{StaticResource FlatTextBoxTheme}" />
     </Style>
 
     <!-- 글자 위계 -->
-    <Style Selector="TextBlock.app-title">
-        <Setter Property="FontSize" Value="20" />
-        <Setter Property="FontWeight" Value="Bold" />
-    </Style>
     <Style Selector="TextBlock.title">
         <Setter Property="FontSize" Value="18" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Bold" />
     </Style>
     <Style Selector="TextBlock.section">
         <Setter Property="FontSize" Value="15" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Bold" />
     </Style>
-    <Style Selector="TextBlock.label">
+    <Style Selector="TextBlock.sub">
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="Medium" />
-        <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariantBrush}" />
-    </Style>
-    <Style Selector="TextBlock.caption">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariantBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SubBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style Selector="TextBlock.column-header">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariantBrush}" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
+    <Style Selector="TextBlock.error">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
-    <!-- 카드(표면 컨테이너) -->
-    <Style Selector="Border.card">
-        <Setter Property="Background" Value="{DynamicResource SurfaceContainerBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariantBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
-        <Setter Property="Padding" Value="16" />
-        <Setter Property="BoxShadow" Value="{StaticResource CardShadow}" />
+    <!-- 위쪽 막대 -->
+    <Style Selector="Border.top-bar">
+        <Setter Property="Background" Value="{DynamicResource BarBrush}" />
+        <Setter Property="Height" Value="{DynamicResource TopBarHeight}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnBarBrush}" />
     </Style>
 
-    <!-- 상태 배너 -->
-    <Style Selector="Border.banner">
-        <Setter Property="CornerRadius" Value="{StaticResource ContainerCornerRadius}" />
-        <Setter Property="Padding" Value="12,8" />
+    <!-- 버튼 줄: 페이지 위쪽의 한 줄. 버튼 사이는 8이다. -->
+    <Style Selector="StackPanel.button-row">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="Spacing" Value="8" />
+        <Setter Property="Margin" Value="12,8" />
     </Style>
-    <Style Selector="Border.banner.info">
-        <Setter Property="Background" Value="{DynamicResource InfoContainerBrush}" />
-        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnInfoContainerBrush}" />
+
+    <!-- 달 이동 -->
+    <Style Selector="Border.month">
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+        <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
     </Style>
-    <Style Selector="Border.banner.success">
-        <Setter Property="Background" Value="{DynamicResource SuccessContainerBrush}" />
-        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnSuccessContainerBrush}" />
+
+    <!-- 안내 줄: 알림(note), 주의(warn), 오류(error), 문제 없음(ok) -->
+    <Style Selector="Border.note">
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="Padding" Value="16,10" />
     </Style>
-    <Style Selector="Border.banner.warning">
-        <Setter Property="Background" Value="{DynamicResource WarningContainerBrush}" />
-        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnWarningContainerBrush}" />
+    <Style Selector="Border.note.info">
+        <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnPrimaryContainerBrush}" />
     </Style>
-    <Style Selector="Border.banner.error">
+    <Style Selector="Border.note.warn">
+        <Setter Property="Background" Value="{DynamicResource WarnBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnWarnBrush}" />
+    </Style>
+    <Style Selector="Border.note.error">
         <Setter Property="Background" Value="{DynamicResource ErrorContainerBrush}" />
         <Setter Property="TextElement.Foreground" Value="{DynamicResource OnErrorContainerBrush}" />
-    </Style>
-    <!-- 같은 배너에 info와 error가 함께 붙으면(계산 실패) error가 이긴다. 아이콘도 함께 바뀐다. -->
-    <Style Selector="Border.banner.error mi|MaterialIcon.state">
-        <Setter Property="Kind" Value="{x:Static icons:MaterialIconKind.AlertCircleOutline}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+        <Setter Property="BorderThickness" Value="5,0,0,0" />
     </Style>
 
-    <!-- 상단 앱 바 탐색 버튼 -->
-    <Style Selector="Button.nav">
-        <Setter Property="Theme" Value="{StaticResource MaterialFlatButton}" />
-        <Setter Property="Foreground" Value="{DynamicResource MaterialPrimaryMidForegroundBrush}" />
-        <Setter Property="Padding" Value="14,8" />
-        <Setter Property="CornerRadius" Value="20" />
-        <Setter Property="Opacity" Value="0.8" />
+    <!-- 옆 창과 목록의 머리글 줄 -->
+    <Style Selector="Border.panel-header">
+        <Setter Property="MinHeight" Value="{DynamicResource ButtonRowHeight}" />
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
-    <Style Selector="Button.nav.selected">
-        <Setter Property="Background" Value="{DynamicResource NavSelectedBrush}" />
-        <Setter Property="Opacity" Value="1" />
-    </Style>
-
-    <!-- 위험 동작 버튼 -->
-    <Style Selector="Button.danger">
-        <Setter Property="Background" Value="{DynamicResource ErrorBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource OnErrorBrush}" />
-    </Style>
-    <Style Selector="Button.danger-text">
-        <Setter Property="Theme" Value="{StaticResource MaterialFlatButton}" />
-        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    <Style Selector="Border.section">
+        <Setter Property="Padding" Value="16,10" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
 
-    <!-- 칩(팀·역할 표시) -->
-    <Style Selector="Border.chip">
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="8,2" />
-        <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighBrush}" />
+    <!-- 개수 표시 -->
+    <Style Selector="Border.count">
+        <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+        <Setter Property="Padding" Value="10,1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+    </Style>
+    <Style Selector="Border.count.ok">
+        <Setter Property="Background" Value="{DynamicResource OkContainerBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OkBrush}" />
+    </Style>
+    <Style Selector="Border.count.bad">
+        <Setter Property="Background" Value="{DynamicResource WarnBrush}" />
+    </Style>
+
+    <!-- 목록의 머리글과 줄 -->
+    <Style Selector="Border.list-header">
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="20,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.list-header TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource SubBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.chip TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="Medium" />
-    </Style>
-    <Style Selector="Border.chip.primary">
-        <Setter Property="Background" Value="{DynamicResource InfoContainerBrush}" />
-    </Style>
-    <Style Selector="Border.chip.primary TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource OnInfoContainerBrush}" />
-    </Style>
-    <Style Selector="Border.chip.warning">
-        <Setter Property="Background" Value="{DynamicResource WarningContainerBrush}" />
-    </Style>
-    <Style Selector="Border.chip.warning TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource OnWarningContainerBrush}" />
-    </Style>
-    <Style Selector="Border.chip.secondary">
-        <Setter Property="Background" Value="{DynamicResource SuccessContainerBrush}" />
-    </Style>
-    <Style Selector="Border.chip.secondary TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource OnSuccessContainerBrush}" />
-    </Style>
-
-    <!-- 표 머리글과 행 -->
-    <Style Selector="Border.table-header">
-        <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighBrush}" />
-        <Setter Property="CornerRadius" Value="{StaticResource ContainerCornerRadius}" />
-        <Setter Property="Padding" Value="4,6" />
-    </Style>
-    <Style Selector="Border.table-row">
-        <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariantBrush}" />
+    <Style Selector="Border.list-row">
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="20,0,12,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
-        <Setter Property="Padding" Value="4,3" />
+    </Style>
+    <Style Selector="Border.tag">
+        <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+        <Setter Property="Padding" Value="9,1" />
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.tag TextBlock">
+        <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Border.tag.leader">
+        <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
     </Style>
 
-    <!-- 근무 코드 셀 -->
+    <!-- 폼의 항목: 이름 줄 아래에 입력 -->
+    <Style Selector="StackPanel.field">
+        <Setter Property="Spacing" Value="5" />
+    </Style>
+
+    <!-- 근무표 색 설정 화면의 미리보기 칸 -->
     <Style Selector="Border.shift">
-        <Setter Property="Width" Value="34" />
-        <Setter Property="Height" Value="30" />
-        <Setter Property="CornerRadius" Value="{StaticResource CellCornerRadius}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CellCornerRadius}" />
         <Setter Property="Background" Value="{DynamicResource ShiftOffBrush}" />
     </Style>
-    <Style Selector="Border.shift.D">
-        <Setter Property="Background" Value="{DynamicResource ShiftDayBrush}" />
-    </Style>
-    <Style Selector="Border.shift.E">
-        <Setter Property="Background" Value="{DynamicResource ShiftEveningBrush}" />
-    </Style>
-    <Style Selector="Border.shift.N">
-        <Setter Property="Background" Value="{DynamicResource ShiftNightBrush}" />
-    </Style>
-    <Style Selector="Border.shift.M">
-        <Setter Property="Background" Value="{DynamicResource ShiftMidBrush}" />
-    </Style>
-    <Style Selector="Border.shift.W">
-        <Setter Property="Background" Value="{DynamicResource ShiftWantedOffBrush}" />
-    </Style>
-    <Style Selector="Border.shift.warning">
-        <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
-        <Setter Property="BorderThickness" Value="2" />
-        <Setter Property="BoxShadow" Value="{StaticResource ShiftWarningShadow}" />
-    </Style>
-
-    <!-- 근무표와 설정 화면 미리보기의 칸 안 글자 -->
     <Style Selector="Border.shift TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource OnShiftBrush}" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.shift.bold TextBlock, Border.shift.M TextBlock">
-        <Setter Property="FontWeight" Value="Bold" />
+    <Style Selector="Border.shift.bold TextBlock">
+        <Setter Property="FontWeight" Value="ExtraBold" />
     </Style>
     <Style Selector="Border.shift.on-dark TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource OnShiftLightBrush}" />
-    </Style>
-
-    <!-- 설정 화면의 색 견본과 입력 오류 -->
-    <Style Selector="Button.swatch">
-        <Setter Property="Theme" Value="{StaticResource MaterialOutlineButton}" />
-        <Setter Property="Width" Value="24" />
-        <Setter Property="Height" Value="24" />
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Margin" Value="0,0,6,6" />
-        <Setter Property="CornerRadius" Value="{StaticResource CellCornerRadius}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariantBrush}" />
-    </Style>
-    <!-- 현재 색인 견본은 테두리를 굵게 하고 체크 표시를 얹어 색만으로 구분하지 않는다. -->
-    <Style Selector="Button.swatch.selected">
-        <Setter Property="BorderBrush" Value="{DynamicResource OnShiftBrush}" />
-        <Setter Property="BorderThickness" Value="2" />
-    </Style>
-    <Style Selector="TextBlock.field-error">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
-    </Style>
-
-    <!-- 테마의 콤보 상자는 비활성 상태가 구분되지 않는다. -->
-    <Style Selector="ComboBox:disabled">
-        <Setter Property="Opacity" Value="0.5" />
-    </Style>
-
-    <!-- 날짜 머리글과 일별 집계 칸 -->
-    <Style Selector="Border.day-cell">
-        <Setter Property="Width" Value="34" />
-        <Setter Property="Height" Value="24" />
-        <Setter Property="CornerRadius" Value="{StaticResource CellCornerRadius}" />
-        <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighBrush}" />
-    </Style>
-    <Style Selector="Border.day-cell TextBlock">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
-    <!-- 희망 휴무 선택 칸 -->
-    <Style Selector="Button.wanted-cell">
-        <Setter Property="Theme" Value="{StaticResource MaterialOutlineButton}" />
-        <Setter Property="Width" Value="34" />
-        <Setter Property="Height" Value="30" />
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource CellCornerRadius}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariantBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariantBrush}" />
-        <Setter Property="FontSize" Value="12" />
-    </Style>
-    <Style Selector="Button.wanted-cell.on">
-        <Setter Property="Background" Value="{DynamicResource WantedCellSelectedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource OnErrorContainerBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource OnShiftBrush}" />
-        <Setter Property="FontWeight" Value="Bold" />
     </Style>
 </Styles>

@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             xmlns:m="using:NurseScheduler.Models"
+             xmlns:v="using:NurseScheduler.Views"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:icons="using:Material.Icons"
+             xmlns:assists="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
+             x:Class="NurseScheduler.Views.SettingsPage"
+             x:DataType="vm:ShiftColorsViewModel">
+    <!-- 설정은 위 버튼 줄에서 항목을 고르고 내용을 위에서 아래로 쌓는다. 지금은 근무 색상 한 항목뿐이다. -->
+    <v:PageFrame>
+        <v:PageFrame.ButtonRow>
+            <Grid ColumnDefinitions="*,Auto" Margin="12,8" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock Classes="title" Text="근무 색상" VerticalAlignment="Center" />
+                    <TextBlock Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding !HexError.Length}" />
+                    <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->
+                    <TextBlock Classes="error" Text="{Binding HexError}" TextWrapping="NoWrap" VerticalAlignment="Center" IsVisible="{Binding HexError.Length}"
+                               AutomationProperties.LiveSetting="Assertive" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="sm" Content="모두 기본색으로" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}" />
+            </Grid>
+        </v:PageFrame.ButtonRow>
+
+        <Grid RowDefinitions="Auto,Auto,*">
+            <Border Classes="note warn" IsVisible="{Binding HasSameColorWarning}">
+                <TextBlock Text="{Binding SameColorWarning}" TextWrapping="Wrap" />
+            </Border>
+
+            <Border Grid.Row="1" Classes="list-header" Padding="12,0">
+                <Grid ColumnDefinitions="56, 110, 72, 150, *, 90">
+                    <TextBlock Grid.Column="0" Text="코드" />
+                    <TextBlock Grid.Column="1" Text="뜻" />
+                    <TextBlock Grid.Column="2" Text="미리보기" />
+                    <TextBlock Grid.Column="3" Text="색 (#RRGGBB)" />
+                    <TextBlock Grid.Column="4" Text="견본" />
+                    <TextBlock Grid.Column="5" Text="되돌리기" />
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ShiftColorRowViewModel">
+                            <Border Classes="list-row" Padding="12,6">
+                                <Grid ColumnDefinitions="56, 110, 72, 150, *, 90">
+                                    <TextBlock Grid.Column="0" Text="{Binding Code}" FontWeight="Bold" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Meaning}" VerticalAlignment="Center" />
+                                    <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
+                                            Background="{Binding Background}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Code}" />
+                                    </Border>
+                                    <TextBox Grid.Column="3" Classes="flat" Margin="0,0,8,0" VerticalAlignment="Center"
+                                             Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"
+                                             AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 색'}" />
+                                    <ItemsControl Grid.Column="4" ItemsSource="{Binding Swatches}" VerticalAlignment="Center" Margin="0,6,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ShiftSwatchOption">
+                                                <Button Classes="swatch" Background="{Binding Brush}" ToolTip.Tip="{Binding ToolTipText}"
+                                                        AutomationProperties.Name="{Binding AutomationName}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:ShiftColorRowViewModel)DataContext).ChooseSwatchCommand}"
+                                                        CommandParameter="{Binding Hex}">
+                                                    <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Check}" Width="16" Height="16"
+                                                                     Foreground="{Binding MarkBrush}" IsVisible="{Binding IsSelected}" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Grid.Column="5" Classes="icon" Command="{Binding ResetCommand}" IsEnabled="{Binding IsCustom}"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center"
+                                            ToolTip.Tip="기본색으로 되돌리기" AutomationProperties.Name="{Binding Code, StringFormat='{}{0} 기본색으로 되돌리기'}">
+                                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Restore}" Width="20" Height="20" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </v:PageFrame>
+</UserControl>

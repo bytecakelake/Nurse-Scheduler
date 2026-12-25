@@ -109,23 +109,57 @@ public partial class WantedOffViewModel : ViewModelBase
     public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-    public WantedOffViewModel(DatabaseService databaseService)
+    /// <summary>근무 코드 색. 근무표 화면과 같은 팔레트를 쓴다.</summary>
+    public ShiftColorsViewModel Colors { get; }
+
+    /// <summary>희망 휴무 격자가 그리는 내용.</summary>
+    public WantedOffGridSource Grid { get; }
+
+    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors)
     {
         _databaseService = databaseService;
+        Colors = colors;
         var today = DateTime.Today;
         _selectedYear = today.Year;
         _selectedMonth = today.Month;
+        Grid = new WantedOffGridSource(this);
         LoadMonth();
     }
 
+    // 연도와 월을 함께 정할 때는 한 번만 불러온다.
+    private bool _settingMonth;
+
     partial void OnSelectedYearChanged(int value)
     {
-        LoadMonth();
+        if (!_settingMonth)
+        {
+            LoadMonth();
+        }
     }
 
     partial void OnSelectedMonthChanged(int value)
     {
+        if (!_settingMonth)
+        {
+            LoadMonth();
+        }
+    }
+
+    /// <summary>근무표 화면에서 고른 달로 옮겨 그 달의 희망 휴무를 불러온다.</summary>
+    public void ShowMonth(int year, int month)
+    {
+        _settingMonth = true;
+        SelectedYear = year;
+        SelectedMonth = month;
+        _settingMonth = false;
         LoadMonth();
+    }
+
+    [RelayCommand]
+    private void StepMonth(int delta)
+    {
+        var (year, month) = MonthStep.Apply(SelectedYear, SelectedMonth, delta, AvailableYears[0], AvailableYears[^1]);
+        ShowMonth(year, month);
     }
 
     [RelayCommand]

@@ -169,6 +169,7 @@ public partial class RosterViewModel : ViewModelBase
         };
         Colors = new ShiftColorsViewModel(databaseService);
         Colors.PaletteChanged += RefreshCellAppearance;
+        Grid = new ScheduleGridSource(this);
         _excelService = excelService ?? new RosterExcelService();
 
         var today = DateTime.Today;
@@ -182,6 +183,72 @@ public partial class RosterViewModel : ViewModelBase
 
     /// <summary>근무 코드별 색 설정. 화면과 엑셀 내보내기가 같은 팔레트를 쓴다.</summary>
     public ShiftColorsViewModel Colors { get; }
+
+    /// <summary>근무표 격자가 그리는 내용.</summary>
+    public ScheduleGridSource Grid { get; }
+
+    // 옆 창(이 달의 상태)이 열려 있는지. 계산을 시작하거나 실패하면 열어서 진행과 이유가 보이게 한다.
+    [ObservableProperty]
+    private bool _isStatePanelOpen;
+
+    [RelayCommand]
+    private void ToggleStatePanel() => IsStatePanelOpen = !IsStatePanelOpen;
+
+    partial void OnIsGeneratingChanged(bool value)
+    {
+        RaiseStateChanged();
+        if (value)
+        {
+            IsStatePanelOpen = true;
+        }
+    }
+
+    partial void OnHasErrorChanged(bool value)
+    {
+        if (value)
+        {
+            IsStatePanelOpen = true;
+        }
+    }
+
+    // 상태 버튼: 근무표가 없으면 안내, 있으면 규칙을 지키는지 한눈에 알린다.
+    public bool HasWarnings => ValidationWarnings.Count > 0;
+    public bool IsStateOk => RosterRows.Count > 0 && !HasWarnings;
+    public bool IsStateBad => RosterRows.Count > 0 && HasWarnings;
+    public bool IsStateNone => RosterRows.Count == 0;
+
+    public string StateText => RosterRows.Count == 0
+        ? "근무표 없음"
+        : HasWarnings ? $"⚠ 확인 필요 {ValidationWarnings.Count}건" : "✓ 규칙 모두 지킴";
+
+    public string GenerateLabel => HasRoster ? "재생성하기" : "생성하기";
+
+    private void RaiseStateChanged()
+    {
+        OnPropertyChanged(nameof(GenerateLabel));
+        OnPropertyChanged(nameof(HasWarnings));
+        OnPropertyChanged(nameof(IsStateOk));
+        OnPropertyChanged(nameof(IsStateBad));
+        OnPropertyChanged(nameof(IsStateNone));
+        OnPropertyChanged(nameof(StateText));
+    }
+
+    partial void OnValidationWarningsChanged(ObservableCollection<ValidationWarning> value)
+    {
+        value.CollectionChanged += (_, _) => RaiseStateChanged();
+        RaiseStateChanged();
+    }
+
+    partial void OnRosterRowsChanged(ObservableCollection<RosterRowViewModel> value) => RaiseStateChanged();
+
+    /// <summary>달 이동 버튼. 선택만 바꾸고 근무표는 다시 불러오기나 만들기를 눌러야 그 달로 바뀐다.</summary>
+    [RelayCommand]
+    private void StepMonth(int delta)
+    {
+        var (year, month) = MonthStep.Apply(SelectedYear, SelectedMonth, delta, AvailableYears[0], AvailableYears[^1]);
+        SelectedYear = year;
+        SelectedMonth = month;
+    }
 
     // 색만 바뀌었으므로 근무표는 그대로 두고 칸의 표시만 다시 읽는다.
     private void RefreshCellAppearance()

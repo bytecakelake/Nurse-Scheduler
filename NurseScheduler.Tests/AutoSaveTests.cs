@@ -1492,12 +1492,12 @@ public class AutoSaveTests : IDisposable
         var expected = Shown(main.RosterVm);
         Assert.NotEmpty(expected);
 
-        foreach (var leave in new[] { main.SwitchToStaffTabCommand, main.SwitchToWantedOffTabCommand, main.SwitchToColorsTabCommand })
+        foreach (var leave in new[] { main.ShowStaffCommand, main.ShowWantedOffCommand, main.ShowSettingsCommand })
         {
             leave.Execute(null);
-            main.SwitchToRosterTabCommand.Execute(null);
+            main.ShowRosterCommand.Execute(null);
 
-            Assert.True(main.IsRosterTab);
+            Assert.Equal(AppPage.Roster, main.Page);
             Assert.True(main.RosterVm.HasRoster);
             Assert.Equal(expected, Shown(main.RosterVm));
         }
@@ -1520,9 +1520,9 @@ public class AutoSaveTests : IDisposable
 
         // 직원 화면이나 희망 휴무 화면에서 근무하는 날을 희망 휴무로 바꾼 경우.
         var worker = roster.RosterRows.SelectMany(r => r.Cells).First(c => ShiftCodes.IsWorking(c.ShiftCode));
-        main.SwitchToWantedOffTabCommand.Execute(null);
+        main.ShowWantedOffCommand.Execute(null);
         _db.SetWantedOff(worker.StaffId, Year, Month, worker.Day);
-        main.SwitchToRosterTabCommand.Execute(null);
+        main.ShowRosterCommand.Execute(null);
 
         Assert.NotEmpty(roster.ValidationWarnings);
         Assert.Contains(roster.ValidationWarnings, w => w.StaffMemberId == worker.StaffId && w.Day == worker.Day);
