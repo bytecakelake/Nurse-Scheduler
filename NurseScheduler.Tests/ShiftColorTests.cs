@@ -68,54 +68,75 @@ public class ShiftColorTests : IDisposable
     // 바꾸지 않았을 때 ----------------------------------------------------------------
 
     [Fact]
-    public void Defaults_KeepTodaysScreenColors()
+    public void Defaults_AreTheDecidedColorsAndTextFollowsContrast()
     {
         var palette = ShiftPalette.Default;
 
-        Assert.Equal("#E6F4EA", palette.Screen(ShiftCodes.Day).Hex);
-        Assert.Equal("#FF9900", palette.Screen(ShiftCodes.Evening).Hex);
-        Assert.Equal("#FFFF00", palette.Screen(ShiftCodes.Night).Hex);
-        Assert.Equal("#2F5597", palette.Screen(ShiftCodes.Mid).Hex);
-        Assert.Equal("#ECEDF2", palette.Screen(ShiftCodes.Off).Hex);
-        Assert.Equal("#FFCDD2", palette.Screen(ShiftCodes.WantedOff).Hex);
-        // 글자색: 지금처럼 M만 흰 글자다.
-        Assert.Equal([ShiftCodes.Mid], ShiftPalette.Codes.Where(palette.ScreenPrefersLightText));
+        Assert.Equal("#4ADE80", palette.Fill(ShiftCodes.Day).Hex);
+        Assert.Equal("#FF9900", palette.Fill(ShiftCodes.Evening).Hex);
+        Assert.Equal("#FFFF00", palette.Fill(ShiftCodes.Night).Hex);
+        Assert.Equal("#2F5597", palette.Fill(ShiftCodes.Mid).Hex);
+        Assert.Equal("#ECEDF2", palette.Fill(ShiftCodes.Off).Hex);
+        Assert.Equal("#FF7AA8", palette.Fill(ShiftCodes.WantedOff).Hex);
+        // 글자색은 배경과 대비가 높은 쪽이다. 기본색에서는 M만 흰 글자다.
+        Assert.Equal([ShiftCodes.Mid], ShiftPalette.Codes.Where(palette.PrefersLightText));
+        Assert.Equal(RgbColor.White, palette.TextColor(ShiftCodes.Mid));
+        Assert.All(ShiftPalette.Codes.Where(code => code != ShiftCodes.Mid), code => Assert.Equal(RgbColor.DarkText, palette.TextColor(code)));
         Assert.False(palette.HasCustom);
         Assert.Empty(palette.SameColorPairs());
     }
 
     [Fact]
-    public void Defaults_KeepTodaysExcelColors()
+    public void Defaults_ExcelUsesTheSameColorsAndTextAsTheScreen()
     {
         var (rows, header) = Export(null);
 
         // 직원 1 행: 1일 D, 2일 E, 3일 N, 4일 M, 5일 OFF, 6일 W
-        Assert.Null(StyleOf(rows, header, 1, 1).FillArgb);
-        Assert.Equal("FFFF9900", StyleOf(rows, header, 1, 2).FillArgb);
-        Assert.Equal("FFFFFF00", StyleOf(rows, header, 1, 3).FillArgb);
-        var mid = StyleOf(rows, header, 1, 4);
-        Assert.Equal("FF2F5597", mid.FillArgb);
-        Assert.True(mid.Bold);
-        Assert.Equal("FFFFFFFF", mid.FontArgb);
-        Assert.Equal("FFD9D9D9", StyleOf(rows, header, 1, 5).FillArgb);
-        Assert.Equal("FFC6E0B4", StyleOf(rows, header, 1, 6).FillArgb);
-        Assert.NotEqual("FFFFFFFF", StyleOf(rows, header, 1, 2).FontArgb);
+        string[] expected = ["FF4ADE80", "FFFF9900", "FFFFFF00", "FF2F5597", "FFECEDF2", "FFFF7AA8"];
+        string[] codes = [ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night, ShiftCodes.Mid, ShiftCodes.Off, ShiftCodes.WantedOff];
+        for (int i = 0; i < codes.Length; i++)
+        {
+            var style = StyleOf(rows, header, 1, i + 1);
+            Assert.Equal(expected[i], style.FillArgb);
+            Assert.Equal(ShiftPalette.Default.Fill(codes[i]).Argb, style.FillArgb);
+            Assert.Equal(ShiftPalette.Default.TextColor(codes[i]).Argb, style.FontArgb);
+            Assert.Equal(codes[i] == ShiftCodes.Mid, style.Bold);
+        }
     }
 
     [Fact]
-    public void ScreenAndExcelKeepTheirOwnDefaults_UntilACodeIsCustomized()
+    public void ScreenAndExcelShareDefaultsAndCustomColors()
     {
-        var palette = ShiftPalette.Default;
-        Assert.NotEqual(palette.Screen(ShiftCodes.Off), palette.ExcelFill(ShiftCodes.Off));
-        Assert.Null(palette.ExcelFill(ShiftCodes.Day));
+        var palette = ShiftPalette.Default.With(ShiftCodes.Off, Rgb("#336699"));
+        var (rows, header) = Export(palette);
 
-        var custom = palette.With(ShiftCodes.Off, Rgb("#336699"));
+        foreach (var (code, day) in new[] { (ShiftCodes.Off, 5), (ShiftCodes.WantedOff, 6), (ShiftCodes.Day, 1) })
+        {
+            Assert.Equal(palette.Fill(code).Argb, StyleOf(rows, header, 1, day).FillArgb);
+        }
 
-        Assert.Equal(Rgb("#336699"), custom.Screen(ShiftCodes.Off));
-        Assert.Equal(Rgb("#336699"), custom.ExcelFill(ShiftCodes.Off));
-        // 바꾸지 않은 W는 계속 각자의 기본색이다.
-        Assert.Equal(palette.Screen(ShiftCodes.WantedOff), custom.Screen(ShiftCodes.WantedOff));
-        Assert.Equal(palette.ExcelFill(ShiftCodes.WantedOff), custom.ExcelFill(ShiftCodes.WantedOff));
+        Assert.Equal(Rgb("#336699"), palette.Fill(ShiftCodes.Off));
+        // 바꾸지 않은 W는 기본색 그대로다.
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.WantedOff), palette.Fill(ShiftCodes.WantedOff));
+    }
+
+    // 규칙 위반 표시(Styles/Tokens.axaml의 ErrorBrush 붉은 테두리와 안쪽 흰 고리)는 칸의 색과 상관없이 같은 모양이다.
+    // 두 겹이 서로 뚜렷하게 갈리고, 어느 기본색 위에서도 둘 중 하나는 칸 색과 구분된다.
+    [Fact]
+    public void ViolationMarker_StaysVisibleOnEveryDefaultColor()
+    {
+        var border = Rgb("#B3261E");
+        var ring = RgbColor.White;
+
+        Assert.True(RgbColor.ContrastRatio(border, ring) >= 4.5);
+        foreach (string code in ShiftPalette.Codes)
+        {
+            var fill = ShiftPalette.Default.Fill(code);
+            Assert.NotEqual(border, fill);
+            Assert.True(
+                Math.Max(RgbColor.ContrastRatio(border, fill), RgbColor.ContrastRatio(ring, fill)) >= 2.4,
+                $"{code} {fill.Hex} 위에서 위반 표시가 구분되지 않습니다.");
+        }
     }
 
     // 글자색과 표시 ----------------------------------------------------------------
@@ -165,14 +186,14 @@ public class ShiftColorTests : IDisposable
     // 같은 색 ----------------------------------------------------------------
 
     [Fact]
-    public void SameColorPairs_ReportsCodesThatLookAlikeOnEitherSurface()
+    public void SameColorPairs_ReportsCodesWithTheSameColor()
     {
         var onScreen = ShiftPalette.Default.With(ShiftCodes.Day, Rgb("#ECEDF2"));
         Assert.Equal([(ShiftCodes.Day, ShiftCodes.Off)], onScreen.SameColorPairs());
 
-        // 화면에서는 다르지만 엑셀 기본색(OFF #D9D9D9)과 같아지는 경우도 알린다.
-        var inExcel = ShiftPalette.Default.With(ShiftCodes.Day, Rgb("#D9D9D9"));
-        Assert.Equal([(ShiftCodes.Day, ShiftCodes.Off)], inExcel.SameColorPairs());
+        // 바꾼 색끼리 같아져도 알린다.
+        var customs = ShiftPalette.Default.With(ShiftCodes.Day, Rgb("#112233")).With(ShiftCodes.Evening, Rgb("#112233"));
+        Assert.Equal([(ShiftCodes.Day, ShiftCodes.Evening)], customs.SameColorPairs());
     }
 
     [Fact]
@@ -184,7 +205,7 @@ public class ShiftColorTests : IDisposable
 
         Assert.True(vm.HasSameColorWarning);
         Assert.Contains("D·E", vm.SameColorWarning);
-        Assert.Equal(Rgb("#FF9900"), vm.Palette.Screen(ShiftCodes.Day));
+        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Day));
         Assert.Equal("#FF9900", _db.GetShiftColors()[ShiftCodes.Day]);
 
         vm.Rows[0].ResetCommand.Execute(null);
@@ -214,7 +235,7 @@ public class ShiftColorTests : IDisposable
         Assert.Equal("FFFFFFFF", StyleOf(rows, header, 1, 6).FontArgb);
         // 직원 2행의 D도 같은 색이다.
         Assert.Equal("FF112233", StyleOf(rows, header, 2, 3).FillArgb);
-        // 바꾸지 않은 E는 엑셀 기본색 그대로다.
+        // 바꾸지 않은 E는 기본색 그대로다.
         Assert.Equal("FFFF9900", StyleOf(rows, header, 1, 2).FillArgb);
         Assert.Empty(XlsxTestFile.FindStyleCountMismatches(Path.Combine(_directory, Directory.GetFiles(_directory, "*.xlsx").Single())));
     }
@@ -253,8 +274,8 @@ public class ShiftColorTests : IDisposable
         Assert.Equal("#123ABC", stored[ShiftCodes.Evening]);
 
         var next = new ShiftColorsViewModel(reopened);
-        Assert.Equal(Rgb("#123ABC"), next.Palette.Screen(ShiftCodes.Evening));
-        Assert.Equal(Rgb("#43A047"), next.Palette.ExcelFill(ShiftCodes.Off));
+        Assert.Equal(Rgb("#123ABC"), next.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(Rgb("#43A047"), next.Palette.Fill(ShiftCodes.Off));
         Assert.True(next.Rows.First(r => r.Code == ShiftCodes.Evening).IsCustom);
         Assert.False(next.Rows.First(r => r.Code == ShiftCodes.Night).IsCustom);
     }
@@ -301,10 +322,10 @@ public class ShiftColorTests : IDisposable
         using var reopened = new DatabaseService(_dbPath);
         var vm = new ShiftColorsViewModel(reopened);
 
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Evening), vm.Palette.Screen(ShiftCodes.Evening));
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night), vm.Palette.Screen(ShiftCodes.Night));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night), vm.Palette.Fill(ShiftCodes.Night));
         Assert.False(vm.Rows.First(r => r.Code == ShiftCodes.Evening).IsCustom);
-        Assert.Equal(Rgb("#112233"), vm.Palette.Screen(ShiftCodes.Mid));
+        Assert.Equal(Rgb("#112233"), vm.Palette.Fill(ShiftCodes.Mid));
         Assert.False(vm.Palette.IsCustom("X"));
     }
 
@@ -317,10 +338,10 @@ public class ShiftColorTests : IDisposable
         TypeHex(row, "#12");
 
         Assert.StartsWith("N: '#12'", vm.HexError);
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night).Hex, row.HexInput);
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night).Hex, row.HexInput);
         Assert.False(row.IsCustom);
         Assert.Empty(_db.GetShiftColors());
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Night), vm.Palette.Screen(ShiftCodes.Night));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night), vm.Palette.Fill(ShiftCodes.Night));
 
         TypeHex(row, "#abcdef");
         Assert.Empty(vm.HexError);
@@ -349,7 +370,7 @@ public class ShiftColorTests : IDisposable
         }
 
         row.CommitHexInput();
-        Assert.Equal(Rgb("#123456"), vm.Palette.Screen(ShiftCodes.Night));
+        Assert.Equal(Rgb("#123456"), vm.Palette.Fill(ShiftCodes.Night));
     }
 
     [Fact]
@@ -434,9 +455,9 @@ public class ShiftColorTests : IDisposable
         var vm = new ShiftColorsViewModel(_db);
         var row = vm.Rows.First(r => r.Code == ShiftCodes.WantedOff);
 
-        TypeHex(row, "#ffcdd2");
+        TypeHex(row, "#ff7aa8");
 
-        Assert.Equal("#FFCDD2", row.HexInput);
+        Assert.Equal("#FF7AA8", row.HexInput);
         Assert.False(row.IsCustom);
         Assert.Empty(_db.GetShiftColors());
     }
@@ -452,7 +473,7 @@ public class ShiftColorTests : IDisposable
 
         Assert.StartsWith("N: '빨강'", vm.HexError);
         Assert.Equal("#123456", row.HexInput);
-        Assert.Equal(Rgb("#123456"), vm.Palette.Screen(ShiftCodes.Night));
+        Assert.Equal(Rgb("#123456"), vm.Palette.Fill(ShiftCodes.Night));
     }
 
     // 색 견본 ----------------------------------------------------------------
@@ -504,8 +525,8 @@ public class ShiftColorTests : IDisposable
         vm.Rows[1].ResetCommand.Execute(null);
 
         Assert.Equal([ShiftCodes.Night, ShiftCodes.Mid], _db.GetShiftColors().Keys.OrderBy(code => ShiftPalette.Codes.ToList().IndexOf(code)));
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Evening), vm.Palette.Screen(ShiftCodes.Evening));
-        Assert.Equal(ShiftPalette.Default.ExcelFill(ShiftCodes.Evening), vm.Palette.ExcelFill(ShiftCodes.Evening));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
         Assert.True(vm.HasCustomColor);
 
         vm.ResetAllCommand.Execute(null);
@@ -513,8 +534,8 @@ public class ShiftColorTests : IDisposable
         Assert.Empty(_db.GetShiftColors());
         Assert.False(vm.HasCustomColor);
         Assert.All(vm.Rows, row => Assert.False(row.IsCustom));
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Mid), vm.Palette.Screen(ShiftCodes.Mid));
-        Assert.Equal(ShiftPalette.Default.Screen(ShiftCodes.Mid).Hex, vm.Rows[3].HexInput);
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Mid), vm.Palette.Fill(ShiftCodes.Mid));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Mid).Hex, vm.Rows[3].HexInput);
     }
 
     [Fact]

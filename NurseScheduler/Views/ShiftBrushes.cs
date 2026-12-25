@@ -22,7 +22,7 @@ internal static class ShiftBrushes
         var resources = Application.Current!.Resources;
         foreach (var (code, key) in Keys)
         {
-            var color = palette.Screen(code);
+            var color = palette.Fill(code);
             resources[key] = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
         }
     }

@@ -70,7 +70,7 @@ public partial class RosterCellViewModel : ObservableObject
         string shiftCode = ShiftCodes.Off,
         Func<string, bool>? prefersLightText = null)
     {
-        _prefersLightText = prefersLightText ?? ShiftPalette.Default.ScreenPrefersLightText;
+        _prefersLightText = prefersLightText ?? ShiftPalette.Default.PrefersLightText;
         StaffId = staffId;
         _staffName = staffName;
         Day = day;
@@ -783,7 +783,7 @@ public partial class RosterViewModel : ViewModelBase
                     shift = ShiftCodes.WantedOff;
                 }
 
-                cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift, code => Colors.Palette.ScreenPrefersLightText(code)));
+                cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift, code => Colors.Palette.PrefersLightText(code)));
             }
 
             rows.Add(new RosterRowViewModel(staff, cells));
