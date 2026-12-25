@@ -204,10 +204,10 @@ public class ViewModelTests : IDisposable
         Assert.True(main.Prompt.IsOpen);
         Assert.True(main.RosterVm.IsBusy);
         Assert.False(main.RosterVm.CanImport);
-        Assert.False(main.RosterVm.RefreshMonthCommand.CanExecute(null));
+        Assert.False(main.RosterVm.StepMonthCommand.CanExecute(1));
         main.Prompt.CancelCommand.Execute(null);
         Assert.False(main.RosterVm.IsBusy);
-        Assert.True(main.RosterVm.RefreshMonthCommand.CanExecute(null));
+        Assert.True(main.RosterVm.StepMonthCommand.CanExecute(1));
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public class ViewModelTests : IDisposable
         Assert.Null(_dbService.AddTeam("3팀"));
         var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
 
-        vm.RefreshMonthCommand.Execute(null);
+        vm.LoadStaffAndSetupMonth();
 
         // 팀마다 매일 밤 근무 1명: 31일 × 3팀 − 리더 2명 × 4회.
         Assert.Equal(85, vm.AdditionalNightShiftCount);
@@ -296,7 +296,7 @@ public class ViewModelTests : IDisposable
             SelectedMonth = 5
         };
 
-        vm.RefreshMonthCommand.Execute(null);
+        vm.LoadStaffAndSetupMonth();
 
         Assert.Equal(54, vm.AdditionalNightShiftCount);
         Assert.Equal(4, vm.RequiredAdditionalStaffCount);
@@ -356,39 +356,17 @@ public class ViewModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ShiftCodes.Day, nameof(RosterCellViewModel.IsDay))]
-    [InlineData(ShiftCodes.Evening, nameof(RosterCellViewModel.IsEvening))]
-    [InlineData(ShiftCodes.Night, nameof(RosterCellViewModel.IsNight))]
-    [InlineData(ShiftCodes.Mid, nameof(RosterCellViewModel.IsMid))]
-    [InlineData(ShiftCodes.WantedOff, nameof(RosterCellViewModel.IsWantedOff))]
-    public void RosterCellViewModel_ShiftCode_SelectsExactlyOneStyleFlag(string code, string expectedFlag)
-    {
-        var cell = new RosterCellViewModel(1, "김수간", 1, code);
-
-        var flags = new[]
-        {
-            nameof(RosterCellViewModel.IsDay), nameof(RosterCellViewModel.IsEvening), nameof(RosterCellViewModel.IsNight),
-            nameof(RosterCellViewModel.IsMid), nameof(RosterCellViewModel.IsWantedOff)
-        };
-        var active = flags.Where(flag => (bool)typeof(RosterCellViewModel).GetProperty(flag)!.GetValue(cell)!).ToList();
-
-        Assert.Equal([expectedFlag], active);
-    }
-
-    [Theory]
-    [InlineData(ShiftCodes.Off, "/", "휴무")]
-    [InlineData(ShiftCodes.Day, "D", "낮")]
-    [InlineData(ShiftCodes.Mid, "M", "월·금 근무")]
-    [InlineData(ShiftCodes.WantedOff, "W", "희망 휴무")]
-    public void RosterCellViewModel_IsAReadOnlyDisplayWithAnAccessibleName(string code, string shown, string meaning)
+    [InlineData(ShiftCodes.Off, "휴무")]
+    [InlineData(ShiftCodes.Day, "낮")]
+    [InlineData(ShiftCodes.Mid, "월·금 근무")]
+    [InlineData(ShiftCodes.WantedOff, "희망 휴무")]
+    public void RosterCellViewModel_IsAReadOnlyDisplayWithAnAccessibleName(string code, string meaning)
     {
         var cell = new RosterCellViewModel(1, "김수간", 5, code);
         var changed = new List<string?>();
         cell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-        Assert.Equal(shown, cell.DisplayShiftCode);
         Assert.Equal($"김수간 5일 {meaning}", cell.AccessibleName);
-        Assert.False(typeof(RosterCellViewModel).GetProperty(nameof(RosterCellViewModel.DisplayShiftCode))!.CanWrite);
         Assert.False(typeof(RosterCellViewModel).GetProperty(nameof(RosterCellViewModel.ShiftCode))!.CanWrite);
 
         cell.HasWarning = true;
@@ -504,26 +482,123 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task RosterViewModel_PickerChanged_KeepsShownRosterUntilRefreshed()
+    public async Task StepMonth_ShowsTheSavedRosterOfThatMonthAtOnce()
+    {
+        await GenerateAsync(6); // 같은 저장소의 6월 근무표
+        var vm = await GenerateAsync(5);
+        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
+        var may = vm.RosterRows;
+
+        vm.StepMonthCommand.Execute(1);
+
+        Assert.Equal((2026, 6), (vm.SelectedYear, vm.SelectedMonth));
+        Assert.Equal((2026, 6), (vm.ShownYear, vm.ShownMonth));
+        Assert.Equal("2026년 6월 근무표", vm.RosterTitle);
+        Assert.NotSame(may, vm.RosterRows);
+        Assert.Equal(30, vm.RosterRows[0].Cells.Count);
+        Assert.Equal(30, vm.Grid.DayCount);
+        Assert.StartsWith("2026년 6월 저장된 근무표를 불러왔습니다", vm.StatusMessage);
+
+        vm.StepMonthCommand.Execute(-1);
+
+        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
+        Assert.Equal(31, vm.RosterRows[0].Cells.Count);
+    }
+
+    [Fact]
+    public async Task StepMonth_ToAMonthWithoutARoster_ShowsTheEmptyMonth()
     {
         var vm = await GenerateAsync(5);
-        Assert.False(vm.IsMonthMismatch);
-        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
-        var rows = vm.RosterRows;
 
-        vm.SelectedMonth = 6;
+        vm.StepMonthCommand.Execute(1);
 
-        Assert.Same(rows, vm.RosterRows);
-        Assert.True(vm.IsMonthMismatch);
-        Assert.Equal("2026년 5월 근무표", vm.RosterTitle);
-        Assert.Contains("다시 불러오기", vm.MonthMismatchHint);
-        Assert.Contains("5월", vm.MonthMismatchHint);
-
-        vm.RefreshMonthCommand.Execute(null);
-
-        Assert.False(vm.IsMonthMismatch);
+        Assert.False(vm.HasRoster);
+        Assert.Empty(vm.RosterRows);
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.True(vm.IsStateNone);
+        Assert.Equal("생성하기", vm.GenerateLabel);
         Assert.Equal("2026년 6월 근무표", vm.RosterTitle);
-        Assert.Equal(30, vm.DaysHeader.Count);
+        Assert.Contains("6월 근무표가 없습니다", vm.StatusMessage);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task StepMonth_ClosesTheSidePanelAndRecomputesTheExtraNightStaff()
+    {
+        var vm = await GenerateAsync(5);
+        Assert.Equal(54, vm.AdditionalNightShiftCount); // 31일 × 2팀 − 리더 2명 × 4회
+        vm.IsStatePanelOpen = true;
+
+        vm.StepMonthCommand.Execute(1);
+
+        Assert.False(vm.IsStatePanelOpen);
+        Assert.Equal(30 * 2 - 8, vm.AdditionalNightShiftCount); // 6월은 30일
+        Assert.Equal(4, vm.RequiredAdditionalStaffCount);
+        Assert.Contains("추가 밤 근무자 필요 인원 4명", vm.AdditionalStaffMessage);
+    }
+
+    [Fact]
+    public async Task StepMonth_CrossesTheYearAndStopsAtTheLastAvailableYear()
+    {
+        var vm = await GenerateAsync(5);
+        vm.SelectedMonth = 12;
+
+        vm.StepMonthCommand.Execute(1);
+        Assert.Equal((2027, 1), (vm.SelectedYear, vm.SelectedMonth));
+        Assert.Equal((2027, 1), (vm.ShownYear, vm.ShownMonth));
+
+        vm.SelectedYear = vm.AvailableYears[^1];
+        vm.SelectedMonth = 12;
+        vm.StepMonthCommand.Execute(1);
+        Assert.Equal((vm.AvailableYears[^1], 12), (vm.SelectedYear, vm.SelectedMonth));
+    }
+
+    [Fact]
+    public async Task StepMonth_CannotRunWhileGeneratingOrAsking_AndTheCommandSaysSo()
+    {
+        var gen = new ControlledGenerator();
+        var vm = await GenerateAsync(5, gen);
+        var changes = new List<bool>();
+        vm.StepMonthCommand.CanExecuteChanged += (_, _) => changes.Add(vm.StepMonthCommand.CanExecute(1));
+        Assert.True(vm.StepMonthCommand.CanExecute(1));
+        gen.HoldUntilStopped();
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
+        Assert.False(vm.StepMonthCommand.CanExecute(1)); // 기존 근무표를 지울지 묻는 중이다.
+        vm.Prompt.AcceptCommand.Execute(null);
+
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        Assert.False(vm.StepMonthCommand.CanExecute(-1));
+
+        vm.StopGenerationCommand.Execute(null);
+        await generation;
+
+        Assert.True(vm.StepMonthCommand.CanExecute(1));
+        Assert.Contains(false, changes);
+        Assert.True(changes[^1]);
+    }
+
+    [Fact]
+    public async Task StepMonth_BringsBackTheFailureOfThatMonthWhenItIsShownAgain()
+    {
+        var generator = new ControlledGenerator { Result = new ScheduleResult { Year = 2026, Month = 5, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] } };
+        var vm = new RosterViewModel(_dbService, generator.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
+        await TestRosters.GenerateAsync(vm);
+        string message = vm.StatusMessage;
+        Assert.True(vm.HasError);
+
+        vm.StepMonthCommand.Execute(1);
+        Assert.False(vm.HasError);
+        Assert.Empty(vm.DiagnosticBottlenecks);
+        Assert.NotEqual(message, vm.StatusMessage);
+
+        vm.StepMonthCommand.Execute(-1);
+
+        Assert.True(vm.HasError);
+        Assert.Equal(message, vm.StatusMessage);
+        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+        Assert.False(vm.IsStatePanelOpen); // 달을 옮기면 옆 창은 닫힌 채로 있다.
     }
 
     [Fact]
@@ -620,8 +695,7 @@ public class ViewModelTests : IDisposable
         Assert.NotEmpty(vm.ValidationWarnings); // 거의 모두 OFF인 근무표라 일별 인원 위반이 나온다.
         var row = vm.RosterRows.First(r => r.Staff.Id == first.Id);
         Assert.Equal((2, 1, 3), (row.DCount, row.NCount, row.TotalWorkCount));
-        Assert.Equal([1, 1, 0], vm.SummaryRows[0].DailyCounts.Take(3));
-        Assert.Equal(1, vm.SummaryRows[2].DailyCounts[2]); // 3일 N
+        Assert.Equal([1, 1, 1], new[] { vm.Grid.Footer(1), vm.Grid.Footer(2), vm.Grid.Footer(3) }); // 1·2일 D, 3일 N
         Assert.Contains($"확인할 내용 {vm.ValidationWarnings.Count}건", vm.StatusMessage);
         // 규칙을 어긴 파일도 이월에 쓸 수 있게 그대로 저장한다.
         Assert.Equal(
@@ -653,16 +727,13 @@ public class ViewModelTests : IDisposable
         june.ExportScheduleToExcel(path);
         var vm = await GenerateAsync(5);
         vm.SelectedMonth = 6;
-        Assert.True(vm.IsMonthMismatch);
 
         await TestRosters.ImportAsync(vm, path, accept: true);
 
         Assert.Equal((2026, 6), (vm.ShownYear, vm.ShownMonth));
-        Assert.False(vm.IsMonthMismatch);
         Assert.Equal("2026년 6월 근무표", vm.RosterTitle);
-        Assert.Equal(30, vm.DaysHeader.Count);
+        Assert.Equal(30, vm.Grid.DayCount);
         Assert.Equal(30, vm.RosterRows[0].Cells.Count);
-        Assert.Equal(30, vm.SummaryRows[0].DailyCounts.Count);
         // 5월이 아니라 불러온 6월에 저장되고 5월은 그대로다.
         Assert.Equal(vm.StaffList.Count * 31, _dbService.GetSavedSchedule(2026, 5).Count);
         Assert.Equal(vm.StaffList.Count * 30, _dbService.GetSavedSchedule(2026, 6).Count);
@@ -985,7 +1056,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(expected, Snapshot(target));
         Assert.True(target.HasRoster);
         Assert.Equal(source.ValidationWarnings.Select(w => (w.StaffMemberId, w.Day, w.IsHardViolation)), target.ValidationWarnings.Select(w => (w.StaffMemberId, w.Day, w.IsHardViolation)));
-        Assert.Equal(source.SummaryRows.Select(r => r.DailyCounts.ToList()), target.SummaryRows.Select(r => r.DailyCounts.ToList()));
+        Assert.Equal(Enumerable.Range(1, 31).Select(source.Grid.Footer), Enumerable.Range(1, 31).Select(target.Grid.Footer));
         Assert.Equal(source.RosterRows.Select(r => (r.DCount, r.ECount, r.NCount, r.MCount, r.OffCount)), target.RosterRows.Select(r => (r.DCount, r.ECount, r.NCount, r.MCount, r.OffCount)));
         Assert.DoesNotContain("건너뛴", target.StatusMessage);
         Assert.False(target.HasError);
@@ -1023,7 +1094,7 @@ public class ViewModelTests : IDisposable
         var previous = System.Threading.SynchronizationContext.Current;
         var ui = new QueuedContext();
         var refreshEnabled = new List<bool>();
-        vm.RefreshMonthCommand.CanExecuteChanged += (_, _) => refreshEnabled.Add(vm.RefreshMonthCommand.CanExecute(null));
+        vm.StepMonthCommand.CanExecuteChanged += (_, _) => refreshEnabled.Add(vm.StepMonthCommand.CanExecute(1));
         System.Threading.SynchronizationContext.SetSynchronizationContext(ui);
         try
         {
@@ -1092,21 +1163,6 @@ public class ViewModelTests : IDisposable
         Assert.Equal("2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?", vm.Prompt.Message);
         vm.Prompt.CancelCommand.Execute(null);
         await importing;
-    }
-
-    [Fact]
-    public async Task MonthMismatchHint_IsHiddenWhileGenerating()
-    {
-        var gen = new ControlledGenerator();
-        var vm = await GenerateAsync(5, gen);
-        vm.SelectedMonth = 6;
-        Assert.True(vm.IsMonthMismatch);
-        gen.HoldUntilStopped();
-
-        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        Assert.False(vm.IsMonthMismatch);
-        vm.StopGenerationCommand.Execute(null);
-        await generation;
     }
 
     [Fact]

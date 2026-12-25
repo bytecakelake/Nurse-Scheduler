@@ -56,7 +56,7 @@ public class FrameViewModelTests : IDisposable
         var main = new MainViewModel(() => { }, _db);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
-        main.RosterVm.RefreshMonthCommand.Execute(null);
+        main.RosterVm.LoadSavedSchedule();
         return main;
     }
 
@@ -91,7 +91,7 @@ public class FrameViewModelTests : IDisposable
 
         main.ShowWantedOffCommand.Execute(null);
         Assert.Equal((Year, Month + 1), (main.WantedOffVm.SelectedYear, main.WantedOffVm.SelectedMonth));
-        Assert.Equal(DateTime.DaysInMonth(Year, Month + 1), main.WantedOffVm.DaysHeader.Count);
+        Assert.Equal(DateTime.DaysInMonth(Year, Month + 1), main.WantedOffVm.Grid.DayCount);
 
         main.WantedOffVm.StepMonthCommand.Execute(-2);
         Assert.Equal((Year, Month - 1), (main.WantedOffVm.SelectedYear, main.WantedOffVm.SelectedMonth));
@@ -101,17 +101,17 @@ public class FrameViewModelTests : IDisposable
     }
 
     [Fact]
-    public void MonthStepOnTheRosterOnlyChangesTheChoice_UntilItIsLoaded()
+    public void MonthStepOnTheRosterLoadsThatMonthAtOnce()
     {
         var main = NewMain();
         var roster = main.RosterVm;
-        int rows = roster.RosterRows.Count;
+        Assert.True(roster.HasRoster);
 
         roster.StepMonthCommand.Execute(1);
 
-        Assert.Equal(Month, roster.ShownMonth);
-        Assert.True(roster.IsMonthMismatch);
-        Assert.Equal(rows, roster.RosterRows.Count);
+        Assert.Equal((Year, Month + 1), (roster.ShownYear, roster.ShownMonth));
+        Assert.False(roster.HasRoster);
+        Assert.True(roster.IsStateNone);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class FrameViewModelTests : IDisposable
         Assert.Equal("생성하기", roster.GenerateLabel);
 
         SaveRoster(Year, Month);
-        roster.RefreshMonthCommand.Execute(null);
+        roster.LoadSavedSchedule();
 
         Assert.False(roster.IsStateNone);
         Assert.Equal("재생성하기", roster.GenerateLabel);
@@ -179,6 +179,55 @@ public class FrameViewModelTests : IDisposable
     }
 
     [Fact]
+    public void DailyRowNeedsOneMoreWorkerOnMondaysAndFridays()
+    {
+        // 2026-05-01은 금요일이다. 월요일과 금요일에는 팀 수 × 3명에 M 근무자 1명이 더 필요하다.
+        var staff = _db.GetAllStaff();
+        int need = _db.GetTeams().Count * 3;
+        Assert.True(staff.Count > need);
+        var assignments = staff.ToDictionary(s => s.Id, _ => new Dictionary<int, string>());
+        for (int day = 1; day <= 31; day++)
+        {
+            int working = need;
+            for (int i = 0; i < staff.Count; i++)
+            {
+                assignments[staff[i].Id][day] = i < working ? ShiftCodes.Day : ShiftCodes.Off;
+            }
+        }
+
+        _db.ReplaceSavedSchedule(Year, Month, assignments);
+        var main = new MainViewModel(() => { }, _db);
+        main.RosterVm.SelectedYear = Year;
+        main.RosterVm.SelectedMonth = Month;
+        main.RosterVm.LoadSavedSchedule();
+        var grid = main.RosterVm.Grid;
+
+        foreach (int day in Enumerable.Range(1, 31))
+        {
+            var weekday = new DateTime(Year, Month, day).DayOfWeek;
+            bool longDay = weekday is DayOfWeek.Monday or DayOfWeek.Friday;
+            Assert.Equal(need, grid.Footer(day));
+            Assert.Equal(longDay, grid.FooterLow(day)); // 모든 날이 팀 수 × 3명이라 월요일과 금요일만 모자란다.
+            Assert.Equal(longDay, grid.FooterTip(day)!.StartsWith($"{need + 1}명이 필요합니다"));
+        }
+
+        // 월요일과 금요일에 M 근무자 한 명이 더 있으면 채워진다.
+        foreach (int day in new[] { 1, 4 })
+        {
+            assignments[staff[need].Id][day] = ShiftCodes.Mid;
+        }
+
+        _db.ReplaceSavedSchedule(Year, Month, assignments);
+        main.RosterVm.LoadSavedSchedule();
+
+        Assert.Equal(need + 1, grid.Footer(1));
+        Assert.False(grid.FooterLow(1)); // 금요일
+        Assert.False(grid.FooterLow(4)); // 월요일
+        Assert.True(grid.FooterLow(8)); // 다음 금요일
+        Assert.False(grid.FooterLow(5)); // 화요일은 팀 수 × 3명으로 충분하다.
+    }
+
+    [Fact]
     public void GridSourceRaisesChangedWhenTheShownMonthChanges()
     {
         var roster = NewMain().RosterVm;
@@ -186,7 +235,7 @@ public class FrameViewModelTests : IDisposable
         roster.Grid.Changed += () => changed++;
 
         roster.SelectedMonth = Month + 1;
-        roster.RefreshMonthCommand.Execute(null);
+        roster.LoadSavedSchedule();
 
         Assert.True(changed > 0);
         Assert.Equal(0, roster.Grid.RowCount);

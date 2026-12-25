@@ -130,7 +130,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsGenerating);
         Assert.True(vm.IsBusy);
         Assert.False(vm.CanImport);
-        Assert.False(vm.RefreshMonthCommand.CanExecute(null));
+        Assert.False(vm.StepMonthCommand.CanExecute(1));
 
         vm.Prompt.CancelCommand.Execute(null);
         await Within(generation);
@@ -958,7 +958,7 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task Failure_IsStillShownAfterReturningFromAnotherTab_UntilRefreshed()
+    public async Task Failure_IsStillShownAfterReturningFromAnotherTab_AndWhenItsMonthIsShownAgain()
     {
         var generator = new ControlledGenerator
         {
@@ -979,15 +979,14 @@ public class AutoSaveTests : IDisposable
             Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
         }
 
-        // 다른 달에는 보이지 않고, 새로 고치면 사라진다.
-        vm.SelectedMonth = Month + 1;
-        vm.LoadStaffAndSetupMonth();
-        Assert.False(vm.HasError);
-        vm.SelectedMonth = Month;
-        vm.RefreshMonthCommand.Execute(null);
-        vm.LoadStaffAndSetupMonth();
+        // 다른 달에는 보이지 않고, 그 달을 다시 보면 돌아온다. 다시 만들면 바뀐다.
+        vm.StepMonthCommand.Execute(1);
         Assert.False(vm.HasError);
         Assert.Empty(vm.DiagnosticBottlenecks);
+        vm.StepMonthCommand.Execute(-1);
+        Assert.True(vm.HasError);
+        Assert.Equal(message, vm.StatusMessage);
+        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
     }
 
     [Fact]
@@ -1371,7 +1370,7 @@ public class AutoSaveTests : IDisposable
             item.IsSelected = false;
         }
 
-        vm.RefreshMonthCommand.Execute(null);
+        vm.LoadStaffAndSetupMonth();
         Assert.Empty(vm.ValidationWarnings);
         vm.LoadStaffAndSetupMonth();
         Assert.Empty(vm.ValidationWarnings);
@@ -1482,13 +1481,13 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public void PageChangesAndRefresh_ShowTheSavedRosterOfTheMonth()
+    public void PageChangesAndReload_ShowTheSavedRosterOfTheMonth()
     {
         _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
         var main = new MainViewModel(() => { }, _db);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
-        main.RosterVm.RefreshMonthCommand.Execute(null);
+        main.RosterVm.LoadSavedSchedule();
         var expected = Shown(main.RosterVm);
         Assert.NotEmpty(expected);
 
@@ -1502,7 +1501,7 @@ public class AutoSaveTests : IDisposable
             Assert.Equal(expected, Shown(main.RosterVm));
         }
 
-        main.RosterVm.RefreshMonthCommand.Execute(null);
+        main.RosterVm.LoadSavedSchedule();
         Assert.Equal(expected, Shown(main.RosterVm));
     }
 
@@ -1514,7 +1513,7 @@ public class AutoSaveTests : IDisposable
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = Month;
-        roster.RefreshMonthCommand.Execute(null);
+        roster.LoadSavedSchedule();
         Assert.Empty(roster.ValidationWarnings);
         var saved = Saved();
 

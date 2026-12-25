@@ -18,12 +18,9 @@ public partial class WantedOffCellViewModel : ObservableObject
     public int Day { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayCode))]
     private bool _isWantedOff;
 
     public event Action? Saved;
-
-    public string DisplayCode => IsWantedOff ? ShiftCodes.WantedOff : "-";
 
     public WantedOffCellViewModel(
         DatabaseService databaseService,
@@ -101,9 +98,6 @@ public partial class WantedOffViewModel : ViewModelBase
     private ObservableCollection<WantedOffRowViewModel> _wantedOffRows = [];
 
     [ObservableProperty]
-    private ObservableCollection<int> _daysHeader = [];
-
-    [ObservableProperty]
     private string _statusMessage = string.Empty;
 
     public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
@@ -162,17 +156,9 @@ public partial class WantedOffViewModel : ViewModelBase
         ShowMonth(year, month);
     }
 
-    [RelayCommand]
-    private void RefreshMonth()
-    {
-        LoadMonth();
-    }
-
     public void LoadMonth()
     {
         StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetAllStaff());
-        DaysHeader = new ObservableCollection<int>(
-            Enumerable.Range(1, DateTime.DaysInMonth(SelectedYear, SelectedMonth)));
         var selectedDays = _databaseService
             .GetWantedOffs(SelectedYear, SelectedMonth)
             .Select(item => (item.StaffMemberId, item.Day))

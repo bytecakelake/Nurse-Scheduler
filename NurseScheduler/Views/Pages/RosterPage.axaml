@@ -3,19 +3,13 @@
              xmlns:vm="using:NurseScheduler.ViewModels"
              xmlns:m="using:NurseScheduler.Models"
              xmlns:v="using:NurseScheduler.Views"
-             xmlns:mi="using:Material.Icons.Avalonia"
-             xmlns:icons="using:Material.Icons"
              x:Class="NurseScheduler.Views.RosterPage"
              x:DataType="vm:RosterViewModel">
     <v:PageFrame IsSidePanelOpen="{Binding IsStatePanelOpen}">
         <v:PageFrame.ButtonRow>
             <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,8" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <v:MonthPicker Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}"
-                                   IsEnabled="{Binding !IsBusy}" />
-                    <Button Classes="sm icon" Command="{Binding RefreshMonthCommand}" ToolTip.Tip="다시 불러오기" AutomationProperties.Name="다시 불러오기">
-                        <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.Refresh}" Width="20" Height="20" />
-                    </Button>
+                    <v:MonthPicker Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}" />
                     <Button Classes="sm st" Classes.ok="{Binding IsStateOk}" Classes.bad="{Binding IsStateBad}" Classes.no="{Binding IsStateNone}"
                             Command="{Binding ToggleStatePanelCommand}" AutomationProperties.Name="이 달의 상태">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -36,18 +30,13 @@
             </Grid>
         </v:PageFrame.ButtonRow>
 
-        <Grid RowDefinitions="Auto,*">
-            <!-- 선택기만 바꾸면 근무표는 그대로이므로 어느 달을 보고 있는지 알린다. -->
-            <Border Classes="note info" IsVisible="{Binding IsMonthMismatch}">
-                <TextBlock Text="{Binding MonthMismatchHint}" TextWrapping="Wrap" />
-            </Border>
-
-            <v:RosterGrid Grid.Row="1" Source="{Binding Grid}" ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
+        <Grid>
+            <v:RosterGrid Source="{Binding Grid}" ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
                           IsVisible="{Binding RosterRows.Count}" AutomationProperties.Name="{Binding RosterTitle}" />
 
-            <StackPanel Grid.Row="1" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !RosterRows.Count}">
-                <TextBlock Classes="title" Text="이 달의 근무표가 없습니다" HorizontalAlignment="Center" />
-                <TextBlock Classes="sub" Text="'생성하기'로 새 근무표를 만들거나 달을 바꿔 저장된 근무표를 불러오세요." HorizontalAlignment="Center" TextAlignment="Center" />
+            <StackPanel Spacing="8" Width="360" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !RosterRows.Count}">
+                <TextBlock Classes="title" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표가 아직 없습니다'}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock Classes="sub" Text="'생성하기'를 눌러 새 근무표를 만드세요." HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
 
@@ -73,7 +62,10 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="x:String">
                                     <Border Classes="note error" Margin="0,1,0,0">
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" />
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Converter={x:Static v:BulletTextConverter.Instance}}" TextWrapping="Wrap" FontSize="13" />
+                                        </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -85,7 +77,10 @@
                                 <ItemsControl ItemsSource="{Binding ValidationWarnings}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="m:ValidationWarning">
-                                            <TextBlock Text="{Binding Message, StringFormat='• {0}'}" FontSize="13" Margin="0,2" TextWrapping="Wrap" />
+                                            <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                                                <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="13" TextWrapping="Wrap" />
+                                            </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
