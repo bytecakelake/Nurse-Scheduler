@@ -53,7 +53,7 @@
 
 ## 지켜야 할 값
 
-- `vpk pack`의 `--packId bytecakelake.NurseScheduler`는 바꾸지 않습니다. 설치 폴더 이름이 되므로, 데이터 폴더(`NurseScheduler`)와 같아지면 앱을 제거할 때 데이터가 지워집니다.
+- `vpk pack`의 `--packId NurseScheduler`는 설치 폴더 이름이 됩니다(Windows: `%LOCALAPPDATA%\NurseScheduler`). 이 폴더는 제거하거나 덮어쓸 때 통째로 지워지므로 앱의 데이터 폴더(`%APPDATA%\NurseScheduler`)와 같게 만들지 않습니다. 바꾸면 이미 설치한 PC의 자동 업데이트가 끊길 수 있습니다.
 - 채널 꼬리표 `-beta`는 `release.yml`과 앱의 `VelopackAppUpdater.BetaChannelSuffix`가 같아야 합니다.
 - `v*` 태그는 저장소 규칙으로 지우거나 옮길 수 없습니다. 앱 업데이트가 태그에 붙은 릴리즈를 기준으로 동작하기 때문입니다.
 - `release.yml`의 job 이름이나 RID 목록을 바꾸면 `master` 규칙의 필수 검사 이름도 함께 바꿉니다.

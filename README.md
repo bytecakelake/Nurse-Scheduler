@@ -55,17 +55,19 @@ macOS 앱은 ad-hoc 서명만 했고 `.pkg`는 서명이 없으며, 둘 다 공�
 
 | 플랫폼 | 데이터 폴더 | 앱 설치 위치 |
 |---|---|---|
-| Windows | `%LOCALAPPDATA%\NurseScheduler` | `%LOCALAPPDATA%\bytecakelake.NurseScheduler` |
+| Windows | `%APPDATA%\NurseScheduler` | `%LOCALAPPDATA%\NurseScheduler` |
 | macOS | `~/Library/Application Support/NurseScheduler` | `/Applications/NurseScheduler.app`(또는 `~/Applications`) |
 | Linux | `~/.local/share/NurseScheduler`(`$XDG_DATA_HOME`이 있으면 `$XDG_DATA_HOME/NurseScheduler`) | 내려받은 `.AppImage` 파일 자체 |
 
-### v1.0.0에서 옮기기
+### 1.1.0-beta.2까지의 버전에서 옮기기
 
-v1.0.0은 이전 설치 방식(Inno Setup, 압축 파일)으로 배포해서 자동 업데이트를 받지 못합니다. 새 버전을 한 번 직접 설치하세요. 데이터는 그대로 이어집니다.
+> [!WARNING]
+> 이전 버전의 직원 정보와 근무표는 이어지지 않습니다. Windows에서는 새 버전을 설치하면서 덮어쓰기를 선택하면 **이전 데이터가 지워집니다.**
 
-- Windows: 새 `Setup.exe`로 설치한 뒤, 이전 버전은 "설정 > 앱 > 설치된 앱"(Windows 10은 "앱 및 기능")에서 제거합니다.
-- macOS: 이전 `NurseScheduler.app`을 지우고 새 `Setup.pkg`로 설치합니다.
-- Linux: 압축을 풀었던 이전 폴더를 지우고 새 `.AppImage`를 씁니다.
+1. 필요한 달의 근무표를 이전 버전에서 엑셀로 내보냅니다.
+2. 이전 버전을 제거합니다. Windows는 "설정 > 앱 > 설치된 앱"(Windows 10은 "앱 및 기능")에서 제거하고, macOS는 `NurseScheduler.app`을, Linux는 압축을 풀었던 폴더나 `.AppImage`를 지웁니다.
+3. 새 버전을 설치합니다. Windows에서 이미 폴더가 있다며 덮어쓸지 물으면, 이전 데이터가 필요 없을 때만 수락합니다.
+4. 직원을 이전과 같은 이름으로 다시 등록하고, 내보낸 엑셀 파일을 불러옵니다.
 
 ## 개발
 

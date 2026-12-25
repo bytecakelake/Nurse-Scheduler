@@ -342,10 +342,10 @@ jobs:
                      extra=(--bundleId io.github.bytecakelake.NurseScheduler --signAppIdentity -) ;;
             linux)   exe=NurseScheduler; icon=installer/app-icon.png ;;
           esac
-          # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 데이터베이스 폴더
-          # %LOCALAPPDATA%\NurseScheduler와 같게 만들면 제거할 때 사용자 데이터가 지워지므로 바꾸지 않는다.
+          # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 제거하거나 덮어쓸 때 그 폴더가 통째로
+          # 지워지므로 앱의 데이터 폴더(AppFolders.Data)와 같게 만들지 않는다. 바꾸면 자동 업데이트가 끊길 수 있다.
           vpk pack "${extra[@]}" \
-            --packId bytecakelake.NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
+            --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
             --packVersion "$VERSION" --packDir "publish/$RID" --mainExe "$exe" \
             --icon "$icon" --runtime "$RID" --channel "$CHANNEL" \
             --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \

@@ -192,8 +192,7 @@ public class WantedOffEntity
 }
 
 /// <summary>
-/// 연월별로 저장된 근무표의 한 칸. 확정 단계가 있던 beta.1·1.0.0 데이터베이스와 같은 테이블이어야
-/// 기존 근무표가 그대로 보이고 이전 버전도 파일을 열 수 있어서 이름을 바꾸지 않았다.
+/// 연월별로 저장된 근무표의 한 칸.
 /// </summary>
 public class ConfirmedScheduleEntity
 {
@@ -216,11 +215,6 @@ public class ConfirmedScheduleEntity
 
     [Required]
     public string ShiftCode { get; set; } = ShiftCodes.Off;
-
-    // 직접 수정을 없앴지만, 이전 버전의 테이블은 이 열이 NOT NULL이고 기본값이 없어 열이 있어야 한다. 항상 false로 저장한다.
-    public bool IsManualEdit { get; set; }
-
-    public string? Note { get; set; }
 }
 
 /// <summary>
