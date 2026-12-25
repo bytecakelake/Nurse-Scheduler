@@ -317,6 +317,10 @@
             <Setter Property="Width" Value="10" />
             <Setter Property="MinWidth" Value="10" />
         </Style>
+        <!-- 세로 막대는 값이 0일 때 맨 위에 있고 쪽 위 영역이 막대 위에 놓이도록 방향을 뒤집는다. -->
+        <Style Selector="^:vertical /template/ Track#PART_Track">
+            <Setter Property="IsDirectionReversed" Value="True" />
+        </Style>
         <Style Selector="^:horizontal">
             <Setter Property="Height" Value="10" />
             <Setter Property="MinHeight" Value="10" />
