@@ -27,8 +27,11 @@ public sealed record AppSettings
     public const string FixedSeedName = "fixed-seed";
     public const string FairnessBudgetName = "fairness-budget";
 
-    /// <summary>고급 만들기 설정(공정성 기본값 제외)의 설정 이름.</summary>
-    public static readonly IReadOnlyList<string> AdvancedNames = [WorkersName, FixedSeedName, FairnessBudgetName];
+    /// <summary>근무표 만들기 설정(공정성 기본값, CPU 코어, 난수 시드, 계산량)의 설정 이름. 한꺼번에 기본값으로 되돌린다.</summary>
+    public static readonly IReadOnlyList<string> GenerationNames = [DefaultFairnessName, WorkersName, FixedSeedName, FairnessBudgetName];
+
+    /// <summary>만들기 설정을 한꺼번에 저장하다 난 오류에 쓰는 이름. 설정 하나의 이름이 아니다.</summary>
+    public const string GenerationGroupName = "generation";
 
     public static AppSettings Default { get; } = new();
 

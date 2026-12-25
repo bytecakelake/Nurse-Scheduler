@@ -129,4 +129,23 @@ public class CpSatSolverSettingsTests
     {
         Assert.Single(CpSatSolverSettings.Validate(new GenerationOptions { FairnessEffort = (FairnessEffort)9 }, processorCount: 8));
     }
+
+    // 고정 시드는 정수라면 무엇이든 받는다. 0과 음수를 포함해 실제 솔버가 받아들이는지 아주 작은 문제로 확인한다.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void CpSat_AcceptsAnyIntegerAsRandomSeed(int seed)
+    {
+        var model = new Google.OrTools.Sat.CpModel();
+        var x = model.NewIntVar(0, 5, "x");
+        model.Add(x >= 3);
+        var solver = new Google.OrTools.Sat.CpSolver { StringParameters = CpSatSolverSettings.BuildFeasibility(seed, 1) };
+
+        var status = solver.Solve(model);
+
+        Assert.Equal(Google.OrTools.Sat.CpSolverStatus.Optimal, status);
+        Assert.InRange(solver.Value(x), 3, 5);
+    }
 }

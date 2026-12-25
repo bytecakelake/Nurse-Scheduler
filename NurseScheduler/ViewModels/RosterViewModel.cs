@@ -136,11 +136,9 @@ public partial class RosterViewModel : ViewModelBase
     private readonly RosterExcelService _excelService;
     private readonly DiagnosticLog _log;
 
-    // 시작할 때 읽은 설정. 설정 화면에서 바꾼 값은 앱을 다시 시작해야 적용된다.
-    private readonly AppSettings _settings;
 
-    public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null)
-        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt, log: log)
+    public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null, SettingsViewModel? settings = null)
+        : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt, log: log, settings: settings)
     {
     }
 
@@ -148,17 +146,18 @@ public partial class RosterViewModel : ViewModelBase
     /// <param name="excelService">엑셀 입출력. 테스트가 읽는 중인 상태를 붙잡아 두려고 바꿔 끼운다.</param>
     /// <param name="prompt">지우기 전에 묻는 대화상자. 직원 삭제와 같은 대화상자를 쓰려고 바깥에서 받는다.</param>
     /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다(테스트가 사용자 폴더를 건드리지 않게).</param>
+    /// <param name="settings">앱 설정. 설정 화면과 같은 것을 받아야 바꾼 값이 다음 만들기에 닿는다. 없으면 같은 데이터베이스에서 새로 읽는다.</param>
     internal RosterViewModel(
         DatabaseService databaseService,
         Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> generate,
         RosterExcelService? excelService = null,
         PromptViewModel? prompt = null,
-        DiagnosticLog? log = null)
+        DiagnosticLog? log = null,
+        SettingsViewModel? settings = null)
     {
         _databaseService = databaseService;
         _log = log ?? DiagnosticLog.Off;
-        _settings = AppSettings.FromStored(databaseService.GetSettings(), Environment.ProcessorCount);
-        _fairnessEffort = _settings.DefaultFairness;
+        Settings = settings ?? new SettingsViewModel(databaseService, _log);
         _generate = generate;
         Prompt = prompt ?? new PromptViewModel();
         Prompt.PropertyChanged += (_, e) =>
@@ -231,11 +230,13 @@ public partial class RosterViewModel : ViewModelBase
         ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 다시 불러오기, 새로 만들려면 '스케줄 만들기'를 누르세요."
         : string.Empty;
 
-    // 이번에 만들 때만 쓰는 공정성 단계. 저장된 기본값에서 시작하고 바꿔도 저장된 기본값은 바뀌지 않는다.
-    [ObservableProperty]
-    private FairnessEffort _fairnessEffort;
+    /// <summary>앱 설정. 만들 때마다 이 설정의 지금 값을 읽는다.</summary>
+    internal SettingsViewModel Settings { get; }
 
-    // 설정에 고정 시드가 있으면 그 값을 쓰고(CpSatSolverSettings.ResolveSeed), 없으면 만들 때마다 새로 정한다.
+    /// <summary>이번에 만들 때만 쓰는 공정성 단계. 없으면 저장된 기본값을 쓴다. 만들기를 시작하면 비우므로 다음 만들기는 다시 기본값에서 시작하고, 저장된 기본값은 바뀌지 않는다.</summary>
+    [ObservableProperty]
+    private FairnessEffort? _oneTimeFairness;
+
     [ObservableProperty]
     private int _randomSeed = CreateSeed();
 
@@ -408,12 +409,6 @@ public partial class RosterViewModel : ViewModelBase
         LoadSavedSchedule();
     }
 
-    [RelayCommand]
-    private void RandomizeSeed()
-    {
-        RandomSeed = new Random().Next(1, 999999);
-    }
-
     private static int CreateSeed()
     {
         return Math.Max(1, unchecked((int)(DateTime.UtcNow.Ticks & 0x7FFFFFFF)));
@@ -553,9 +548,13 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         IsGenerating = true;
-        RandomSeed = _settings.FixedSeed ?? CreateSeed();
+        RandomSeed = CreateSeed();
         SetStatus("스케줄을 계산하는 중입니다...");
         ValidationWarnings.Clear();
+
+        // 이번 만들기의 설정은 지금 값이다. 계산하는 동안 바뀐 설정은 다음 만들기에 쓴다.
+        var options = Settings.Current.ToGenerationOptions(OneTimeFairness);
+        OneTimeFairness = null;
 
         var request = new ScheduleRequest
         {
@@ -567,7 +566,7 @@ public partial class RosterViewModel : ViewModelBase
             LeaderNightDelegates = SelectedNightDelegateIds(),
             Carryover = _databaseService.GetCarryover(year, month, staff),
             RandomSeed = RandomSeed,
-            Options = _settings.ToGenerationOptions(FairnessEffort)
+            Options = options
         };
 
         using var cts = new CancellationTokenSource();

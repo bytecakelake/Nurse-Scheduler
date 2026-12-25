@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
@@ -12,9 +11,9 @@ using NurseScheduler.ViewModels.Errors;
 namespace NurseScheduler.ViewModels;
 
 /// <summary>
-/// 앱 설정(표 밀도, 공정성 기본값, 고급 만들기 설정). 바꾸면 곧바로 SQLite에 저장하지만 앱은 시작할 때 읽은 값(<see cref="Applied"/>)을 계속 쓰고,
-/// 바뀐 값은 앱을 다시 시작하면 적용된다. 저장하지 못했거나 범위를 벗어난 값은 저장하지 않고 <see cref="Current"/>를 그대로 둔다.
-/// 데이터베이스는 UI 스레드에서만 읽고 쓴다.
+/// 앱 설정(표 밀도, 공정성 기본값, 고급 만들기 설정)의 하나뿐인 현재 값. 바꾸면 곧바로 SQLite에 저장하고 <see cref="Current"/>도 바뀌어,
+/// 근무표 만들기는 시작할 때마다 이 값을 읽고 표 밀도는 변경 알림으로 화면이 따라간다. 저장하지 못했거나 범위를 벗어난 값은 저장하지 않고
+/// <see cref="Current"/>를 그대로 둔다. 데이터베이스는 UI 스레드에서만 읽고 쓴다.
 /// </summary>
 public partial class SettingsViewModel : ViewModelBase
 {
@@ -28,25 +27,17 @@ public partial class SettingsViewModel : ViewModelBase
         _databaseService = databaseService;
         _log = log ?? DiagnosticLog.Off;
         _processorCount = processorCount ?? Environment.ProcessorCount;
-        Applied = AppSettings.FromStored(databaseService.GetSettings(), _processorCount);
-        _current = Applied;
+        _current = AppSettings.FromStored(databaseService.GetSettings(), _processorCount);
     }
 
-    /// <summary>앱이 시작할 때 읽어 지금 쓰고 있는 설정.</summary>
-    public AppSettings Applied { get; }
-
-    /// <summary>저장된 설정. 앱을 다시 시작하면 이 값을 쓴다.</summary>
+    /// <summary>저장된 설정. 지금 앱이 쓰는 값이다.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RestartRequired))]
     [NotifyPropertyChangedFor(nameof(TableDensity))]
     [NotifyPropertyChangedFor(nameof(DefaultFairness))]
     [NotifyPropertyChangedFor(nameof(Workers))]
     [NotifyPropertyChangedFor(nameof(FixedSeed))]
     [NotifyPropertyChangedFor(nameof(FairnessBudget))]
     private AppSettings _current;
-
-    /// <summary>저장된 설정이 지금 쓰는 설정과 달라 다시 시작해야 적용된다.</summary>
-    public bool RestartRequired => Current != Applied;
 
     public TableDensity TableDensity => Current.TableDensity;
 
@@ -80,7 +71,7 @@ public partial class SettingsViewModel : ViewModelBase
             ? Fail(SettingsErrors.InvalidValue(AppSettings.TableDensityName, [$"알 수 없는 표 밀도입니다({(int)value})."]))
             : Save(AppSettings.TableDensityName, Current with { TableDensity = value });
 
-    /// <summary>기본값을 바꾼다. 만들 때 이번에만 고른 단계(<see cref="RosterViewModel.FairnessEffort"/>)는 이 값을 바꾸지 않는다.</summary>
+    /// <summary>기본값을 바꾼다. 만들 때 이번에만 고른 단계(<see cref="RosterViewModel.OneTimeFairness"/>)는 이 값을 바꾸지 않는다.</summary>
     public bool SetDefaultFairness(FairnessEffort value) =>
         Save(AppSettings.DefaultFairnessName, Current with { DefaultFairness = value }, new GenerationOptions { FairnessEffort = value });
 
@@ -96,15 +87,12 @@ public partial class SettingsViewModel : ViewModelBase
     public bool SetFairnessBudget(double? value) =>
         Save(AppSettings.FairnessBudgetName, Current with { FairnessBudget = value }, new GenerationOptions { FairnessBudget = value });
 
+    /// <summary>공정성 수준 기본값, CPU 코어, 난수 시드, 계산량을 한 번에 기본값으로 되돌린다. 표 밀도는 그대로다.</summary>
     [RelayCommand]
-    private void ResetFairness() =>
-        Reset([AppSettings.DefaultFairnessName], Current with { DefaultFairness = AppSettings.Default.DefaultFairness });
-
-    /// <summary>CPU 코어, 난수 시드, 계산량을 기본값으로 되돌린다. 공정성 기본값과 표 밀도는 그대로다.</summary>
-    [RelayCommand]
-    private void ResetAdvanced() =>
-        Reset(AppSettings.AdvancedNames, Current with
+    private void ResetGeneration() =>
+        Reset(Current with
         {
+            DefaultFairness = AppSettings.Default.DefaultFairness,
             Workers = AppSettings.Default.Workers,
             FixedSeed = AppSettings.Default.FixedSeed,
             FairnessBudget = AppSettings.Default.FairnessBudget,
@@ -128,9 +116,9 @@ public partial class SettingsViewModel : ViewModelBase
         return true;
     }
 
-    private void Reset(IReadOnlyList<string> names, AppSettings next)
+    private void Reset(AppSettings next)
     {
-        if (_databaseService.ResetSettings(names) is { } error)
+        if (_databaseService.ResetSettings(AppSettings.GenerationGroupName, AppSettings.GenerationNames) is { } error)
         {
             Fail(error);
             return;

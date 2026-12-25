@@ -281,6 +281,25 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
+    public void ScreenBrushes_FollowThePaletteOfTheUser()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        var defaults = NurseScheduler.Views.ShiftBrushes.Create(vm.Palette).ToDictionary(item => item.Key, item => item.Brush.Color);
+        Assert.Equal(Avalonia.Media.Color.FromRgb(0x4A, 0xDE, 0x80), defaults["ShiftDayBrush"]);
+
+        _db.SetShiftColor(ShiftCodes.Evening, Rgb("#123ABC"));
+        _db.SetShiftColor(ShiftCodes.WantedOff, Rgb("#43A047"));
+        var changed = new ShiftColorsViewModel(_db);
+        var brushes = NurseScheduler.Views.ShiftBrushes.Create(changed.Palette).ToDictionary(item => item.Key, item => item.Brush.Color);
+
+        Assert.Equal(6, brushes.Count);
+        Assert.Equal(Avalonia.Media.Color.FromRgb(0x12, 0x3A, 0xBC), brushes["ShiftEveningBrush"]);
+        Assert.Equal(Avalonia.Media.Color.FromRgb(0x43, 0xA0, 0x47), brushes["ShiftWantedOffBrush"]);
+        Assert.Equal(defaults["ShiftDayBrush"], brushes["ShiftDayBrush"]);
+        Assert.Equal(defaults["ShiftMidBrush"], brushes["ShiftMidBrush"]);
+    }
+
+    [Fact]
     public void StoredColorsEqualToTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
     {
         // 이전 버전에서 사용자가 D와 W를 예전 기본색과 같은 값으로 저장해 둔 경우도 사용자가 정한 색이다.

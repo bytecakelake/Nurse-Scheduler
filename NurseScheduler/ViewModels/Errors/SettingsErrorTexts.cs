@@ -22,6 +22,7 @@ public static class SettingsErrorTexts
         AppSettings.WorkersName => "CPU 코어",
         AppSettings.FixedSeedName => "난수 시드",
         AppSettings.FairnessBudgetName => "계산량",
+        AppSettings.GenerationGroupName => "근무표 만들기",
         _ => "이",
     };
 }

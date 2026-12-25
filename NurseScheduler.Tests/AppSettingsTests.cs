@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -14,7 +15,7 @@ using Xunit;
 
 namespace NurseScheduler.Tests;
 
-/// <summary>저장되는 앱 설정: 기본값, 다시 시작, 읽을 수 없는 값, 저장 실패, 만들기에 반영. 솔버는 돌리지 않는다.</summary>
+/// <summary>저장되는 앱 설정: 기본값, 바로 적용, 다시 읽기, 읽을 수 없는 값, 저장 실패, 만들기에 반영. 솔버는 돌리지 않는다.</summary>
 public class AppSettingsTests : IDisposable
 {
     // 코어 수를 정해 두어 시험이 이 PC의 코어 수에 기대지 않게 한다.
@@ -54,6 +55,14 @@ public class AppSettingsTests : IDisposable
         raw.Execute("DROP TABLE AppSettingEntity");
     }
 
+    // 열려 있는 데이터베이스는 그대로 두고 다른 연결로 문장을 실행한다.
+    private void RawBehindTheApp(string statement)
+    {
+        using var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(_dbPath).Build());
+        raw.OpenConnection();
+        raw.Execute(statement);
+    }
+
     private void RawExecute(params string[] statements)
     {
         _db.Dispose();
@@ -83,10 +92,9 @@ public class AppSettingsTests : IDisposable
         Assert.Null(vm.Workers);
         Assert.Null(vm.FixedSeed);
         Assert.Null(vm.FairnessBudget);
-        Assert.False(vm.RestartRequired);
         Assert.False(vm.HasError);
         Assert.Empty(_db.GetSettings());
-        Assert.Equal(AppSettings.Default, vm.Applied);
+        Assert.Equal(AppSettings.Default, vm.Current);
     }
 
     [Fact]
@@ -120,14 +128,13 @@ public class AppSettingsTests : IDisposable
 
     private static void ResetAll(SettingsViewModel vm)
     {
-        vm.ResetFairnessCommand.Execute(null);
-        vm.ResetAdvancedCommand.Execute(null);
+        vm.ResetGenerationCommand.Execute(null);
     }
 
-    // 다시 시작 ----------------------------------------------------------------
+    // 저장과 다시 읽기 ----------------------------------------------------------------
 
     [Fact]
-    public void ChangedSettings_AreStoredAndApplyAfterARestart()
+    public void ChangedSettings_AreStoredAndReadBackAfterARestart()
     {
         var vm = NewSettings();
 
@@ -137,32 +144,43 @@ public class AppSettingsTests : IDisposable
         Assert.True(vm.SetFixedSeed(-7));
         Assert.True(vm.SetFairnessBudget(2.5));
 
-        // 지금 쓰는 값은 그대로이고, 저장된 값이 다르므로 다시 시작해야 한다.
-        Assert.Equal(AppSettings.Default, vm.Applied);
-        Assert.True(vm.RestartRequired);
-        Assert.Equal(TableDensity.Wide, vm.TableDensity);
+        // 바꾼 값은 곧바로 현재 값이다.
+        var expected = new AppSettings
+        {
+            TableDensity = TableDensity.Wide,
+            DefaultFairness = FairnessEffort.Thorough,
+            Workers = 4,
+            FixedSeed = -7,
+            FairnessBudget = 2.5,
+        };
+        Assert.Equal(expected, vm.Current);
 
         Restart();
-        var next = NewSettings();
 
-        Assert.Equal(TableDensity.Wide, next.Applied.TableDensity);
-        Assert.Equal(FairnessEffort.Thorough, next.Applied.DefaultFairness);
-        Assert.Equal(4, next.Applied.Workers);
-        Assert.Equal(-7, next.Applied.FixedSeed);
-        Assert.Equal(2.5, next.Applied.FairnessBudget);
-        Assert.False(next.RestartRequired);
+        Assert.Equal(expected, NewSettings().Current);
     }
 
     [Fact]
-    public void ChangingBackToTheStartingValue_NeedsNoRestart()
+    public void ChangingTheDensity_NotifiesSoTheTableCanFollowAtOnce()
+    {
+        var vm = NewSettings();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.True(vm.SetTableDensity(TableDensity.Narrow));
+
+        Assert.Contains(nameof(SettingsViewModel.TableDensity), changed);
+        Assert.Equal(TableDensity.Narrow, vm.TableDensity);
+    }
+
+    [Fact]
+    public void ChangingBackToTheDefault_RemovesTheStoredRow()
     {
         var vm = NewSettings();
 
         Assert.True(vm.SetWorkers(3));
-        Assert.True(vm.RestartRequired);
         Assert.True(vm.SetWorkers(null));
 
-        Assert.False(vm.RestartRequired);
         Assert.Empty(_db.GetSettings());
     }
 
@@ -214,7 +232,6 @@ public class AppSettingsTests : IDisposable
 
         Assert.Equal(AppSettings.Default, vm.Current);
         Assert.False(vm.HasError);
-        Assert.False(vm.RestartRequired);
         Assert.Equal(before, _db.GetSettings());
         Assert.Equal(value, _db.GetSettings()[name]);
 
@@ -294,7 +311,42 @@ public class AppSettingsTests : IDisposable
         Assert.True(vm.SetFixedSeed(seed));
 
         Restart();
-        Assert.Equal(seed, NewSettings().Applied.FixedSeed);
+        Assert.Equal(seed, NewSettings().FixedSeed);
+    }
+
+    [Fact]
+    public void NumbersAreStoredAndReadTheSameUnderACultureWithADecimalComma()
+    {
+        var saved = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            // 이 환경에서 de-DE가 실제로 소수점 쉼표를 쓰는지 먼저 확인한다.
+            Assert.Equal("2,5", 2.5.ToString());
+
+            var vm = NewSettings();
+            Assert.True(vm.SetFairnessBudget(2.5));
+            Assert.True(vm.SetFixedSeed(-1234567));
+            Assert.True(vm.SetWorkers(4));
+
+            var stored = _db.GetSettings();
+            Assert.Equal("2.5", stored[AppSettings.FairnessBudgetName]);
+            Assert.Equal("-1234567", stored[AppSettings.FixedSeedName]);
+            Assert.Equal("4", stored[AppSettings.WorkersName]);
+
+            Restart();
+            var next = NewSettings();
+            Assert.Equal(2.5, next.FairnessBudget);
+            Assert.Equal(-1234567, next.FixedSeed);
+            Assert.Equal(4, next.Workers);
+
+            // 쉼표로 쓴 값은 이 앱이 쓴 값이 아니므로 읽을 수 없는 값이다.
+            Assert.Null(Read(new() { [AppSettings.FairnessBudgetName] = "2,5" }).FairnessBudget);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = saved;
+        }
     }
 
     [Fact]
@@ -305,7 +357,7 @@ public class AppSettingsTests : IDisposable
 
         Restart();
 
-        Assert.Equal(0.1 + 0.2, NewSettings().Applied.FairnessBudget);
+        Assert.Equal(0.1 + 0.2, NewSettings().FairnessBudget);
     }
 
     // 범위를 벗어난 입력 ----------------------------------------------------------------
@@ -399,10 +451,38 @@ public class AppSettingsTests : IDisposable
         vm.SetWorkers(3);
         DropSettingsTableBehindTheApp();
 
-        vm.ResetAdvancedCommand.Execute(null);
+        vm.ResetGenerationCommand.Execute(null);
 
         Assert.Equal(3, vm.Workers);
-        Assert.StartsWith("CPU 코어 설정을 저장하지 못했습니다.", vm.ErrorMessage);
+        Assert.StartsWith("근무표 만들기 설정을 저장하지 못했습니다.", vm.ErrorMessage);
+    }
+
+    [Fact]
+    public void AResetThatFailsLate_ChangesNothing()
+    {
+        var vm = NewSettings();
+        vm.SetDefaultFairness(FairnessEffort.Thorough);
+        vm.SetWorkers(3);
+        vm.SetFixedSeed(8);
+        vm.SetFairnessBudget(2);
+        vm.SetTableDensity(TableDensity.Narrow);
+        var before = _db.GetSettings();
+
+        // 앞의 설정은 지워지지만 계산량을 지울 때 저장소가 거부한다.
+        RawBehindTheApp(
+            "CREATE TRIGGER refuse_budget_delete BEFORE DELETE ON AppSettingEntity WHEN OLD.Name = 'fairness-budget' " +
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        vm.ResetGenerationCommand.Execute(null);
+
+        Assert.Equal(before, _db.GetSettings());
+        Assert.Equal(FairnessEffort.Thorough, vm.DefaultFairness);
+        Assert.Equal(3, vm.Workers);
+        Assert.Equal(8, vm.FixedSeed);
+        Assert.Equal(2, vm.FairnessBudget);
+        Assert.StartsWith("근무표 만들기 설정을 저장하지 못했습니다.", vm.ErrorMessage);
+        Assert.DoesNotContain("CPU 코어", vm.ErrorMessage);
+        Assert.DoesNotContain("계산량", vm.ErrorMessage);
     }
 
     [Fact]
@@ -425,7 +505,7 @@ public class AppSettingsTests : IDisposable
     // 초기화 ----------------------------------------------------------------
 
     [Fact]
-    public void ResetAdvanced_ReturnsOnlyCoresSeedAndEffortToTheirDefaults()
+    public void ResetGeneration_ReturnsFairnessCoresSeedAndEffortButNotTheDensity()
     {
         var vm = NewSettings();
         vm.SetTableDensity(TableDensity.Narrow);
@@ -434,23 +514,10 @@ public class AppSettingsTests : IDisposable
         vm.SetFixedSeed(9);
         vm.SetFairnessBudget(4);
 
-        vm.ResetAdvancedCommand.Execute(null);
+        vm.ResetGenerationCommand.Execute(null);
 
-        Assert.Equal(new AppSettings { TableDensity = TableDensity.Narrow, DefaultFairness = FairnessEffort.Thorough }, vm.Current);
-        Assert.Equal(["default-fairness", "table-density"], _db.GetSettings().Keys.Order());
-    }
-
-    [Fact]
-    public void ResetFairness_ReturnsOnlyTheFairnessDefault()
-    {
-        var vm = NewSettings();
-        vm.SetDefaultFairness(FairnessEffort.Fast);
-        vm.SetWorkers(2);
-
-        vm.ResetFairnessCommand.Execute(null);
-
-        Assert.Equal(new AppSettings { Workers = 2 }, vm.Current);
-        Assert.Equal(["workers"], _db.GetSettings().Keys);
+        Assert.Equal(new AppSettings { TableDensity = TableDensity.Narrow }, vm.Current);
+        Assert.Equal(["table-density"], _db.GetSettings().Keys);
     }
 
     [Fact]
@@ -486,84 +553,87 @@ public class AppSettingsTests : IDisposable
         return Assert.Single(recorder.Requests);
     }
 
+    private RosterViewModel NewRoster(SettingsViewModel settings, RequestRecorder recorder) => new(_db, recorder.Generate, settings: settings);
+
     [Fact]
-    public async System.Threading.Tasks.Task Generation_UsesTheStoredSettingsFromStartup()
+    public async System.Threading.Tasks.Task Generation_UsesTheStoredSettings()
     {
         var settings = NewSettings();
         settings.SetDefaultFairness(FairnessEffort.Thorough);
         settings.SetWorkers(3);
         settings.SetFixedSeed(1234);
         settings.SetFairnessBudget(7.5);
-        Restart();
         var recorder = new RequestRecorder();
-        var vm = new RosterViewModel(_db, recorder.Generate);
 
-        var request = await GenerateOnceAsync(vm, recorder);
+        var request = await GenerateOnceAsync(NewRoster(settings, recorder), recorder);
 
         Assert.Equal(FairnessEffort.Thorough, request.Options.FairnessEffort);
         Assert.Equal(3, request.Options.Workers);
         Assert.Equal(1234, request.Options.FixedSeed);
         Assert.Equal(7.5, request.Options.FairnessBudget);
-        // 화면의 시드 값도 실제로 쓴 시드다.
-        Assert.Equal(1234, request.RandomSeed);
-        Assert.Equal(1234, vm.RandomSeed);
         Assert.Equal(1234, CpSatSolverSettings.ResolveSeed(request));
     }
 
     [Fact]
-    public async System.Threading.Tasks.Task Generation_WithoutAFixedSeed_StillUsesTheSeedOfTheRosterPage()
+    public async System.Threading.Tasks.Task Generation_WithoutAFixedSeed_UsesTheSeedOfTheRequest()
     {
         var recorder = new RequestRecorder();
-        var vm = new RosterViewModel(_db, recorder.Generate);
-        vm.RandomizeSeedCommand.Execute(null);
 
-        var request = await GenerateOnceAsync(vm, recorder);
+        var request = await GenerateOnceAsync(NewRoster(NewSettings(), recorder), recorder);
 
         Assert.Null(request.Options.FixedSeed);
         Assert.Equal(FairnessEffort.Normal, request.Options.FairnessEffort);
         Assert.Null(request.Options.Workers);
         Assert.Null(request.Options.FairnessBudget);
         Assert.Equal(request.RandomSeed, CpSatSolverSettings.ResolveSeed(request));
-        Assert.Equal(request.RandomSeed, vm.RandomSeed);
     }
 
     [Fact]
-    public async System.Threading.Tasks.Task ChangesAfterStartup_DoNotReachGenerationUntilARestart()
+    public async System.Threading.Tasks.Task AChangeWhileCalculating_AffectsOnlyTheNextGeneration()
     {
-        var recorder = new RequestRecorder();
-        var vm = new RosterViewModel(_db, recorder.Generate);
         var settings = NewSettings();
-        settings.SetWorkers(2);
-        settings.SetDefaultFairness(FairnessEffort.Fast);
+        var generator = new ControlledGenerator();
+        var vm = new RosterViewModel(_db, generator.Generate, settings: settings) { SelectedYear = 2026, SelectedMonth = 6 };
+        TestRosters.SavePreviousMonthAllOff(_db, 2026, 6); // 전월이 있으면 묻지 않고 바로 계산한다.
+        generator.Hold();
 
-        var request = await GenerateOnceAsync(vm, recorder);
-        Assert.Null(request.Options.Workers);
-        Assert.Equal(FairnessEffort.Normal, request.Options.FairnessEffort);
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => generator.Calls == 1);
+        Assert.True(settings.SetWorkers(2));
+        Assert.True(settings.SetDefaultFairness(FairnessEffort.Fast));
+        generator.Let();
+        await running;
 
-        var restartedRecorder = new RequestRecorder();
-        var restarted = new RosterViewModel(_db, restartedRecorder.Generate);
-        var next = await GenerateOnceAsync(restarted, restartedRecorder);
-        Assert.Equal(2, next.Options.Workers);
-        Assert.Equal(FairnessEffort.Fast, next.Options.FairnessEffort);
+        Assert.Null(generator.LastRequest!.Options.Workers);
+        Assert.Equal(FairnessEffort.Normal, generator.LastRequest.Options.FairnessEffort);
+
+        await TestRosters.GenerateAsync(vm);
+
+        Assert.Equal(2, generator.Calls);
+        Assert.Equal(2, generator.LastRequest.Options.Workers);
+        Assert.Equal(FairnessEffort.Fast, generator.LastRequest.Options.FairnessEffort);
     }
 
     [Fact]
-    public async System.Threading.Tasks.Task AFairnessChoiceForOneGeneration_DoesNotChangeTheStoredDefault()
+    public async System.Threading.Tasks.Task AFairnessChoiceForOneGeneration_HoldsOnlyForThatGenerationAndKeepsTheDefault()
     {
         var settings = NewSettings();
         settings.SetDefaultFairness(FairnessEffort.Fast);
-        Restart();
         var recorder = new RequestRecorder();
-        var vm = new RosterViewModel(_db, recorder.Generate);
-        Assert.Equal(FairnessEffort.Fast, vm.FairnessEffort);
+        var vm = NewRoster(settings, recorder);
+        Assert.Null(vm.OneTimeFairness);
 
-        vm.FairnessEffort = FairnessEffort.Thorough;
+        vm.OneTimeFairness = FairnessEffort.Thorough;
         var request = await GenerateOnceAsync(vm, recorder);
 
         Assert.Equal(FairnessEffort.Thorough, request.Options.FairnessEffort);
         Assert.Equal("fast", _db.GetSettings()[AppSettings.DefaultFairnessName]);
-        Restart();
-        Assert.Equal(FairnessEffort.Fast, new RosterViewModel(_db, new RequestRecorder().Generate).FairnessEffort);
+        Assert.Equal(FairnessEffort.Fast, settings.DefaultFairness);
+
+        // 다음 만들기는 다시 기본값에서 시작한다.
+        Assert.Null(vm.OneTimeFairness);
+        await TestRosters.GenerateAsync(vm);
+        Assert.Equal(FairnessEffort.Fast, recorder.Requests[1].Options.FairnessEffort);
     }
 
     [Fact]
@@ -574,7 +644,7 @@ public class AppSettingsTests : IDisposable
             "INSERT INTO AppSettingEntity (Name, Value) VALUES ('fairness-budget', '-1')",
             "INSERT INTO AppSettingEntity (Name, Value) VALUES ('default-fairness', 'slow')");
         var recorder = new RequestRecorder();
-        var vm = new RosterViewModel(_db, recorder.Generate);
+        var vm = NewRoster(NewSettings(), recorder);
 
         var request = await GenerateOnceAsync(vm, recorder);
 
@@ -591,5 +661,13 @@ public class AppSettingsTests : IDisposable
         var main = new MainViewModel(() => { }, _db);
 
         Assert.Equal(TableDensity.Wide, main.SettingsVm.TableDensity);
+    }
+
+    [Fact]
+    public void MainViewModel_RosterAndSettingsPageShareTheSameSettings()
+    {
+        var main = new MainViewModel(() => { }, _db);
+
+        Assert.Same(main.SettingsVm, main.RosterVm.Settings);
     }
 }

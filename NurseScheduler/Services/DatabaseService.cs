@@ -445,16 +445,17 @@ public class DatabaseService : IDisposable
         }
     }
 
-    /// <summary>여러 설정을 지워 기본값으로 돌린다. 한 트랜잭션이라 도중에 실패하면 아무것도 바뀌지 않는다.</summary>
-    public AppError? ResetSettings(IEnumerable<string> names)
+    /// <summary>
+    /// 여러 설정을 지워 기본값으로 돌린다. 한 트랜잭션이라 도중에 실패하면 아무것도 바뀌지 않는다.
+    /// 실패 오류는 설정 하나가 아니라 <paramref name="group"/>을 가리킨다.
+    /// </summary>
+    public AppError? ResetSettings(string group, IEnumerable<string> names)
     {
-        string current = string.Empty;
         try
         {
             using var transaction = _db.BeginTransaction();
             foreach (string name in names)
             {
-                current = name;
                 WriteSetting(name, null);
             }
 
@@ -463,7 +464,7 @@ public class DatabaseService : IDisposable
         }
         catch (SQLiteException e)
         {
-            return SettingsErrors.SaveFailed(current, e);
+            return SettingsErrors.SaveFailed(group, e);
         }
     }
 

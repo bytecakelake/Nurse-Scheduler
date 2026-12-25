@@ -51,9 +51,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _databaseService = databaseService;
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
-        RosterVm = new RosterViewModel(_databaseService, Prompt, log);
-        WantedOffVm = new WantedOffViewModel(_databaseService);
         SettingsVm = new SettingsViewModel(_databaseService, log);
+        RosterVm = new RosterViewModel(_databaseService, Prompt, log, SettingsVm);
+        WantedOffVm = new WantedOffViewModel(_databaseService);
     }
 
     [RelayCommand]
