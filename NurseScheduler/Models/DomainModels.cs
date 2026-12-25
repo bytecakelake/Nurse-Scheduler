@@ -108,7 +108,8 @@ public class RoleEntity
 }
 
 /// <summary>
-/// 팀. 직원이 가리키는 <see cref="Id"/>는 만든 뒤 바뀌지 않고 지운 팀의 번호를 다시 쓰지 않으므로, 이름을 바꾸거나 순서를 옮겨도 직원은 그대로 따라간다.
+/// 팀. 직원이 가리키는 <see cref="Id"/>는 만든 뒤 바뀌지 않고 지운 팀의 번호를 다시 쓰지 않으므로, 이름을 바꿔도 직원은 그대로 따라간다.
+/// 팀의 순서는 번호 순서, 곧 만든 순서다.
 /// 예전 버전이 직원에게 저장한 팀 값 1과 2가 각각 1팀과 2팀의 번호다.
 /// </summary>
 public class TeamEntity
@@ -123,9 +124,6 @@ public class TeamEntity
     [Required]
     [Indexed(IsUnique = true)]
     public required string Name { get; set; }
-
-    /// <summary>목록과 엑셀의 팀 순서. 작은 값이 먼저다. 값이 같으면 번호가 작은 팀이 먼저다.</summary>
-    public int SortOrder { get; set; }
 }
 
 public class StaffMemberEntity

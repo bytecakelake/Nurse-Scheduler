@@ -552,7 +552,7 @@ public sealed class DiagnosticLogTests : IDisposable
             Year = 2026,
             Month = 5,
             StaffMembers = members,
-            Teams = [new TeamEntity { Id = 1, Name = "팀이름가", SortOrder = 1 }, new TeamEntity { Id = 2, Name = "팀이름나", SortOrder = 2 }],
+            Teams = [new TeamEntity { Id = 1, Name = "팀이름가" }, new TeamEntity { Id = 2, Name = "팀이름나" }],
             WantedRequests =
             [
                 .. Enumerable.Range(1, wantedOffThisMonth).Select(day => new WantedOffEntity { StaffMemberId = 1, Year = 2026, Month = 5, Day = day }),
@@ -591,7 +591,7 @@ public sealed class DiagnosticLogTests : IDisposable
     public void Generation_RecordsTheNumberOfTeamsAndNeverTheirNames()
     {
         var request = Request();
-        request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다", SortOrder = 3 });
+        request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다" });
         request.StaffMembers[0].TeamId = 3;
 
         string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);

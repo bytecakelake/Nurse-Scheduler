@@ -17,7 +17,7 @@ public class VariableTeamsTests
     private static readonly string[] TeamNames = ["내과", "외과", "소아과", "응급실"];
 
     private static List<TeamEntity> Teams(int count) =>
-        [.. Enumerable.Range(1, count).Select(i => new TeamEntity { Id = i, Name = TeamNames[i - 1], SortOrder = i })];
+        [.. Enumerable.Range(1, count).Select(i => new TeamEntity { Id = i, Name = TeamNames[i - 1] })];
 
     // 팀마다 리더 1명(k=0), 신규 1명(k=1), 나머지 일반. 번호는 팀 순서대로 이어진다.
     private static List<StaffMemberEntity> Staff(int teamCount, int perTeam)
@@ -164,6 +164,24 @@ public class VariableTeamsTests
     }
 
     [Fact]
+    public void Validator_TwoNewbiesOfTheSameTeamOnTheSameShiftAreNotThisRulesBusiness()
+    {
+        var request = Request(3, 5);
+        var staff = request.StaffMembers;
+        staff.First(s => s.TeamId == 1 && s.Role == NurseRole.General).Role = NurseRole.Newbie; // 1팀에 신규가 둘이다.
+        var assignments = staff.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
+        foreach (var newbie in staff.Where(s => s.TeamId == 1 && s.Role == NurseRole.Newbie))
+        {
+            assignments[newbie.Id][10] = "D";
+        }
+
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+
+        Assert.DoesNotContain(warnings, w => w.RuleName == "서로 다른 팀 신규 간호사 같은 근무 금지"); // 같은 팀의 둘은 팀 인원 규칙이 따로 알린다.
+        Assert.Contains(warnings, w => w.Day == 10 && w.Message.Contains("내과") && w.Message.Contains("낮 2명"));
+    }
+
+    [Fact]
     public void Validator_ReportsEachTeamWhoseHeadcountIsWrongByItsName()
     {
         var request = Request(3, 5);
@@ -235,8 +253,9 @@ public class VariableTeamsTests
 
         var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments);
 
-        Assert.Equal(28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("내과")));
-        Assert.Equal(28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("소아과")));
+        // 목록이 없으면 직원이 가리키는 번호로 팀을 만들고 이름은 "{번호}팀"이다. 모든 날 모든 팀이 비어 있다.
+        Assert.Equal(28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("1팀")));
+        Assert.Equal(28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("3팀")));
     }
 
     // 신규 규칙: 모델에 직접 근무를 못 박아 서로 다른 팀의 모든 짝에서 같은 근무는 불가능하고 다른 근무는 가능한지 본다.
@@ -466,7 +485,7 @@ public class VariableTeamsTests
     public void PreCheck_OfTwoTeamsKeepsTheMessagesItHadForTeam1And2()
     {
         var request = Request(2, 5);
-        request.Teams = [new TeamEntity { Id = 1, Name = "1팀", SortOrder = 1 }, new TeamEntity { Id = 2, Name = "2팀", SortOrder = 2 }];
+        request.Teams = [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }];
         request.StaffMembers.RemoveAll(s => s.TeamId == 2);
 
         var issues = Issues(request);
@@ -474,14 +493,38 @@ public class VariableTeamsTests
         Assert.Contains(issues, i => i.StartsWith("[2팀 인력 부족] 2팀에는 간호사가 3명 이상 있어야 합니다(현재 0명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다."));
     }
 
+    // 팀 이름은 사용자가 정하므로 받침 유무에 따라 달라지는 조사(은/는, 이/가, 을/를, 과/와)를 이름 바로 뒤에 쓰지 않는다.
     [Fact]
-    public void PreCheck_WithoutAnyTeam_SaysSo()
+    public void PreCheckTexts_NeverPutAParticleThatDependsOnTheFinalConsonantRightAfterATeamName()
     {
-        var request = new ScheduleRequest { Year = Year, Month = Month };
+        string[] names = ["소아과", "ICU", "응급실", "중환자실"];
+        var teams = names.Select((n, i) => new TeamEntity { Id = i + 1, Name = n }).ToList();
+        var staff = new List<StaffMemberEntity>();
+        uint id = 1;
+        // 소아과, ICU: 연속 근무를 하루로 제한해 근무 인원이 모자라고, 추가 밤 근무자는 없다. ICU는 희망 휴무가 겹친다.
+        foreach (int team in new[] { 1, 2 })
+        {
+            for (int k = 0; k < 3; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.General, TeamId = team, MaxConsecutiveDays = 1 });
+        }
 
-        var issue = Assert.Single(Issues(request));
+        for (int k = 0; k < 8; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 3, MaxConsecutiveDays = 4 }); // 응급실: 리더가 너무 많다.
+        for (int k = 0; k < 3; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 4, MaxConsecutiveDays = 4 }); // 중환자실: 리더만 있다.
+        var request = new ScheduleRequest
+        {
+            Year = Year, Month = Month, StaffMembers = staff, Teams = teams,
+            WantedRequests = [new WantedOffEntity { StaffMemberId = staff.First(s => s.TeamId == 2).Id, Year = Year, Month = Month, Day = 5 }],
+        };
 
-        Assert.StartsWith("[팀 없음]", issue);
+        var issues = Issues(request);
+
+        foreach (string tag in new[] { "소아과 근무 인원 부족", "ICU 근무 인원 부족", "소아과 추가 밤 근무자 없음", "희망 휴무 겹침", "응급실 리더 수", "중환자실 역할 구성" })
+        {
+            Assert.Contains(issues, i => i.Contains(tag));
+        }
+
+        Assert.Contains(issues, i => i.Contains("소아과에서는 매일 3명씩") && !i.Contains("소아과은"));
+        Assert.Contains(issues, i => i.Contains("ICU에서는 매일 3명씩"));
+        Assert.All(issues, i => Assert.DoesNotMatch(@"(소아과|ICU|응급실|중환자실)(은|는|이|가|을|를|과|와|으로|로)(?![가-힣])", i));
     }
 
     [Fact]

@@ -54,7 +54,11 @@ public static class GenerationErrors
             screen: AppError.Values(("required", required)),
             log: AppError.Values(("staffCount", staffCount), ("required", required)));
 
-    public static AppError InputChangedWhileAsking() => new(InputChangedWhileAskingCode);
+    /// <param name="teamsChanged">팀이 늘거나 줄었다.</param>
+    public static AppError InputChangedWhileAsking(bool teamsChanged = false) =>
+        new(InputChangedWhileAskingCode,
+            screen: AppError.Values(("teamsChanged", teamsChanged)),
+            log: AppError.Values(("teamsChanged", teamsChanged)));
 
     public static AppError InputChangedWhileCalculating(ChangedInput changed, bool savedRosterKept) =>
         new(InputChangedWhileCalculatingCode,

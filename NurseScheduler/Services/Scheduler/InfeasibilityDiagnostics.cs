@@ -20,11 +20,6 @@ public static class InfeasibilityDiagnostics
         var teams = TeamRoster.Resolve(request.Teams, staff);
         var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
 
-        if (teams.Count == 0)
-        {
-            issues.Add("[팀 없음] 팀이 하나도 없습니다. 근무표에는 팀이 하나 이상 있어야 합니다.");
-        }
-
         var wantedByStaff = request.WantedRequests
             .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
             .GroupBy(w => w.StaffMemberId)
@@ -57,7 +52,7 @@ public static class InfeasibilityDiagnostics
             int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, s.MaxConsecutiveDays)));
             if (capacity < needed)
             {
-                issues.Add($"[{teamName} 근무 인원 부족] {teamName}은 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
+                issues.Add($"[{teamName} 근무 인원 부족] {teamName}에서는 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
                            $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
                            $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.");
             }

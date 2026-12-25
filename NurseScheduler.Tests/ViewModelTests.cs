@@ -213,7 +213,7 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void RosterViewModel_AdditionalNightShiftsFollowTheNumberOfTeams()
     {
-        Assert.True(_dbService.AddTeam("3팀").IsSuccess);
+        Assert.Null(_dbService.AddTeam("3팀"));
         var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
 
         vm.RefreshMonthCommand.Execute(null);
@@ -229,7 +229,8 @@ public class ViewModelTests : IDisposable
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
         Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
 
-        var added = _dbService.AddTeam("내과").Team!;
+        Assert.Null(_dbService.AddTeam("내과"));
+        var added = _dbService.GetTeams().Single(t => t.Name == "내과");
         vm.LoadStaffList();
         Assert.Equal(["1팀", "2팀", "내과"], vm.AvailableTeams.Select(t => t.Name));
 
@@ -250,9 +251,28 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
+    public void StaffManagementViewModel_EditedStaffMovedToATeamDeletedBehindItsBack_ShowsTheErrorAndKeepsTheOldTeam()
+    {
+        Assert.Null(_dbService.AddTeam("내과"));
+        var extra = _dbService.GetTeams().Single(t => t.Name == "내과");
+        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        var member = vm.StaffList.First(s => s.TeamId == 1);
+        vm.StartEditCommand.Execute(member);
+        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == extra.Id);
+        Assert.Null(_dbService.DeleteTeam(extra.Id)); // 다른 화면에서 지웠다.
+
+        vm.SaveStaffCommand.Execute(null);
+
+        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.StatusMessage);
+        Assert.Equal(1, _dbService.GetAllStaff().Single(s => s.Id == member.Id).TeamId);
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
+    }
+
+    [Fact]
     public void StaffManagementViewModel_TeamDeletedBehindItsBack_SavesNothingAndSaysSo()
     {
-        var added = _dbService.AddTeam("내과").Team!;
+        Assert.Null(_dbService.AddTeam("내과"));
+        var added = _dbService.GetTeams().Single(t => t.Name == "내과");
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
         vm.NameInput = "내과간호사";
         vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);

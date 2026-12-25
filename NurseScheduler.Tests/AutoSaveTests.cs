@@ -602,59 +602,106 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
     }
 
-    [Theory]
-    [InlineData("add")]
-    [InlineData("rename")]
-    public async Task Generate_TeamsChangedWhileRunning_DiscardsTheResult(string change)
+    [Fact]
+    public async Task Generate_TeamAddedWhileRunning_DiscardsTheResult()
     {
-        // 새 팀에는 근무자가 없어 결과가 지금 규칙을 어기고, 이름이 바뀌면 화면의 팀 이름과 어긋난다.
+        // 새 팀에는 근무자가 없어 결과가 지금 규칙을 어긴다.
         var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
         Assert.Equal(["1팀", "2팀"], vm.Teams.Select(t => t.Name));
-
-        if (change == "add")
-        {
-            Assert.True(_db.AddTeam("셋째팀").IsSuccess);
-        }
-        else
-        {
-            Assert.True(_db.RenameTeam(1, "내과").IsSuccess);
-        }
+        Assert.Null(_db.AddTeam("셋째팀"));
 
         gen.Let();
         await Within(generation);
 
         AssertDiscarded(vm, old, "팀이 바뀌어");
-        Assert.Equal(_db.GetTeams().Select(t => t.Name), vm.Teams.Select(t => t.Name)); // 화면도 지금 팀으로 다시 불러온다.
+        Assert.Equal(["1팀", "2팀", "셋째팀"], vm.Teams.Select(t => t.Name)); // 화면도 지금 팀으로 다시 불러온다.
     }
 
     [Fact]
-    public async Task Generate_TeamAddedWhileAsking_SaysTheInputChangedAndDoesNotStart()
+    public async Task Generate_TeamDeletedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
+        Assert.Null(_db.AddTeam("빈팀"));
+        vm.LoadStaffAndSetupMonth();
+        Assert.Equal(3, vm.Teams.Count);
+        gen.Result = Alternative();
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        vm.Prompt.AcceptCommand.Execute(null);
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        Assert.Null(_db.DeleteTeam(3));
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "팀이 바뀌어");
+        Assert.Equal(["1팀", "2팀"], vm.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task Generate_TeamRenamedWhileRunning_KeepsTheResultAndShowsTheNewName()
+    {
+        // 모델도 규칙도 팀 이름과 무관하므로 계산한 결과를 그대로 저장한다.
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        Assert.Null(_db.RenameTeam(1, "내과"));
+
+        gen.Let();
+        await Within(generation);
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(Cells(Alternative()), Saved());
+        Assert.NotEqual(old, Saved());
+        Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
+        Assert.Contains(vm.StaffList, s => s.TeamId == 1 && s.TeamDisplayName == "내과");
+    }
+
+    [Fact]
+    public async Task Generate_TeamRenamedWhileAsking_StillGeneratesAndShowsTheNewName()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
         int calls = gen.Calls;
-        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null); // 저장된 근무표가 있어 먼저 묻는다.
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         Assert.True(vm.Prompt.IsOpen);
-        Assert.True(_db.AddTeam("셋째팀").IsSuccess);
+        Assert.Null(_db.RenameTeam(2, "외과"));
 
         vm.Prompt.AcceptCommand.Execute(null);
         await Within(generation);
 
-        Assert.Equal(calls, gen.Calls);
-        Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
-        Assert.Equal(old, Saved());
-        Assert.Equal(["1팀", "2팀", "셋째팀"], vm.Teams.Select(t => t.Name));
+        Assert.Equal(calls + 1, gen.Calls);
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(["1팀", "외과"], vm.Teams.Select(t => t.Name));
+        Assert.Contains(vm.StaffList, s => s.TeamId == 2 && s.TeamDisplayName == "외과");
     }
 
     [Fact]
-    public async Task ShownRoster_IsCheckedAgainstTheCurrentTeams_SoAnEmptyTeamShowsAsAWarning()
+    public async Task Import_TeamRenamedWhileAsking_StillImportsAndShowsTheNewName()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
-        Assert.Empty(vm.ValidationWarnings);
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
+        Assert.Null(_db.RenameTeam(1, "내과"));
 
-        Assert.True(_db.AddTeam("빈팀").IsSuccess);
-        vm.LoadStaffAndSetupMonth();
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(importing);
 
-        Assert.Contains(vm.ValidationWarnings, w => w.IsHardViolation && w.Message.Contains("빈팀"));
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(Cells(Alternative()), Saved());
+        Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task Import_TeamAddedWhileAsking_DoesNotImport()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
+        Assert.Null(_db.AddTeam("셋째팀"));
+
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(importing);
+
+        Assert.True(vm.HasError);
+        Assert.Equal(old, Saved());
     }
 
     [Theory]
@@ -666,7 +713,7 @@ public class AutoSaveTests : IDisposable
         // 팀 수에 맞춰 팀을 늘리거나(직원이 없는 팀) 줄이고(직원을 1팀으로 옮김), 직원을 모자라게 줄인다.
         for (int i = _db.GetTeams().Count; i < teams; i++)
         {
-            Assert.True(_db.AddTeam($"추가{i}").IsSuccess);
+            Assert.Null(_db.AddTeam($"추가{i}"));
         }
 
         foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == 2 && teams < 2))

@@ -514,7 +514,7 @@ public class SchedulerEngineTests
             Year = 2026,
             Month = 5,
             StaffMembers = staff,
-            Teams = [new TeamEntity { Id = 1, Name = "1팀", SortOrder = 1 }, new TeamEntity { Id = 2, Name = "2팀", SortOrder = 2 }],
+            Teams = [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }],
             RandomSeed = 42
         };
 

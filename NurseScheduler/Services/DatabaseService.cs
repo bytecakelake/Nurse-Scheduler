@@ -8,6 +8,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
+using SQLite.Framework.Exceptions;
 using SQLite.Framework.Extensions;
 
 namespace NurseScheduler.Services;
@@ -55,6 +56,9 @@ public class DatabaseService : IDisposable
     }
 
     // 예전 버전이 직원에게 저장한 팀 값(열거형 1과 2)이 가리키는 팀의 이름.
+    // 다른 연결이 쓰는 동안 기다리는 시간. 열기에 걸리는 시간은 밀리초 단위라 넉넉하다.
+    private const int BusyTimeoutMilliseconds = 10_000;
+
     private const string FirstTeamName = "1팀";
     private const string SecondTeamName = "2팀";
 
@@ -65,18 +69,40 @@ public class DatabaseService : IDisposable
     private void Initialize()
     {
         _db.OpenConnection();
-        using var transaction = _db.BeginTransaction();
 
-        _db.Schema.CreateTable<StaffMemberEntity>();
-        _db.Schema.CreateTable<WantedOffEntity>();
-        _db.Schema.CreateTable<ConfirmedScheduleEntity>();
-        _db.Schema.CreateTable<ShiftColorEntity>();
-        _db.Schema.CreateTable<TeamEntity>();
+        // 앱을 두 번 실행하면 예전 파일을 같은 순간에 열 수 있다. 쓰기 잠금을 처음부터 잡으면(BEGIN IMMEDIATE) 나중에 온 쪽은
+        // 제한 시간까지 기다린다. 읽다가 쓰기로 올리려는 연결은 서로 기다리다 멈추지 않도록 기다리지 않고 바로 "database is locked"로 실패하기 때문이다.
+        _db.Pragmas.BusyTimeout = BusyTimeoutMilliseconds;
+        _db.Execute("BEGIN IMMEDIATE");
+        try
+        {
+            using var transaction = _db.BeginTransaction();
 
-        EnsureTeams();
-        SeedInitialStaffIfEmpty();
+            _db.Schema.CreateTable<StaffMemberEntity>();
+            _db.Schema.CreateTable<WantedOffEntity>();
+            _db.Schema.CreateTable<ConfirmedScheduleEntity>();
+            _db.Schema.CreateTable<ShiftColorEntity>();
+            _db.Schema.CreateTable<TeamEntity>();
 
-        transaction.Commit();
+            EnsureTeams();
+            SeedInitialStaffIfEmpty();
+
+            transaction.Commit();
+            _db.Execute("COMMIT");
+        }
+        catch
+        {
+            try
+            {
+                _db.Execute("ROLLBACK");
+            }
+            catch (SQLiteException)
+            {
+                // SQLite가 이미 되돌렸다. 원래 오류를 그대로 던진다.
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -88,14 +114,13 @@ public class DatabaseService : IDisposable
         var teams = _db.Table<TeamEntity>().ToList();
         if (teams.Count == 0)
         {
-            InsertTeam(1, FirstTeamName, 1);
-            InsertTeam(2, SecondTeamName, 2);
+            InsertTeam(1, FirstTeamName);
+            InsertTeam(2, SecondTeamName);
             teams = _db.Table<TeamEntity>().ToList();
         }
 
         var known = teams.Select(t => t.Id).ToHashSet();
         var names = teams.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int nextOrder = teams.Max(t => t.SortOrder) + 1;
         var used = _db.Table<StaffMemberEntity>().Select(s => s.TeamId).Distinct().ToList();
         foreach (int teamId in used.Where(id => !known.Contains(id)).Order())
         {
@@ -105,17 +130,16 @@ public class DatabaseService : IDisposable
                 name += "'";
             }
 
-            InsertTeam(teamId, name, nextOrder++);
+            InsertTeam(teamId, name);
         }
     }
 
     // 번호를 정해 넣는다. 직원이 이미 가리키는 번호와 같은 팀이어야 하기 때문이다.
-    private void InsertTeam(int id, string name, int sortOrder) =>
+    private void InsertTeam(int id, string name) =>
         _db.Execute(
-            "INSERT INTO TeamEntity (Id, Name, SortOrder) VALUES (@id, @name, @sortOrder)",
+            "INSERT INTO TeamEntity (Id, Name) VALUES (@id, @name)",
             new SQLiteParameter { Name = "@id", Value = id },
-            new SQLiteParameter { Name = "@name", Value = name },
-            new SQLiteParameter { Name = "@sortOrder", Value = sortOrder });
+            new SQLiteParameter { Name = "@name", Value = name });
 
     private void SeedInitialStaffIfEmpty()
     {
@@ -147,11 +171,10 @@ public class DatabaseService : IDisposable
         }
     }
 
-    /// <summary>모든 직원을 팀 순서, 역할, 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
+    /// <summary>모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
     public List<StaffMemberEntity> GetAllStaff()
     {
         var teams = GetTeams();
-        var position = teams.Select((t, i) => (t.Id, Index: i)).ToDictionary(t => t.Id, t => t.Index);
         var names = teams.ToDictionary(t => t.Id, t => t.Name);
         var staff = _db.Table<StaffMemberEntity>().ToList();
         foreach (var member in staff)
@@ -159,10 +182,8 @@ public class DatabaseService : IDisposable
             member.TeamDisplayName = names.GetValueOrDefault(member.TeamId, string.Empty);
         }
 
-        // 팀 표에 없는 번호를 가리키는 직원(다른 버전이 쓴 파일)은 맨 뒤에 둔다.
         return staff
-            .OrderBy(s => position.GetValueOrDefault(s.TeamId, int.MaxValue))
-            .ThenBy(s => s.TeamId)
+            .OrderBy(s => s.TeamId)
             .ThenBy(s => s.Role)
             .ThenBy(s => s.Id)
             .ToList();
@@ -194,54 +215,27 @@ public class DatabaseService : IDisposable
 
     private bool TeamExists(int teamId) => _db.Table<TeamEntity>().Any(t => t.Id == teamId);
 
-    /// <summary>팀을 순서대로(순서 값, 번호) 돌려준다.</summary>
+    /// <summary>팀을 번호 순서(만든 순서)로 돌려준다.</summary>
     public List<TeamEntity> GetTeams() =>
-        _db.Table<TeamEntity>().OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToList();
+        _db.Table<TeamEntity>().OrderBy(t => t.Id).ToList();
 
-    /// <summary>새 팀을 맨 뒤에 만든다. 이름이 올바르지 않거나 겹치면 만들지 않고 오류를 돌려준다.</summary>
-    public TeamResult AddTeam(string name)
+    /// <summary>새 팀을 만든다. 이름이 올바르지 않거나 겹치면 만들지 않고 오류를 돌려준다.</summary>
+    public AppError? AddTeam(string name)
     {
         using var transaction = _db.BeginTransaction();
 
-        var teams = GetTeams();
-        if (ValidateTeamName(name, teams, exceptTeamId: null) is { } error)
+        if (ValidateTeamName(name, GetTeams(), exceptTeamId: null) is { } error)
         {
-            return TeamResult.Failed(error);
+            return error;
         }
 
-        var team = new TeamEntity { Name = name.Trim(), SortOrder = teams.Select(t => t.SortOrder).DefaultIfEmpty(0).Max() + 1 };
-        _db.Table<TeamEntity>().Add(team);
+        _db.Table<TeamEntity>().Add(new TeamEntity { Name = name.Trim() });
         transaction.Commit();
-
-        return TeamResult.Succeeded(_db.Table<TeamEntity>().First(t => t.Name == team.Name));
+        return null;
     }
 
     /// <summary>팀 이름을 바꾼다. 직원은 팀 번호로 팀을 가리키므로 따라서 바뀐다.</summary>
-    public TeamResult RenameTeam(int teamId, string name)
-    {
-        using var transaction = _db.BeginTransaction();
-
-        var teams = GetTeams();
-        var team = teams.FirstOrDefault(t => t.Id == teamId);
-        if (team is null)
-        {
-            return TeamResult.Failed(TeamErrors.NotFound(teamId));
-        }
-
-        if (ValidateTeamName(name, teams, exceptTeamId: teamId) is { } error)
-        {
-            return TeamResult.Failed(error);
-        }
-
-        team.Name = name.Trim();
-        _db.Table<TeamEntity>().Update(team);
-        transaction.Commit();
-
-        return TeamResult.Succeeded(team);
-    }
-
-    /// <summary>팀을 <paramref name="toIndex"/>번째(0부터)로 옮긴다. 범위를 벗어나면 처음이나 끝으로 맞춘다.</summary>
-    public AppError? MoveTeam(int teamId, int toIndex)
+    public AppError? RenameTeam(int teamId, string name)
     {
         using var transaction = _db.BeginTransaction();
 
@@ -252,14 +246,13 @@ public class DatabaseService : IDisposable
             return TeamErrors.NotFound(teamId);
         }
 
-        teams.Remove(team);
-        teams.Insert(Math.Clamp(toIndex, 0, teams.Count), team);
-        for (int i = 0; i < teams.Count; i++)
+        if (ValidateTeamName(name, teams, exceptTeamId: teamId) is { } error)
         {
-            teams[i].SortOrder = i + 1;
-            _db.Table<TeamEntity>().Update(teams[i]);
+            return error;
         }
 
+        team.Name = name.Trim();
+        _db.Table<TeamEntity>().Update(team);
         transaction.Commit();
         return null;
     }

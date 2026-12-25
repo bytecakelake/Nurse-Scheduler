@@ -173,11 +173,13 @@ public class ExcelServiceTests : IDisposable
     }
 
     [Fact]
-    public void Export_ListsStaffInTheOrderTheyAreGiven_SoTheTeamOrderOfTheStoredTeamsCarriesOver()
+    public void Export_ListsStaffInTheOrderTheyAreGiven_SoTheTeamsComeInCreationOrderEvenAfterRenames()
     {
         string dbPath = Path.Combine(_directory, "teams.db");
         using var db = new NurseScheduler.Services.DatabaseService(dbPath);
-        db.MoveTeam(2, 0); // 2팀을 맨 앞으로
+        Assert.Null(db.AddTeam("가나다"));
+        Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 3 }));
+        Assert.Null(db.RenameTeam(1, "하하")); // 이름이 뒤로 가도 순서는 만든 순서다.
 
         string path = NewPath();
         var staff = db.GetAllStaff();
@@ -186,7 +188,7 @@ public class ExcelServiceTests : IDisposable
         var rows = XlsxTestFile.ReadFirstSheet(path);
         int teamColumn = rows[0].IndexOf("팀");
         var teams = rows.Skip(1).Take(staff.Count).Select(row => row[teamColumn]).ToList();
-        Assert.Equal(["2팀", "2팀", "2팀", "2팀", "2팀", "1팀", "1팀", "1팀", "1팀", "1팀"], teams);
+        Assert.Equal(["하하", "하하", "하하", "하하", "하하", "2팀", "2팀", "2팀", "2팀", "2팀", "가나다"], teams);
     }
 
     [Fact]

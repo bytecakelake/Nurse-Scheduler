@@ -272,7 +272,7 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     private ObservableCollection<StaffMemberEntity> _staffList = [];
 
-    /// <summary>저장된 팀(순서대로). 직원 목록을 불러올 때 함께 불러온다.</summary>
+    /// <summary>저장된 팀(만든 순서). 직원 목록을 불러올 때 함께 불러온다.</summary>
     public IReadOnlyList<TeamEntity> Teams { get; private set; } = [];
 
     [ObservableProperty]
@@ -378,7 +378,7 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (IsSameSetup(StaffList, Teams))
+        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams())
         {
             _reloadPending = false;
             return;
@@ -472,10 +472,11 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     // 묻거나 읽는 동안 달이나 직원, 팀이 바뀌지 않았는지 본다. 바뀌었으면 화면의 직원과 팀 목록도 지금 것으로 다시 불러온다.
+    // 팀은 번호만 비교한다. 이름이 바뀌어도 모델과 규칙은 그대로이므로 결과는 쓸 수 있고, 화면의 이름만 새로 불러온다.
     private bool IsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff, IReadOnlyList<TeamEntity> teams)
     {
-        bool same = IsSameSetup(staff, teams);
-        if (!same)
+        bool same = IsSameStaff(staff, _databaseService.GetAllStaff()) && IsSameTeams(teams, _databaseService.GetTeams());
+        if (!same || !IsShowingCurrentTeams())
         {
             LoadStaffAndSetupMonth();
         }
@@ -536,7 +537,7 @@ public partial class RosterViewModel : ViewModelBase
 
             if (!IsUnchanged(year, month, staff, teams))
             {
-                ShowError(GenerationErrors.InputChangedWhileAsking());
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, Teams)));
                 return;
             }
         }
@@ -595,7 +596,7 @@ public partial class RosterViewModel : ViewModelBase
             changed |= GenerationErrors.ChangedInput.Staff;
         }
 
-        // 팀이 늘거나 줄거나 이름이 바뀌었으면 결과를 쓰지 않는다. 새 팀에는 근무자가 없어 결과가 지금 규칙을 어기고, 이름이 바뀐 것도 화면의 팀 이름과 어긋나기 때문이다.
+        // 팀이 늘거나 줄었으면 결과를 쓰지 않는다. 새 팀에는 근무자가 없어 결과가 지금 규칙을 어긴다. 이름만 바뀐 것은 규칙과 무관하므로 결과를 쓰고 이름만 새로 불러온다.
         bool sameTeams = IsSameTeams(request.Teams, _databaseService.GetTeams());
         if (!sameTeams)
         {
@@ -614,7 +615,7 @@ public partial class RosterViewModel : ViewModelBase
 
         if (changed != 0)
         {
-            if (sameStaff && sameTeams)
+            if (sameStaff && sameTeams && IsShowingCurrentTeams())
             {
                 LoadSavedSchedule();
             }
@@ -630,6 +631,11 @@ public partial class RosterViewModel : ViewModelBase
 
             ShowError(GenerationErrors.InputChangedWhileCalculating(changed, savedRosterKept: RosterRows.Count > 0));
             return;
+        }
+
+        if (!IsShowingCurrentTeams())
+        {
+            LoadStaffAndSetupMonth(); // 계산하는 동안 팀 이름이 바뀌었다. 결과를 보이기 전에 화면의 팀 이름을 새로 불러온다.
         }
 
         if (result.IsFeasible)
@@ -731,12 +737,13 @@ public partial class RosterViewModel : ViewModelBase
         before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays))
             .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays)));
 
-    // 팀의 번호, 이름, 순서가 모두 같은지 본다.
+    // 팀의 번호가 같은지만 본다(팀은 번호 순서다).
     private static bool IsSameTeams(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>
-        before.Select(t => (t.Id, t.Name)).SequenceEqual(after.Select(t => (t.Id, t.Name)));
+        before.Select(t => t.Id).SequenceEqual(after.Select(t => t.Id));
 
-    private bool IsSameSetup(IEnumerable<StaffMemberEntity> staff, IEnumerable<TeamEntity> teams) =>
-        IsSameStaff(staff, _databaseService.GetAllStaff()) && IsSameTeams(teams, _databaseService.GetTeams());
+    // 화면의 팀 이름이 저장된 이름과 같은지 본다.
+    private bool IsShowingCurrentTeams() =>
+        Teams.Select(t => (t.Id, t.Name)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name)));
 
     [RelayCommand]
     private void StopGeneration()

@@ -61,7 +61,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     public NurseRole[] AvailableRoles { get; } = [NurseRole.Leader, NurseRole.General, NurseRole.Newbie];
 
-    /// <summary>직원이 속할 수 있는 팀(저장된 팀을 순서대로).</summary>
+    /// <summary>직원이 속할 수 있는 팀(저장된 팀을 만든 순서대로).</summary>
     [ObservableProperty]
     private ObservableCollection<TeamEntity> _availableTeams = [];
 

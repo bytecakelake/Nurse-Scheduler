@@ -15,7 +15,10 @@ public static class GenerationErrorTexts
         GenerationErrors.ResultBreaksRulesCode =>
             $"만든 근무표가 근무 규칙을 {error.Screen["count"]}건 어겨 저장하지 않았습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} {error.Screen["firstMessage"]}",
         GenerationErrors.TooFewStaffCode => $"최소 {error.Screen["required"]}명 이상의 간호사가 필요합니다.",
-        GenerationErrors.InputChangedWhileAskingCode => "묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요.",
+        GenerationErrors.InputChangedWhileAskingCode =>
+            (bool)error.Screen["teamsChanged"]
+                ? "묻는 동안 달이나 직원 정보, 팀이 바뀌어 만들지 않았습니다. 다시 만들어 주세요."
+                : "묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요.",
         GenerationErrors.InputChangedWhileCalculatingCode => ChangedWhileCalculating(error),
         _ => null,
     };
