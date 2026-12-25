@@ -266,7 +266,7 @@ public class TeamDeletionEngineTests
         Assert.Contains(deletedTeamDay, m => m.Contains("1일 소아과 근무 인원"));
     }
 
-    // 지운 팀으로는 직원을 옮길 수 없으므로 "이 팀으로 옮기라"는 안내를 하지 않는다. 안내한 해결 방법은 저장소에서 실제로 되어야 한다(TeamDeletionRosterTests).
+    // 지운 팀으로는 직원을 옮길 수 없으므로 "이 팀으로 옮기라"는 안내를 하지 않는다. 안내한 해결 방법은 저장소에서 실제로 되어야 한다(TeamDeletionStorageTests).
     [Fact]
     public void PreCheck_ADeletedTeamWithTooFewWorkingPeople_DoesNotSuggestMovingPeopleIntoIt()
     {

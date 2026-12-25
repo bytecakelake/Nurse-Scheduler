@@ -361,4 +361,66 @@ public class TeamDeletionStorageTests : IDisposable
         Assert.Contains(_db.GetAllStaff(), s => s.Id == member.Id); // 직원도 지워지지 않는다(같은 트랜잭션).
         Assert.True(Team(team.Id).IsDeleted);
     }
+
+    // 사전 점검이 지운 팀에 일하는 직원이 있을 때 알려 주는 세 가지 해결 방법이 저장소에서 실제로 되는지(InfeasibilityDiagnostics).
+    private (TeamEntity Team, uint FirstId) DeletedTeamStillWorkingInMarch()
+    {
+        var team = AddTeamWithStaff();
+        RetireAll(team.Id, 2026, 3);
+        Assert.Null(_db.DeleteTeam(team.Id));
+        Assert.Contains(StaffRoster.TeamsIn(_db.GetTeams(), _db.GetAllStaff(), 2026, 3), t => t.Id == team.Id);
+        return (team, _db.GetAllStaff().First(s => s.TeamId == team.Id).Id);
+    }
+
+    [Fact]
+    public void DeletedTeamAdvice_MovingTheirPeopleToAnotherTeamWorks_ButNotIntoTheDeletedOne()
+    {
+        var (team, firstId) = DeletedTeamStillWorkingInMarch();
+        var member = _db.GetAllStaff().Single(s => s.Id == firstId);
+
+        member.TeamId = 1;
+        Assert.Null(_db.UpdateStaff(member));
+        Assert.Equal(1, _db.GetAllStaff().Single(s => s.Id == firstId).TeamId);
+
+        var other = _db.GetAllStaff().Single(s => s.TeamId == 2 && s.Role == NurseRole.Leader);
+        other.TeamId = team.Id;
+        Assert.NotNull(_db.UpdateStaff(other));
+    }
+
+    [Fact]
+    public void DeletedTeamAdvice_AnEarlierLastMonthTakesTheTeamOutOfTheMonth()
+    {
+        var (team, _) = DeletedTeamStillWorkingInMarch();
+
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == team.Id))
+        {
+            Assert.Null(_db.RetireStaff(member.Id, 2026, 2));
+        }
+
+        Assert.DoesNotContain(StaffRoster.TeamsIn(_db.GetTeams(), _db.GetAllStaff(), 2026, 3), t => t.Id == team.Id);
+        Assert.True(Team(team.Id).IsDeleted);
+    }
+
+    [Fact]
+    public void DeletedTeamAdvice_TakingTheRetirementBackRevivesTheTeam()
+    {
+        var (team, firstId) = DeletedTeamStillWorkingInMarch();
+
+        Assert.Null(_db.ReinstateStaff(firstId));
+        Assert.False(Team(team.Id).IsDeleted);
+    }
+
+    [Fact]
+    public void DeletedTeamAdvice_TheNameMustBeFreeToTakeTheRetirementBack()
+    {
+        var (team, firstId) = DeletedTeamStillWorkingInMarch();
+        Assert.Null(_db.AddTeam(team.Name));
+
+        Assert.NotNull(_db.ReinstateStaff(firstId));
+        Assert.True(Team(team.Id).IsDeleted);
+
+        Assert.Null(_db.RenameTeam(_db.GetTeams().Last().Id, "내과2"));
+        Assert.Null(_db.ReinstateStaff(firstId));
+        Assert.False(Team(team.Id).IsDeleted);
+    }
 }
