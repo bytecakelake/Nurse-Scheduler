@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,165 +9,641 @@ using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
+using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
 
+/// <summary>
+/// 직원 화면: 검색이 되는 직원 목록 하나와, 늘 보이는 오른쪽 창(팀 구성, 직원 한 명의 입력 양식, 퇴사한 직원의 정보).
+/// 퇴사 처리, 되돌리기, 삭제, 팀 관리는 같은 화면에서 대화상자와 알림으로 한다. 저장 규칙은 저장소(<see cref="DatabaseService"/>)가 지키고 여기서는 다시 만들지 않는다.
+/// 양식에 바꾼 입력이 있으면 다른 직원을 고르거나 창을 닫기 전에 묻고, 다른 화면으로 갔다 와도 입력은 그대로 남는다.
+/// </summary>
 public partial class StaffManagementViewModel : ViewModelBase
 {
-    private readonly DatabaseService _databaseService;
+    private const string DiscardTitle = "입력한 내용을 버릴까요?";
+    private const string DiscardMessage = "저장하지 않은 입력이 있습니다.\n계속하면 입력한 내용이 사라집니다.";
 
+    private readonly DatabaseService _databaseService;
     private readonly PromptViewModel _prompt;
     private readonly DiagnosticLog _log;
+    private List<StaffMemberEntity> _all = [];
+    private List<TeamEntity> _teams = [];
+    private double _listHeight;
 
-    /// <param name="prompt">삭제하기 전에 묻는 대화상자. 근무표 화면과 같은 것을 쓴다.</param>
-    public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null)
+    // 양식을 열었을 때의 값. 지금 입력과 다르면 바꾼 입력이 있는 것이다.
+    private (string Name, int TeamId, int RoleIndex, int MaxDaysIndex) _baseline = ("", 0, 1, 3);
+
+    /// <param name="prompt">묻는 대화상자. 근무표 화면과 같은 대화상자 자리를 쓴다.</param>
+    /// <param name="toast">저장, 퇴사, 삭제 뒤의 알림. 없으면 이 화면만의 알림을 만든다.</param>
+    public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null, ToastViewModel? toast = null)
     {
         _databaseService = databaseService;
         _log = log ?? DiagnosticLog.Off;
         _prompt = prompt ?? new PromptViewModel();
+        Toast = toast ?? new ToastViewModel();
         LoadStaffList();
     }
 
-    // 보인 오류는 로그에도 남긴다.
-    private void ShowError(AppError error)
-    {
-        _log.Error(error);
-        StatusMessage = ErrorTexts.Describe(error);
-    }
+    public ToastViewModel Toast { get; }
+
+    private DialogHostViewModel Dialog => _prompt.Host;
+
+    /// <summary>근무표 화면에서 보고 있는 달. 퇴사 처리의 처음 달, 모자란 팀 점검, 근무표를 다시 만들어야 하는지 알리는 데 쓴다.</summary>
+    public Func<(int Year, int Month)> ShownMonth { get; set; } = () => (DateTime.Today.Year, DateTime.Today.Month);
+
+    /// <summary>알림의 `근무표로 돌아가기`. 화면 전환은 <c>MainViewModel</c>이 한다.</summary>
+    public event Action? RosterRequested;
+
+    /// <summary>화면에 포커스를 옮겨 달라는 요청.</summary>
+    public event Action<StaffFocusTarget, uint>? FocusRequested;
+
+    // ---- 목록과 검색 ----
 
     [ObservableProperty]
-    private ObservableCollection<StaffMemberEntity> _staffList = [];
+    private string _query = string.Empty;
 
     /// <summary>퇴사한 직원도 목록에 보일지. 기본은 재직 중인 직원만 보인다.</summary>
     [ObservableProperty]
     private bool _showRetired;
 
-    partial void OnShowRetiredChanged(bool value) => LoadStaffList();
-
-    // 퇴사 처리에서 고른 마지막 근무 달. 기본은 이번 달이다.
+    /// <summary>검색 결과. 재직 중인 직원이 먼저, 퇴사한 직원이 뒤에 나오고 각각 팀 번호, 역할, 직원 번호 순이다.</summary>
     [ObservableProperty]
-    private int _retireYearInput = DateTime.Today.Year;
+    private ObservableCollection<StaffRowViewModel> _rows = [];
 
     [ObservableProperty]
-    private int _retireMonthInput = DateTime.Today.Month;
-
-    public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
-    public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    private string _countText = "0명";
 
     [ObservableProperty]
-    private StaffMemberEntity? _selectedStaff;
+    private string _emptyText = string.Empty;
 
     [ObservableProperty]
-    private string _nameInput = string.Empty;
+    private double _rowHeight = StaffListLayout.MinRowHeight;
+
+    public string LastColumnHeader => ShowRetired ? "최대 연속 근무 / 마지막 근무 달" : "최대 연속 근무";
+
+    partial void OnQueryChanged(string value)
+    {
+        SuggestionsOpen = true;
+        ApplyFilter();
+    }
+
+    partial void OnShowRetiredChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LastColumnHeader));
+        if (!value && Selected is { IsRetired: true })
+        {
+            Deselect();
+        }
+
+        ApplyFilter();
+        FitRowHeight();
+    }
+
+    /// <summary>직원 목록의 높이를 알려 줘 줄 높이를 정한다.</summary>
+    public void FitRows(double listHeight)
+    {
+        _listHeight = listHeight;
+        FitRowHeight();
+    }
+
+    private void FitRowHeight() =>
+        RowHeight = StaffListLayout.RowHeight(_listHeight, _all.Count(s => ShowRetired || !s.IsRetired));
+
+    private IEnumerable<StaffMemberEntity> Candidates => _all.Where(s => ShowRetired || !s.IsRetired);
+
+    private List<(string Label, bool IsDeleted)> TeamLabels => [.. _teams.Select(t => (TeamRoster.Label(t, _teams), t.IsDeleted))];
+
+    private void ApplyFilter()
+    {
+        var query = StaffSearch.Parse(Query, TeamLabels.Select(t => t.Label));
+        Rows = new ObservableCollection<StaffRowViewModel>(Candidates
+            .Where(s => StaffSearch.Matches(s, query))
+            .OrderBy(s => s.IsRetired)
+            .Select(s => new StaffRowViewModel(s, s.Id == Selected?.Id)));
+        CountText = $"{Rows.Count}명";
+        EmptyText = Candidates.Any() ? "조건에 맞는 직원이 없습니다" : "등록된 직원이 없습니다";
+        OnPropertyChanged(nameof(HasNoRows));
+        RefreshSuggestions();
+    }
+
+    public bool HasNoRows => Rows.Count == 0;
+
+    // ---- 검색 제안 ----
+
+    public ObservableCollection<StaffSuggestionItem> Suggestions { get; } = [];
+
+    /// <summary>검색 상자에 포커스가 있어 제안을 보일 수 있는지. Esc로 닫고, 글을 쓰거나 포커스가 돌아오면 다시 연다.</summary>
+    [ObservableProperty]
+    private bool _suggestionsOpen;
 
     [ObservableProperty]
-    private NurseRole _selectedRole = NurseRole.General;
+    private bool _isSuggestionListVisible;
+
+    private int _suggestionIndex;
+
+    partial void OnSuggestionsOpenChanged(bool value) => RefreshSuggestions();
+
+    private void RefreshSuggestions()
+    {
+        var found = SuggestionsOpen ? StaffSearch.Suggest(Query, [.. Candidates], TeamLabels) : [];
+        _suggestionIndex = Math.Clamp(_suggestionIndex, 0, Math.Max(0, found.Count - 1));
+        Suggestions.Clear();
+        for (int i = 0; i < found.Count; i++)
+        {
+            Suggestions.Add(new StaffSuggestionItem(found[i], i == _suggestionIndex));
+        }
+
+        IsSuggestionListVisible = Suggestions.Count > 0;
+    }
+
+    /// <summary>검색 상자에 포커스가 들어왔다.</summary>
+    public void OpenSuggestions()
+    {
+        if (SuggestionsOpen)
+        {
+            RefreshSuggestions();
+        }
+        else
+        {
+            SuggestionsOpen = true;
+        }
+    }
+
+    /// <summary>Esc나 포커스가 나갔을 때.</summary>
+    public void CloseSuggestions() => SuggestionsOpen = false;
+
+    /// <summary>아래, 위 방향키. 제안이 닫혀 있으면 열기만 한다. 끝에서 반대쪽 끝으로 돈다.</summary>
+    public void MoveSuggestion(int delta)
+    {
+        if (!IsSuggestionListVisible)
+        {
+            OpenSuggestions();
+            return;
+        }
+
+        _suggestionIndex = (_suggestionIndex + delta + Suggestions.Count) % Suggestions.Count;
+        for (int i = 0; i < Suggestions.Count; i++)
+        {
+            Suggestions[i].IsSelected = i == _suggestionIndex;
+        }
+    }
+
+    /// <summary>Enter. 제안이 보이면 고른 제안을 쓰고 true, 아니면 false.</summary>
+    public bool TakeCurrentSuggestion()
+    {
+        if (!IsSuggestionListVisible)
+        {
+            return false;
+        }
+
+        TakeSuggestion(Suggestions[_suggestionIndex]);
+        return true;
+    }
+
+    [RelayCommand]
+    private void TakeSuggestion(StaffSuggestionItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        _suggestionIndex = 0;
+        Query = StaffSearch.Apply(Query, item.Suggestion);
+        FocusRequested?.Invoke(StaffFocusTarget.SearchEnd, 0);
+    }
+
+    // ---- 팀 구성(오른쪽 창의 처음 모습) ----
 
     [ObservableProperty]
-    private TeamEntity? _selectedTeam;
+    private ObservableCollection<TeamCardViewModel> _teamCards = [];
 
     [ObservableProperty]
-    private int _maxConsecutiveDaysInput = 4;
+    private string _teamFooter = string.Empty;
+
+    /// <summary>인원이 모자란 첫 팀의 안내 버튼(예: ⚠ 내과 부족). 모자란 팀이 없으면 비어 있다.</summary>
+    [ObservableProperty]
+    private string _shortTeamText = string.Empty;
+
+    public bool HasShortTeam => ShortTeamText.Length > 0;
+
+    partial void OnShortTeamTextChanged(string value) => OnPropertyChanged(nameof(HasShortTeam));
+
+    private void BuildTeamCards()
+    {
+        var (year, month) = ShownMonth();
+        var active = _all.Where(s => !s.IsRetired).ToList();
+        var request = new ScheduleRequest { Year = year, Month = month, StaffMembers = active, Teams = _teams };
+        var issues = InfeasibilityDiagnostics.TeamStaffing(request).ToLookup(i => i.TeamId);
+        var cards = _teams.Where(t => !t.IsDeleted).Select(team =>
+        {
+            var members = active.Where(s => s.TeamId == team.Id).ToList();
+            var found = issues[team.Id].ToList();
+            return new TeamCardViewModel(
+                team,
+                members.Count,
+                members.Count(s => s.Role == NurseRole.Leader),
+                members.Count(s => s.Role == NurseRole.General),
+                members.Count(s => s.Role == NurseRole.Newbie),
+                string.Join(" · ", found.Select(i => i.Title)),
+                string.Join("\n", found.Select(i => i.Text)));
+        }).ToList();
+        TeamCards = new ObservableCollection<TeamCardViewModel>(cards);
+        int perDay = cards.Count * 3;
+        TeamFooter = $"하루에 {perDay}명, 월요일과 금요일에는 {perDay + 1}명이 일합니다.";
+        ShortTeamText = cards.FirstOrDefault(c => c.IsShort) is { } first ? $"⚠ {first.Team.Name} 부족" : string.Empty;
+    }
+
+    /// <summary>팀 구성의 팀을 눌렀다. 그 팀의 직원만 목록에 보인다.</summary>
+    [RelayCommand]
+    private void FilterTeam(TeamCardViewModel? card)
+    {
+        if (card is null)
+        {
+            return;
+        }
+
+        Deselect();
+        Query = $"{StaffSearch.TeamKey}{TeamRoster.Label(card.Team, _teams)} ";
+        FocusRequested?.Invoke(StaffFocusTarget.SearchEnd, 0);
+    }
+
+    // ---- 선택과 오른쪽 창 ----
 
     [ObservableProperty]
-    private bool _isEditing;
+    [NotifyPropertyChangedFor(nameof(IsRetiredPanel))]
+    [NotifyPropertyChangedFor(nameof(IsTeamPanel))]
+    [NotifyPropertyChangedFor(nameof(CanRetire))]
+    [NotifyPropertyChangedFor(nameof(IsRetiredSelected))]
+    private StaffMemberEntity? _selected;
 
     [ObservableProperty]
-    private string _statusMessage = string.Empty;
+    [NotifyPropertyChangedFor(nameof(IsRetiredPanel))]
+    [NotifyPropertyChangedFor(nameof(IsTeamPanel))]
+    [NotifyPropertyChangedFor(nameof(AddIsPrimary))]
+    private bool _isFormOpen;
+
+    /// <summary>퇴사한 직원의 정보 창.</summary>
+    public bool IsRetiredPanel => !IsFormOpen && Selected is { IsRetired: true };
+
+    /// <summary>팀 구성 창. 양식도 퇴사한 직원의 정보도 없을 때 보인다.</summary>
+    public bool IsTeamPanel => !IsFormOpen && Selected is not { IsRetired: true };
+
+    public bool CanRetire => Selected is { IsRetired: false };
+
+    public bool IsRetiredSelected => Selected is { IsRetired: true };
+
+    public bool AddIsPrimary => !IsFormOpen;
+
+    private void MarkSelected()
+    {
+        foreach (var row in Rows)
+        {
+            row.IsSelected = row.Staff.Id == Selected?.Id;
+        }
+    }
+
+    private void Deselect()
+    {
+        Selected = null;
+        IsFormOpen = false;
+        ClearFormErrors();
+        MarkSelected();
+    }
+
+    /// <summary>목록의 직원을 눌렀다. 이미 고른 직원이면 고름을 푼다.</summary>
+    [RelayCommand]
+    private async Task PickAsync(StaffRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        if (Selected?.Id == row.Staff.Id)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        if (!await ConfirmLeaveFormAsync())
+        {
+            return;
+        }
+
+        Select(row.Staff);
+        FocusRequested?.Invoke(StaffFocusTarget.Row, row.Staff.Id);
+    }
+
+    private void Select(StaffMemberEntity staff)
+    {
+        Selected = staff;
+        if (staff.IsRetired)
+        {
+            IsFormOpen = false;
+            ClearFormErrors();
+        }
+        else
+        {
+            OpenForm(staff);
+        }
+
+        MarkSelected();
+    }
+
+    /// <summary>Esc, 창의 닫기, 안내 버튼. 바꾼 입력이 있으면 먼저 묻는다.</summary>
+    [RelayCommand]
+    public async Task CloseAsync()
+    {
+        if (!await ConfirmLeaveFormAsync())
+        {
+            return;
+        }
+
+        uint id = Selected?.Id ?? 0;
+        Deselect();
+        FocusRequested?.Invoke(id == 0 ? StaffFocusTarget.Search : StaffFocusTarget.Row, id);
+    }
+
+    /// <summary>양식의 취소 버튼. 누른 사람이 입력을 버리겠다는 뜻이므로 묻지 않는다.</summary>
+    [RelayCommand]
+    private void CancelForm()
+    {
+        uint id = Selected?.Id ?? 0;
+        Deselect();
+        FocusRequested?.Invoke(id == 0 ? StaffFocusTarget.Search : StaffFocusTarget.Row, id);
+    }
+
+    // 양식에 바꾼 입력이 있으면 버려도 되는지 묻는다. 입력이 없거나 양식이 닫혀 있으면 묻지 않는다.
+    private async Task<bool> ConfirmLeaveFormAsync() =>
+        !IsFormOpen || !IsDirty || await _prompt.AskAsync(DiscardTitle, DiscardMessage, "버리기");
+
+    // ---- 직원 양식 ----
 
     public NurseRole[] AvailableRoles { get; } = [NurseRole.Leader, NurseRole.General, NurseRole.Newbie];
 
     /// <summary>직원이 속할 수 있는 팀(지우지 않은 팀을 만든 순서대로). 지운 팀에 속한 퇴사한 직원을 고칠 때만 그 팀이 함께 나온다.</summary>
     [ObservableProperty]
-    private ObservableCollection<TeamEntity> _availableTeams = [];
+    private ObservableCollection<TeamChoice> _availableTeams = [];
 
-    public void LoadStaffList()
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    private string _nameInput = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    private TeamChoice? _selectedTeam;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    [NotifyPropertyChangedFor(nameof(SelectedRole))]
+    private int _roleIndex = 1;
+
+    /// <summary>최대 연속 근무일 − 1(0~3). 선택 묶음의 번호다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    [NotifyPropertyChangedFor(nameof(MaxConsecutiveDaysInput))]
+    private int _maxDaysIndex = StaffMemberEntity.ConsecutiveDaysLimit - 1;
+
+    public NurseRole SelectedRole => AvailableRoles[Math.Clamp(RoleIndex, 0, AvailableRoles.Length - 1)];
+
+    public int MaxConsecutiveDaysInput => MaxDaysIndex + 1;
+
+    /// <summary>이름 입력칸 아래의 이유. 비어 있으면 보이지 않는다.</summary>
+    [ObservableProperty]
+    private string _nameError = string.Empty;
+
+    /// <summary>저장하지 못한 이유. 비어 있으면 보이지 않는다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveLabel))]
+    private string _saveError = string.Empty;
+
+    public bool HasNameError => NameError.Length > 0;
+
+    public bool HasSaveError => SaveError.Length > 0;
+
+    public string SaveLabel => HasSaveError ? "다시 저장" : "저장";
+
+    public string FormTitle => Selected is null ? "새 직원" : "직원 정보";
+
+    partial void OnNameErrorChanged(string value) => OnPropertyChanged(nameof(HasNameError));
+
+    partial void OnSaveErrorChanged(string value) => OnPropertyChanged(nameof(HasSaveError));
+
+    partial void OnNameInputChanged(string value)
     {
-        var list = _databaseService.GetAllStaff().Where(s => ShowRetired || !s.IsRetired).ToList();
-        StaffList = new ObservableCollection<StaffMemberEntity>(list);
-
-        LoadTeams();
+        if (NameError.Length > 0)
+        {
+            NameError = string.Empty;
+        }
     }
 
-    // 선택한 팀이 사라졌으면(다른 화면에서 지움) 첫 팀으로 돌아간다. 같은 번호의 팀은 바뀐 이름으로 다시 고른다.
-    // 고치는 직원이 속한 팀이 지운 팀이면(재직 중인 직원은 지운 팀에 속하지 않으므로 퇴사한 직원이다) 그 팀을 그대로 둘 수 있게 함께 보인다.
-    private void LoadTeams()
+    /// <summary>입력이 양식을 열었을 때와 다른지.</summary>
+    public bool IsDirty => IsFormOpen && (NameInput, SelectedTeam?.Id ?? 0, RoleIndex, MaxDaysIndex) != _baseline;
+
+    partial void OnIsFormOpenChanged(bool value) => OnPropertyChanged(nameof(FormTitle));
+
+    partial void OnSelectedChanged(StaffMemberEntity? value) => OnPropertyChanged(nameof(FormTitle));
+
+    private void ClearFormErrors()
     {
-        int? keptTeamId = SelectedStaff?.TeamId;
-        var teams = _databaseService.GetTeams().Where(t => !t.IsDeleted || t.Id == keptTeamId).ToList();
-        AvailableTeams = new ObservableCollection<TeamEntity>(teams);
-        SelectedTeam = teams.FirstOrDefault(t => t.Id == SelectedTeam?.Id) ?? teams.FirstOrDefault();
+        NameError = string.Empty;
+        SaveError = string.Empty;
     }
 
+    private void LoadTeamChoices(int? keptTeamId)
+    {
+        AvailableTeams = new ObservableCollection<TeamChoice>(_teams
+            .Where(t => !t.IsDeleted || t.Id == keptTeamId)
+            .Select(t => new TeamChoice(t.Id, TeamRoster.Label(t, _teams))));
+    }
+
+    private void OpenForm(StaffMemberEntity? staff)
+    {
+        ClearFormErrors();
+        LoadTeamChoices(staff?.TeamId);
+        var team = AvailableTeams.FirstOrDefault(t => t.Id == staff?.TeamId) ?? AvailableTeams.FirstOrDefault();
+        int role = staff is null ? 1 : Array.IndexOf(AvailableRoles, staff.Role);
+        int maxIndex = (staff?.MaxConsecutiveDays ?? StaffMemberEntity.ConsecutiveDaysLimit) - 1;
+        _baseline = (staff?.Name ?? string.Empty, team?.Id ?? 0, role, maxIndex);
+        NameInput = _baseline.Name;
+        SelectedTeam = team;
+        RoleIndex = role;
+        MaxDaysIndex = maxIndex;
+        IsFormOpen = true;
+        OnPropertyChanged(nameof(IsDirty));
+    }
+
+    /// <summary>`직원 추가`. 바꾼 입력이 있는 양식이 열려 있으면 먼저 묻는다.</summary>
+    [RelayCommand]
+    private async Task AddAsync()
+    {
+        if (!await ConfirmLeaveFormAsync())
+        {
+            return;
+        }
+
+        Selected = null;
+        MarkSelected();
+        OpenForm(null);
+        FocusRequested?.Invoke(StaffFocusTarget.Name, 0);
+    }
+
+    /// <summary>
+    /// 양식의 저장. 이름이 비어 있으면 이름 칸에 이유를 보이고, 저장소가 거절하거나 저장하지 못하면 양식에 이유를 보인다. 어느 경우에도 입력은 그대로 남는다.
+    /// 저장하면 알림을 보이고, 근무표를 이미 만든 달이면 다시 만들어야 한다고 함께 알린다.
+    /// </summary>
     [RelayCommand]
     private void SaveStaff()
     {
-        if (string.IsNullOrWhiteSpace(NameInput))
+        ClearFormErrors();
+        string name = NameInput.Trim();
+        if (name.Length == 0)
         {
-            ShowError(StaffErrors.NameMissing());
+            NameError = "이름을 입력해 주세요";
+            FocusRequested?.Invoke(StaffFocusTarget.Name, 0);
             return;
         }
 
-        if (MaxConsecutiveDaysInput < 1 || MaxConsecutiveDaysInput > StaffMemberEntity.ConsecutiveDaysLimit)
+        var member = new StaffMemberEntity
         {
-            ShowError(StaffErrors.MaxConsecutiveDaysOutOfRange(MaxConsecutiveDaysInput, StaffMemberEntity.ConsecutiveDaysLimit));
+            Id = Selected?.Id ?? 0,
+            Name = name,
+            Role = SelectedRole,
+            TeamId = SelectedTeam?.Id ?? 0,
+            MaxConsecutiveDays = MaxConsecutiveDaysInput,
+        };
+
+        AppError? error;
+        try
+        {
+            error = Selected is null ? _databaseService.AddStaff(member) : _databaseService.UpdateStaff(member);
+        }
+        catch (SQLiteException e)
+        {
+            error = StaffErrors.SaveFailed(e);
+        }
+
+        if (error is not null)
+        {
+            _log.Error(error);
+            SaveError = ErrorTexts.Describe(error);
+            ReloadKeepingForm();
             return;
         }
 
-        if (IsEditing && SelectedStaff != null)
+        Deselect();
+        LoadStaffList();
+        Touch("저장했습니다");
+        FocusRequested?.Invoke(StaffFocusTarget.Search, 0);
+    }
+
+    // 저장하지 못한 뒤 저장소의 지금 모습으로 목록과 팀을 다시 불러온다. 쓰던 입력과 고른 직원은 그대로 둔다.
+    private void ReloadKeepingForm()
+    {
+        var team = SelectedTeam;
+        LoadStaffList();
+        if (IsFormOpen)
         {
-            SelectedStaff.Name = NameInput.Trim();
-            SelectedStaff.Role = SelectedRole;
-            SelectedStaff.TeamId = SelectedTeam?.Id ?? 0;
-            SelectedStaff.MaxConsecutiveDays = MaxConsecutiveDaysInput;
+            LoadTeamChoices(Selected?.TeamId);
+            SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == team?.Id) ?? AvailableTeams.FirstOrDefault();
+        }
+    }
 
-            if (_databaseService.UpdateStaff(SelectedStaff) is { } updateError)
-            {
-                ShowError(updateError);
-                LoadStaffList();
-                return;
-            }
+    // ---- 알림과 오류 ----
 
-            StatusMessage = $"'{SelectedStaff.Name}' 정보가 수정되었습니다.";
+    // 저장한 일을 알린다. 지금 보는 달에 만든 근무표가 있으면 다시 만들어야 한다고 알리고 근무표로 가는 버튼을 붙인다.
+    private void Touch(string text)
+    {
+        var (year, month) = ShownMonth();
+        if (_databaseService.HasSavedSchedule(year, month))
+        {
+            Toast.Show($"{text}. {month}월 근무표를 재생성해야 합니다", ("근무표로 돌아가기", () => RosterRequested?.Invoke()));
         }
         else
         {
-            var newStaff = new StaffMemberEntity
-            {
-                Name = NameInput.Trim(),
-                Role = SelectedRole,
-                TeamId = SelectedTeam?.Id ?? 0,
-                MaxConsecutiveDays = MaxConsecutiveDaysInput
-            };
-
-            if (_databaseService.AddStaff(newStaff) is { } addError)
-            {
-                ShowError(addError);
-                LoadStaffList();
-                return;
-            }
-
-            StatusMessage = $"새 간호사 '{newStaff.Name}'이(가) 등록되었습니다.";
+            Toast.Show(text);
         }
-
-        ResetForm();
-        LoadStaffList();
     }
 
-    [RelayCommand]
-    private void StartEdit(StaffMemberEntity? staff)
+    // 보인 오류는 로그에도 남긴다. 대화상자 자리가 비어 있으면 놓치지 않게 확인 대화상자로, 아니면 알림으로 보인다.
+    private void ShowError(AppError error)
     {
-        if (staff == null) return;
+        _log.Error(error);
+        string text = ErrorTexts.Describe(error);
+        if (Dialog.IsOpen)
+        {
+            Toast.Show(text);
+            return;
+        }
 
-        SelectedStaff = staff;
-        NameInput = staff.Name;
-        SelectedRole = staff.Role;
-        MaxConsecutiveDaysInput = staff.MaxConsecutiveDays;
-        IsEditing = true;
-        LoadTeams();
-        SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == staff.TeamId);
-        StatusMessage = $"'{staff.Name}' 정보 수정 모드";
+        var notice = new NoticeDialogViewModel("확인해 주세요", text);
+        Dialog.Show(notice);
+        _ = CloseNoticeAsync(notice);
+    }
+
+    private async Task CloseNoticeAsync(NoticeDialogViewModel notice)
+    {
+        await notice.Result;
+        Dialog.Close(notice);
+    }
+
+    // ---- 데이터 불러오기 ----
+
+    /// <summary>저장소의 지금 직원과 팀으로 목록, 팀 구성, 양식의 팀 선택을 다시 만든다. 쓰던 검색어와 고른 직원, 양식의 입력은 그대로 둔다.</summary>
+    public void LoadStaffList()
+    {
+        _all = _databaseService.GetAllStaff();
+        _teams = _databaseService.GetTeams();
+        if (Selected is { } selected)
+        {
+            var current = _all.FirstOrDefault(s => s.Id == selected.Id);
+            if (current is null)
+            {
+                Deselect();
+            }
+            else
+            {
+                Selected = current;
+            }
+        }
+
+        BuildTeamCards();
+        ApplyFilter();
+        FitRowHeight();
+        MarkSelected();
+    }
+
+    // ---- 퇴사, 되돌리기, 삭제 ----
+
+    /// <summary>`퇴사 처리`. 마지막 근무 달을 고르는 대화상자를 띄우고, 고르면 처리한 뒤 되돌리기 알림을 보인다.</summary>
+    [RelayCommand]
+    private async Task RetireSelectedAsync()
+    {
+        if (Selected is not { IsRetired: false } staff || Dialog.IsOpen)
+        {
+            return;
+        }
+
+        var (year, month) = ShownMonth();
+        var dialog = new RetireDialogViewModel(staff.Name, year, month, _databaseService.GetSavedMonthsOf(staff.Id));
+        Dialog.Show(dialog);
+        var chosen = await dialog.Result;
+        Dialog.Close(dialog);
+        if (chosen is null || !await ConfirmLeaveFormAsync())
+        {
+            return;
+        }
+
+        if (RetireStaff(staff, chosen.Year, chosen.Month))
+        {
+            Deselect();
+            string until = chosen.Year == year ? $"{chosen.Month}월" : $"{chosen.Year}년 {chosen.Month}월";
+            Toast.Show($"{staff.Name} 님은 {until}까지 근무합니다", ("되돌리기", () => ReinstateStaff(staff)));
+            FocusRequested?.Invoke(StaffFocusTarget.Search, 0);
+        }
     }
 
     /// <summary>
@@ -175,60 +652,67 @@ public partial class StaffManagementViewModel : ViewModelBase
     /// </summary>
     public bool RetireStaff(StaffMemberEntity staff, int lastWorkYear, int lastWorkMonth)
     {
-        if (_databaseService.RetireStaff(staff.Id, lastWorkYear, lastWorkMonth) is { } error)
+        if (Run(() => _databaseService.RetireStaff(staff.Id, lastWorkYear, lastWorkMonth)) is { } error)
         {
             ShowError(error);
             LoadStaffList();
             return false;
         }
 
-        int last = StaffRoster.MonthKey(lastWorkYear, lastWorkMonth);
-        int stillShown = _databaseService.GetSavedMonthsOf(staff.Id).Count(month => month > last);
-        StatusMessage = $"'{staff.Name}'을(를) 퇴사 처리했습니다. {lastWorkYear}년 {lastWorkMonth}월까지 근무표에 들어가고 그다음 달부터 빠집니다." +
-            (stillShown > 0 ? $" 그 뒤 {stillShown}개 달의 저장된 근무표에는 이 직원이 남아 있어, 그 근무표를 열면 확인할 내용으로 알려 줍니다." : string.Empty);
         LoadStaffList();
         return true;
+    }
+
+    /// <summary>`재직으로 되돌리기`와 퇴사 알림의 되돌리기.</summary>
+    [RelayCommand]
+    private void ReinstateSelected()
+    {
+        if (Selected is { IsRetired: true } staff && ReinstateStaff(staff))
+        {
+            Deselect();
+            FocusRequested?.Invoke(StaffFocusTarget.Search, 0);
+        }
     }
 
     /// <summary>퇴사 처리를 되돌려 다시 재직 중으로 둔다. 되돌리면 true.</summary>
     public bool ReinstateStaff(StaffMemberEntity staff)
     {
-        if (_databaseService.ReinstateStaff(staff.Id) is { } error)
+        if (Run(() => _databaseService.ReinstateStaff(staff.Id)) is { } error)
         {
             ShowError(error);
             LoadStaffList();
             return false;
         }
 
-        StatusMessage = $"'{staff.Name}'을(를) 다시 재직 중으로 되돌렸습니다.";
         LoadStaffList();
+        Toast.Show($"{staff.Name} 님을 재직으로 되돌렸습니다");
         return true;
     }
 
-    [RelayCommand]
-    private void RetireStaffFromList(StaffMemberEntity? staff)
+    // 저장소가 거부해 예외가 나면 오류 객체로 바꾼다.
+    private static AppError? Run(Func<AppError?> action)
     {
-        if (staff != null)
+        try
         {
-            RetireStaff(staff, RetireYearInput, RetireMonthInput);
+            return action();
+        }
+        catch (SQLiteException e)
+        {
+            return StaffErrors.SaveFailed(e);
         }
     }
 
-    [RelayCommand]
-    private void ReinstateStaffFromList(StaffMemberEntity? staff)
-    {
-        if (staff != null)
-        {
-            ReinstateStaff(staff);
-        }
-    }
-
-    // 직원을 지우면 그 직원의 희망 휴무와 저장된 모든 달의 근무 기록도 함께 사라지므로, 무엇이 사라지는지 알리고 먼저 묻는다.
-    // 재직 중인 직원은 묻지 않고 알린다. 퇴사 처리한 직원만 지울 수 있다.
+    /// <summary>
+    /// 퇴사한 직원을 삭제한다. 직원의 희망 휴무와 저장된 모든 달의 근무 기록도 함께 지워지고 되돌릴 수 없으므로, 지워지는 달 수를 알리고 먼저 묻는다.
+    /// 재직 중인 직원은 묻지 않고 알린다.
+    /// </summary>
     [RelayCommand]
     private async Task DeleteStaffAsync(StaffMemberEntity? staff)
     {
-        if (staff == null) return;
+        if (staff is null || Dialog.IsOpen)
+        {
+            return;
+        }
 
         if (!staff.IsRetired)
         {
@@ -236,12 +720,11 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
-        int savedMonths = _databaseService.GetSavedMonthsOf(staff.Id).Count;
-        string records = savedMonths > 0 ? $"저장된 {savedMonths}개 달의 근무 기록" : "저장된 근무 기록";
-        if (!await _prompt.AskAsync(
-            "직원을 삭제할까요?",
-            $"'{staff.Name}'의 희망 휴무와\n{records}도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?",
-            "삭제"))
+        var dialog = new DeleteStaffDialogViewModel(staff.Name, _databaseService.GetSavedMonthsOf(staff.Id).Count);
+        Dialog.Show(dialog);
+        bool confirmed = await dialog.Result;
+        Dialog.Close(dialog);
+        if (!confirmed)
         {
             return;
         }
@@ -261,26 +744,50 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = $"'{staff.Name}'이(가) 삭제되었습니다.";
-
-        if (SelectedStaff?.Id == staff.Id)
+        if (Selected?.Id == staff.Id)
         {
-            ResetForm();
+            Deselect();
         }
 
         LoadStaffList();
+        Toast.Show("직원을 삭제했습니다");
+        FocusRequested?.Invoke(StaffFocusTarget.Search, 0);
     }
 
+    // ---- 팀 관리 ----
+
+    /// <summary>`팀 관리`. 대화상자에서 고친 것을 저장 버튼 하나로 한꺼번에 저장한다.</summary>
     [RelayCommand]
-    private void ResetForm()
+    private async Task OpenTeamsAsync()
     {
-        SelectedStaff = null;
-        NameInput = string.Empty;
-        SelectedRole = NurseRole.General;
-        MaxConsecutiveDaysInput = 4;
-        IsEditing = false;
-        LoadTeams();
-        SelectedTeam = AvailableTeams.FirstOrDefault();
+        if (Dialog.IsOpen)
+        {
+            return;
+        }
+
+        var (year, month) = ShownMonth();
+        var teams = _teams.Where(t => !t.IsDeleted).ToList();
+        var dialog = new TeamsDialogViewModel(_databaseService, _log, teams, [.. _all.Where(s => !s.IsRetired)], year, month);
+        Dialog.Show(dialog);
+        bool saved = await dialog.Result;
+        Dialog.Close(dialog);
+        if (!saved)
+        {
+            return;
+        }
+
+        int before = teams.Count;
+        LoadStaffList();
+        if (_teams.Count(t => !t.IsDeleted) != before)
+        {
+            Touch("팀을 저장했습니다");
+        }
+        else
+        {
+            Toast.Show("팀을 저장했습니다");
+        }
     }
 }
 
+/// <summary>양식의 팀 선택 한 칸. 이름은 같은 이름의 지운 팀과 구별되는 이름이다.</summary>
+public sealed record TeamChoice(int Id, string Label);

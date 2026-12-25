@@ -128,6 +128,16 @@
         <Setter Property="ItemContainerTheme" Value="{StaticResource FlatSegmentItemTheme}" />
     </Style>
 
+    <!-- 옆 창의 선택지 묶음: 칸 너비를 똑같이 나눠 옆 창을 가득 채운다. -->
+    <Style Selector="ListBox.seg.fill">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <UniformGrid Rows="1" />
+            </ItemsPanelTemplate>
+        </Setter>
+    </Style>
+
     <!-- 근무 색상의 단추: 색 칸과 글자만 보이고 면은 없다. -->
     <Style Selector="Button.color">
         <Setter Property="Background" Value="Transparent" />

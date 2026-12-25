@@ -287,59 +287,41 @@ public class TeamDeletionRosterTests : IDisposable
     // ── 직원 화면 ──────────────────────────────────────────────────────────
 
     [Fact]
-    public void StaffPage_OffersOnlyTeamsThatAreNotDeleted_AndKeepsTheTeamOfARetiredPersonBeingEdited()
+    public async Task StaffPage_OffersOnlyTeamsThatAreNotDeleted_AndShowsARetiredPersonOfADeletedTeamWithoutAForm()
     {
         var team = AddThirdTeam();
         RetireThirdTeamAfterFebruaryAndDeleteIt(team);
         var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
+        await vm.AddCommand.ExecuteAsync(null);
         Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id));
+        Assert.DoesNotContain(vm.TeamCards, c => c.Team.Id == team.Id);
+        vm.CancelFormCommand.Execute(null);
 
-        var member = vm.StaffList.First(s => s.TeamId == team.Id);
-        vm.StartEditCommand.Execute(member);
+        // 퇴사한 직원은 양식 없이 정보만 보인다(시안). 지운 팀의 이름은 그대로 보인다.
+        var member = vm.Rows.Select(r => r.Staff).First(s => s.TeamId == team.Id);
+        await vm.PickCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == member.Id));
 
-        Assert.Equal([1, 2, team.Id], vm.AvailableTeams.Select(t => t.Id));
-        Assert.Equal(team.Id, vm.SelectedTeam!.Id);
-
-        vm.NameInput = "고친이름";
-        vm.SaveStaffCommand.Execute(null);
-
-        var stored = _db.GetAllStaff().Single(s => s.Id == member.Id);
-        Assert.Equal("고친이름", stored.Name);
-        Assert.Equal(team.Id, stored.TeamId);
-        Assert.True(_db.GetTeams().Single(t => t.Id == team.Id).IsDeleted);
-        Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id)); // 폼을 비우면 지운 팀은 다시 빠진다.
-        Assert.Equal(1, vm.SelectedTeam!.Id);
+        Assert.True(vm.IsRetiredPanel);
+        Assert.False(vm.IsFormOpen);
+        Assert.Equal(member.Id, vm.Selected!.Id);
     }
 
     [Fact]
-    public void StaffPage_CancellingTheEditOfARetiredPersonOfADeletedTeam_TakesTheTeamOutOfTheChoices()
-    {
-        var team = AddThirdTeam();
-        RetireThirdTeamAfterFebruaryAndDeleteIt(team);
-        var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
-        vm.StartEditCommand.Execute(vm.StaffList.First(s => s.TeamId == team.Id));
-        Assert.Contains(vm.AvailableTeams, t => t.Id == team.Id);
-
-        vm.ResetFormCommand.Execute(null);
-
-        Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id));
-        Assert.Equal(1, vm.SelectedTeam!.Id);
-    }
-
-    [Fact]
-    public void StaffPage_ANewPersonCanNotBeGivenADeletedTeam()
+    public async Task StaffPage_ANewPersonCanNotBeGivenADeletedTeam()
     {
         var team = AddThirdTeam();
         RetireThirdTeamAfterFebruaryAndDeleteIt(team);
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+        await vm.AddCommand.ExecuteAsync(null);
 
         vm.NameInput = "새직원";
-        vm.SelectedTeam = new TeamEntity { Id = team.Id, Name = "내과", IsDeleted = true };
+        vm.SelectedTeam = new TeamChoice(team.Id, "내과");
         vm.SaveStaffCommand.Execute(null);
 
         Assert.DoesNotContain(_db.GetAllStaff(), s => s.Name == "새직원");
-        Assert.Contains("팀을 찾을 수 없습니다", vm.StatusMessage);
+        Assert.Contains("팀을 찾을 수 없습니다", vm.SaveError);
         Assert.Equal([1, 2], vm.AvailableTeams.Select(t => t.Id));
+        Assert.Equal("새직원", vm.NameInput);
     }
 
     [Fact]
@@ -348,21 +330,25 @@ public class TeamDeletionRosterTests : IDisposable
         var team = AddThirdTeam();
         RetireThirdTeamAfterFebruaryAndDeleteIt(team);
         Assert.Null(_db.AddTeam("내과"));
-        var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
-        var member = vm.StaffList.First(s => s.TeamId == team.Id);
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_db, prompt) { ShowRetired = true };
+        var member = vm.Rows.Select(r => r.Staff).First(s => s.TeamId == team.Id);
 
         Assert.False(vm.ReinstateStaff(member));
 
-        Assert.Contains("('내과')을 다른 팀이 쓰고 있습니다", vm.StatusMessage);
-        Assert.Contains("이름을 바꾼 뒤 다시 되돌려 주세요", vm.StatusMessage);
-        Assert.Contains(member.Name, vm.StatusMessage);
+        string message = Assert.IsType<NoticeDialogViewModel>(prompt.Host.Current).Message;
+        Assert.Contains("('내과')을 다른 팀이 쓰고 있습니다", message);
+        Assert.Contains("이름을 바꾼 뒤 다시 되돌려 주세요", message);
+        Assert.Contains(member.Name, message);
         Assert.True(_db.GetTeams().Single(t => t.Id == team.Id).IsDeleted);
 
+        prompt.Host.Current!.Cancel();
         var other = _db.GetTeams().Last();
         Assert.Null(_db.RenameTeam(other.Id, "외과"));
         Assert.True(vm.ReinstateStaff(member));
-        Assert.Contains(vm.AvailableTeams, t => t.Id == team.Id);
+        Assert.Contains(vm.TeamCards, c => c.Team.Id == team.Id);
     }
+
 
     // ── 지운 팀이 빠진 달의 근무표 화면 ───────────────────────────────────────
     // 3월에는 지운 팀(내과)이 없다. 화면은 그 달의 팀과 비교해야 하고, 지운 팀까지 모든 팀과 비교하면 늘 달라졌다고 본다.
@@ -593,9 +579,10 @@ public class TeamDeletionRosterTests : IDisposable
         SaveFebruaryWithTwoTeamsOfTheSameName();
         var staffPage = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
 
-        Assert.Equal(5, staffPage.StaffList.Count(s => s.TeamId == 3 && s.TeamLabel == "내과(삭제한 팀)"));
-        Assert.Equal(5, staffPage.StaffList.Count(s => s.TeamId == 4 && s.TeamLabel == "내과"));
-        Assert.All(staffPage.StaffList.Where(s => s.TeamId <= 2), s => Assert.Equal(s.TeamDisplayName, s.TeamLabel));
+        var listed = staffPage.Rows.Select(r => r.Staff).ToList();
+        Assert.Equal(5, listed.Count(s => s.TeamId == 3 && s.TeamLabel == "내과(삭제한 팀)"));
+        Assert.Equal(5, listed.Count(s => s.TeamId == 4 && s.TeamLabel == "내과"));
+        Assert.All(listed.Where(s => s.TeamId <= 2), s => Assert.Equal(s.TeamDisplayName, s.TeamLabel));
 
         var vm = NewVm(new ControlledGenerator(), February);
         vm.LoadSavedSchedule();

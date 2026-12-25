@@ -232,6 +232,78 @@
                 </Border>
             </StackPanel>
         </DataTemplate>
+
+        <!-- 퇴사 처리: 마지막으로 근무하는 달 -->
+        <DataTemplate DataType="vm:RetireDialogViewModel" x:DataType="vm:RetireDialogViewModel">
+            <StackPanel>
+                <StackPanel Classes="field" Margin="20,11">
+                    <TextBlock Text="마지막으로 근무하는 달" FontWeight="SemiBold" />
+                    <ComboBox x:Name="RetireMonths" ItemsSource="{Binding Months}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="마지막으로 근무하는 달">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RetireMonth">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <Border Classes="dlg-row">
+                    <TextBlock Text="고른 달까지 근무표에 들어가고, 그다음 달부터 빠집니다." TextWrapping="Wrap" />
+                </Border>
+                <Border Classes="dlg-row">
+                    <TextBlock Classes="sub" Text="지난 기록은 그대로 남고, 언제든 재직으로 되돌릴 수 있습니다." />
+                </Border>
+                <Border Classes="note warn" IsVisible="{Binding HasLaterText}">
+                    <TextBlock Text="{Binding LaterText}" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 직원 삭제 -->
+        <DataTemplate DataType="vm:DeleteStaffDialogViewModel" x:DataType="vm:DeleteStaffDialogViewModel">
+            <StackPanel>
+                <Border Classes="note error">
+                    <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
+                </Border>
+                <Border Classes="dlg-row">
+                    <TextBlock Classes="sub" Text="{Binding Hint}" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 팀 관리 -->
+        <DataTemplate DataType="vm:TeamsDialogViewModel" x:DataType="vm:TeamsDialogViewModel">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Rows}" AutomationProperties.Name="팀 목록">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TeamRowViewModel">
+                            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,11">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox Classes="flat" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="{Binding NameLabel}" MaxLength="30" />
+                                    <TextBlock Grid.Column="1" Classes="sub" Width="150" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding CountText}"
+                                               ToolTip.Tip="{Binding ShortDetail}" />
+                                    <Button Grid.Column="2" Classes="sm" Content="지우기" IsEnabled="{Binding CanDelete}" ToolTip.Tip="{Binding DeleteHint}"
+                                            AutomationProperties.HelpText="{Binding DeleteHint}"
+                                            Command="{Binding $parent[ItemsControl].((vm:TeamsDialogViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,11">
+                    <Button Classes="sm" Content="+ 팀 추가" HorizontalAlignment="Left" Command="{Binding AddCommand}" />
+                </Border>
+                <Border Padding="20,11">
+                    <TextBlock Classes="sub" Text="{Binding FooterText}" TextWrapping="Wrap" />
+                </Border>
+                <Border Classes="dlg-row" IsVisible="{Binding HasKeptText}">
+                    <TextBlock Classes="sub" Text="{Binding KeptText}" TextWrapping="Wrap" />
+                </Border>
+                <Border Classes="note error" IsVisible="{Binding HasError}" AutomationProperties.LiveSetting="Assertive">
+                    <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.DataTemplates>
 
     <Border x:Name="Scrim" Background="{DynamicResource DialogScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">

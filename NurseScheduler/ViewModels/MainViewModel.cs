@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
@@ -70,7 +71,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _databaseService = databaseService;
         Prompt = new PromptViewModel(Dialog);
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
-        StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
+        StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log, Toast);
         SettingsVm = new SettingsViewModel(_databaseService, log);
         RosterVm = new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast);
         RosterVm.NavigationRequested += target =>
@@ -84,7 +85,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ShowWantedOff();
             }
         };
-        WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
+        StaffManagementVm.ShownMonth = () => (RosterVm.SelectedYear, RosterVm.SelectedMonth);
+        StaffManagementVm.RosterRequested += ShowRoster;
+        WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm, Toast, log);
+        WantedOffVm.GenerateRequested += () => _ = GenerateFromWantedOffAsync();
         SettingsPageVm = new SettingsPageViewModel(SettingsVm, RosterVm.Colors, UpdateVm, folderOpener ?? new SystemFolderOpener(), DiagnosticLog.DefaultFolder(), log);
     }
 
@@ -102,6 +106,36 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         // 직원이나 희망 휴무가 바뀌었을 수 있으므로 저장된 근무표를 다시 불러와 규칙 검사를 새로 한다.
         RosterVm.LoadStaffAndSetupMonth();
+    }
+
+    // 희망 휴무 화면의 생성하기. 근무표 화면과 같은 생성하기 대화상자를 이 화면 위에 띄우고, 새 근무표를 저장하면 근무표 화면으로 간다.
+    // 취소하거나 만들지 못하면 희망 휴무 화면에 머문다.
+    private async Task GenerateFromWantedOffAsync()
+    {
+        RosterVm.SelectedYear = WantedOffVm.SelectedYear;
+        RosterVm.SelectedMonth = WantedOffVm.SelectedMonth;
+        RosterVm.LoadStaffAndSetupMonth();
+
+        bool saved = false;
+        void OnSaved() => saved = true;
+        RosterVm.Saved += OnSaved;
+        try
+        {
+            await RosterVm.GenerateScheduleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            RosterVm.Saved -= OnSaved;
+        }
+
+        if (Page == AppPage.WantedOff)
+        {
+            WantedOffVm.RefreshRosterState();
+            if (saved)
+            {
+                ShowRoster();
+            }
+        }
     }
 
     [RelayCommand]

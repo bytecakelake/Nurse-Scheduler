@@ -5,15 +5,17 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
 
 public partial class WantedOffCellViewModel : ObservableObject
 {
-    private readonly DatabaseService _databaseService;
-    private readonly int _year;
-    private readonly int _month;
+    private readonly WantedOffViewModel _owner;
 
     public uint StaffId { get; }
     public int Day { get; }
@@ -21,38 +23,22 @@ public partial class WantedOffCellViewModel : ObservableObject
     [ObservableProperty]
     private bool _isWantedOff;
 
-    public event Action? Saved;
-
-    public WantedOffCellViewModel(
-        DatabaseService databaseService,
-        uint staffId,
-        int year,
-        int month,
-        int day,
-        bool isWantedOff)
+    public WantedOffCellViewModel(WantedOffViewModel owner, uint staffId, int day, bool isWantedOff)
     {
-        _databaseService = databaseService;
+        _owner = owner;
         StaffId = staffId;
-        _year = year;
-        _month = month;
         Day = day;
         _isWantedOff = isWantedOff;
     }
 
+    /// <summary>칸을 누르면 바로 저장한다. 저장하지 못하면 칸은 저장된 값 그대로이고 이유를 알린다.</summary>
     [RelayCommand]
     private void Toggle()
     {
-        IsWantedOff = !IsWantedOff;
-        if (IsWantedOff)
+        if (_owner.Save(this, !IsWantedOff))
         {
-            _databaseService.SetWantedOff(StaffId, _year, _month, Day);
+            IsWantedOff = !IsWantedOff;
         }
-        else
-        {
-            _databaseService.RemoveWantedOff(StaffId, _year, _month, Day);
-        }
-
-        Saved?.Invoke();
     }
 }
 
@@ -67,7 +53,7 @@ public sealed class WantedOffRowViewModel
 
     public WantedOffRowViewModel(
         StaffMemberEntity staff,
-        DatabaseService databaseService,
+        WantedOffViewModel owner,
         int year,
         int month,
         System.Collections.Generic.IReadOnlySet<(uint StaffId, int Day)> selectedDays)
@@ -77,19 +63,14 @@ public sealed class WantedOffRowViewModel
         int daysInMonth = DateTime.DaysInMonth(year, month);
         Cells = new ObservableCollection<WantedOffCellViewModel>(
             Enumerable.Range(1, daysInMonth).Select(day =>
-                new WantedOffCellViewModel(
-                    databaseService,
-                    staff.Id,
-                    year,
-                    month,
-                    day,
-                    selectedDays.Contains((staff.Id, day)))));
+                new WantedOffCellViewModel(owner, staff.Id, day, selectedDays.Contains((staff.Id, day)))));
     }
 }
 
 public partial class WantedOffViewModel : ViewModelBase
 {
     private readonly DatabaseService _databaseService;
+    private readonly DiagnosticLog _log;
 
     [ObservableProperty]
     private int _selectedYear;
@@ -103,8 +84,21 @@ public partial class WantedOffViewModel : ViewModelBase
     [ObservableProperty]
     private ObservableCollection<WantedOffRowViewModel> _wantedOffRows = [];
 
+    /// <summary>이 달의 근무표가 이미 있는지. 있으면 희망 휴무를 바꾼 뒤 다시 만들어야 한다.</summary>
     [ObservableProperty]
-    private string _statusMessage = string.Empty;
+    [NotifyPropertyChangedFor(nameof(GenerateLabel))]
+    [NotifyPropertyChangedFor(nameof(Hint))]
+    private bool _hasRoster;
+
+    public string GenerateLabel => HasRoster ? "재생성하기" : "생성하기";
+
+    public string Hint => HasRoster ? "칸을 누르면 바로 저장됩니다. 바꾸면 재생성해야 합니다" : "칸을 누르면 바로 저장됩니다";
+
+    /// <summary>만들기 대화상자를 열어 달라는 요청. 대화상자와 만들기는 근무표 화면의 것을 쓰고, 화면 전환은 <c>MainViewModel</c>이 한다.</summary>
+    public event Action? GenerateRequested;
+
+    [RelayCommand]
+    private void Generate() => GenerateRequested?.Invoke();
 
     public int[] AvailableYears { get; } = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
     public int[] AvailableMonths { get; } = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -118,11 +112,16 @@ public partial class WantedOffViewModel : ViewModelBase
     /// <summary>앱 설정. 격자의 칸 너비(표 밀도)를 따른다.</summary>
     internal SettingsViewModel Settings { get; }
 
-    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors, SettingsViewModel settings)
+    /// <summary>저장하지 못한 이유를 알리는 알림 자리.</summary>
+    public ToastViewModel Toast { get; }
+
+    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors, SettingsViewModel settings, ToastViewModel? toast = null, DiagnosticLog? log = null)
     {
         _databaseService = databaseService;
+        _log = log ?? DiagnosticLog.Off;
         Colors = colors;
         Settings = settings;
+        Toast = toast ?? new ToastViewModel();
         var today = DateTime.Today;
         _selectedYear = today.Year;
         _selectedMonth = today.Month;
@@ -178,33 +177,47 @@ public partial class WantedOffViewModel : ViewModelBase
             .ToHashSet();
 
         var monthTeams = TeamRoster.Resolve(_databaseService.GetTeams(), StaffList, SelectedYear, SelectedMonth);
-        var rows = StaffList.Select(staff => new WantedOffRowViewModel(
+        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(StaffList.Select(staff => new WantedOffRowViewModel(
             staff,
-            _databaseService,
+            this,
             SelectedYear,
             SelectedMonth,
             selectedDays)
         {
             TeamLabel = monthTeams.FirstOrDefault(t => t.Id == staff.TeamId) is { } team ? TeamRoster.Label(team, monthTeams) : staff.TeamDisplayName,
-        }).ToList();
+        }));
 
-        foreach (var cell in rows.SelectMany(row => row.Cells))
-        {
-            cell.Saved += UpdateSavedStatus;
-        }
-
-        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(rows);
-
-        int count = selectedDays.Count;
-        StatusMessage = count == 0
-            ? $"{SelectedYear}년 {SelectedMonth}월 희망 휴무를 선택해 주세요."
-            : $"{SelectedYear}년 {SelectedMonth}월 희망 휴무 {count}건을 저장했습니다.";
+        RefreshRosterState();
     }
 
-    private void UpdateSavedStatus()
+    /// <summary>이 달의 근무표가 있는지 다시 읽는다. 만들기가 끝나면 버튼과 안내가 따라 바뀐다.</summary>
+    public void RefreshRosterState() => HasRoster = _databaseService.HasSavedSchedule(SelectedYear, SelectedMonth);
+
+    /// <summary>
+    /// 칸 하나를 저장한다. 저장하지 못하면 이유를 알리고 false를 돌려주며, 칸은 저장된 값 그대로 둔다.
+    /// </summary>
+    internal bool Save(WantedOffCellViewModel cell, bool wanted)
     {
-        var shownIds = StaffList.Select(staff => staff.Id).ToHashSet();
-        int count = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth).Count(item => shownIds.Contains(item.StaffMemberId));
-        StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 희망 휴무 {count}건을 저장했습니다.";
+        try
+        {
+            if (wanted)
+            {
+                _databaseService.SetWantedOff(cell.StaffId, SelectedYear, SelectedMonth, cell.Day);
+            }
+            else
+            {
+                _databaseService.RemoveWantedOff(cell.StaffId, SelectedYear, SelectedMonth, cell.Day);
+            }
+
+            return true;
+        }
+        catch (SQLiteException e)
+        {
+            var staff = StaffList.FirstOrDefault(s => s.Id == cell.StaffId);
+            var error = StorageErrors.SaveWantedOffFailed(cell.StaffId, staff?.Name ?? string.Empty, SelectedYear, SelectedMonth, cell.Day, e);
+            _log.Error(error);
+            Toast.Show(ErrorTexts.Describe(error));
+            return false;
+        }
     }
 }

@@ -91,14 +91,12 @@ public class ErrorObjectTests
         { "generation.input-changed-while-calculating",
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.WantedOffs | GenerationErrors.ChangedInput.NightDelegates, savedRosterKept: false),
             "스케줄을 계산하는 동안 직원 정보, 희망 휴무, 추가 밤 근무자 선택이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
-        { "staff.name-missing", StaffErrors.NameMissing(), "간호사 이름을 입력해 주세요." },
         { "generation.input-changed-while-calculating",
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Teams, savedRosterKept: true),
             "스케줄을 계산하는 동안 팀이 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating",
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams, savedRosterKept: false),
             "스케줄을 계산하는 동안 직원 정보, 팀이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
-        { "staff.max-consecutive-days-out-of-range", StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4), "최대 연속 근무일은 1~4일 사이여야 합니다." },
         { "staff.not-found", StaffErrors.NotFound(7), "간호사를 찾을 수 없습니다. 다른 곳에서 삭제되었는지 확인해 주세요." },
         { "staff.last-work-month-invalid", StaffErrors.LastWorkMonthInvalid(7, 2026, 13), "2026년 13월은 마지막 근무 달로 정할 수 없습니다. 1~9999년의 1~12월 중에서 골라 주세요." },
         { "staff.delete-active", StaffErrors.DeleteActive(7, "김수간"), "'김수간'은(는) 재직 중이라 삭제할 수 없습니다. 먼저 퇴사 처리한 뒤에 삭제해 주세요." },
@@ -211,8 +209,8 @@ public class ErrorObjectTests
         Assert.Equal(5, GenerationErrors.TooFewStaff(5, 6).Log["staffCount"]);
         Assert.Equal("Staff, NightDelegates",
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.NightDelegates, true).Log["changed"]);
-        Assert.Equal(9, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["entered"]);
-        Assert.Equal(4, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["limit"]);
+        Assert.Empty(StaffErrors.SaveFailed(Cause).Log); // 저장 실패는 이름 없이 원인만 담는다.
+        Assert.Empty(TeamErrors.SaveFailed(Cause).Log);
     }
 
     [Fact]

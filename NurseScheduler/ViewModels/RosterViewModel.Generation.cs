@@ -17,6 +17,9 @@ namespace NurseScheduler.ViewModels;
 // 근무표 만들기: 생성하기 대화상자(확인과 고르기) → 계산하는 중 → 결과(저장, 만들 수 없음, 저장 실패). 모든 단계가 같은 대화상자 자리를 쓴다.
 public partial class RosterViewModel
 {
+    /// <summary>만든 근무표를 저장했다. 희망 휴무 화면에서 시작한 만들기가 끝나면 근무표 화면으로 가는 데 쓴다.</summary>
+    public event Action? Saved;
+
     private CancellationTokenSource? _generationCts;
     private RunningChoice _runningChoice;
     private SaveFailedDialogViewModel? _keptDialog;
@@ -408,6 +411,7 @@ public partial class RosterViewModel
         {
             Dialog.Close(shown);
             Announce(successMessage);
+            Saved?.Invoke();
             return true;
         }
 

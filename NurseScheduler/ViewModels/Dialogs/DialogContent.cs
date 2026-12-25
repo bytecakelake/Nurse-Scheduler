@@ -74,6 +74,9 @@ public abstract partial class DialogContent : ObservableObject
     /// <summary>열릴 때 포커스를 받는 버튼. 없으면 누를 수 있는 첫 주요 버튼, 그것도 없으면 첫 버튼이다.</summary>
     public DialogButton? InitialFocus { get; protected set; }
 
+    /// <summary>true면 열릴 때 아래 버튼이 아니라 내용의 첫 입력칸에 포커스를 둔다(고르는 칸이 하나뿐인 질문).</summary>
+    public virtual bool FocusesInput => false;
+
     /// <summary>낭독기가 제목과 함께 읽는 설명.</summary>
     public virtual string? Description => null;
 

@@ -125,12 +125,6 @@
         <Setter Property="Foreground" Value="{DynamicResource SubBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.list-row">
-        <Setter Property="MinHeight" Value="44" />
-        <Setter Property="Padding" Value="20,0,12,0" />
-        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
-    </Style>
     <Style Selector="Border.tag">
         <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
         <Setter Property="Padding" Value="9,1" />
@@ -140,6 +134,14 @@
     </Style>
     <Style Selector="Border.tag TextBlock">
         <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Border.tag.leader">
+        <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnPrimaryContainerBrush}" />
+    </Style>
+    <Style Selector="Border.tag.newbie">
+        <Setter Property="Background" Value="{DynamicResource NewbieTagBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnNewbieTagBrush}" />
     </Style>
 
     <!-- 폼의 항목: 이름 줄 아래에 입력 -->

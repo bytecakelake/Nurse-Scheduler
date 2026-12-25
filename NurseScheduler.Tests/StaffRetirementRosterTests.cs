@@ -402,7 +402,8 @@ public class StaffRetirementRosterTests : IDisposable
 
         Assert.DoesNotContain(vm.WantedOffRows, r => r.Staff.Id == 3);
         Assert.Equal(9, vm.WantedOffRows.Count);
-        Assert.Contains("1건", vm.StatusMessage); // 보이지 않는 직원의 희망 휴무는 세지 않는다.
+        Assert.Equal(1, vm.Grid.Footer(5)); // 보이지 않는 직원의 희망 휴무는 세지 않는다.
+        Assert.Equal(0, vm.Grid.Footer(4));
         Assert.Equal(2, _db.GetWantedOffs(Year, Month).Count); // 지우지 않고 남긴다.
 
         vm.SelectedMonth = Month - 1;
@@ -416,35 +417,37 @@ public class StaffRetirementRosterTests : IDisposable
     {
         var prompt = new PromptViewModel();
         var vm = new StaffManagementViewModel(_db, prompt);
-        var target = vm.StaffList.First(s => s.Role == NurseRole.General);
-        int active = vm.StaffList.Count;
+        var target = vm.Rows.Select(r => r.Staff).First(s => s.Role == NurseRole.General);
+        int active = vm.Rows.Count;
 
         Assert.True(vm.RetireStaff(target, 2027, 3));
-        Assert.Equal(active - 1, vm.StaffList.Count); // 기본은 재직 중인 직원만 보인다.
-        Assert.Contains("2027년 3월까지 근무표에 들어가고 그다음 달부터 빠집니다", vm.StatusMessage);
+        Assert.Equal(active - 1, vm.Rows.Count); // 기본은 재직 중인 직원만 보인다.
         vm.ShowRetired = true;
-        var retired = Assert.Single(vm.StaffList, s => s.IsRetired);
-        Assert.Equal("2027년 3월", retired.LastWorkMonthLabel);
-        Assert.Equal(active, vm.StaffList.Count);
+        var retired = Assert.Single(vm.Rows, r => r.IsRetired);
+        Assert.Equal("2027년 3월", retired.Staff.LastWorkMonthLabel);
+        Assert.Equal("퇴사 · 2027년 3월까지", retired.LastColumn);
+        Assert.Equal(active, vm.Rows.Count);
+        Assert.True(vm.Rows.Last().IsRetired); // 퇴사한 직원은 재직 중인 직원 뒤에 나온다.
 
-        Assert.True(vm.ReinstateStaff(retired));
-        Assert.DoesNotContain(vm.StaffList, s => s.IsRetired);
+        Assert.True(vm.ReinstateStaff(retired.Staff));
+        Assert.DoesNotContain(vm.Rows, r => r.IsRetired);
 
         // 재직 중인 직원은 묻지도 않고 삭제하지 못한다.
-        await Within(vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First()));
-        Assert.False(prompt.IsOpen);
-        Assert.Contains("재직 중이라 삭제할 수 없습니다", vm.StatusMessage);
+        await Within(vm.DeleteStaffCommand.ExecuteAsync(vm.Rows.First().Staff));
+        Assert.IsNotType<DeleteStaffDialogViewModel>(prompt.Host.Current);
+        Assert.Contains("재직 중이라 삭제할 수 없습니다", Assert.IsType<NoticeDialogViewModel>(prompt.Host.Current).Message);
         Assert.Equal(active, _db.GetAllStaff().Count);
     }
 
     [Fact]
-    public void StaffPage_SavingTheEditFormAfterRetiring_KeepsTheRetirement()
+    public async Task StaffPage_SavingTheEditFormAfterRetiring_KeepsTheRetirement()
     {
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
-        var target = vm.StaffList.First(s => s.Id == 3);
-        vm.StartEditCommand.Execute(target);
+        var target = vm.Rows.Select(r => r.Staff).First(s => s.Id == 3);
+        await vm.PickCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == 3));
 
         Assert.True(vm.RetireStaff(target, 2026, 12));
+        Assert.True(vm.IsFormOpen); // 퇴사 처리가 입력 중인 양식을 닫지는 않는다.
         vm.NameInput = "고친이름";
         vm.SaveStaffCommand.Execute(null);
 
@@ -454,14 +457,14 @@ public class StaffRetirementRosterTests : IDisposable
     }
 
     [Fact]
-    public void StaffPage_SavingTheEditFormAfterReinstating_KeepsThePersonWorking()
+    public async Task StaffPage_SavingTheEditFormAfterReinstating_KeepsThePersonWorking()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month));
         var vm = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
-        var target = vm.StaffList.First(s => s.Id == 3);
-        vm.StartEditCommand.Execute(target);
+        var target = vm.Rows.Select(r => r.Staff).First(s => s.Id == 3);
 
         Assert.True(vm.ReinstateStaff(target));
+        await vm.PickCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == 3));
         vm.NameInput = "고친이름";
         vm.SaveStaffCommand.Execute(null);
 
@@ -480,39 +483,44 @@ public class StaffRetirementRosterTests : IDisposable
         _db.ReplaceSavedSchedule(Year, Month, new() { [3] = new() { [1] = ShiftCodes.Day } });
         vm.LoadStaffList();
 
-        var withRecords = vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First(s => s.Id == 3));
-        Assert.Contains("저장된 1개 달의 근무 기록도", prompt.Message);
-        prompt.CancelCommand.Execute(null);
+        var withRecords = vm.DeleteStaffCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == 3).Staff);
+        Assert.Contains("저장된 근무표 1개에서", ((DeleteStaffDialogViewModel)prompt.Host.Current!).Warning);
+        prompt.Host.Current!.Cancel();
         await Within(withRecords);
 
-        var without = vm.DeleteStaffCommand.ExecuteAsync(vm.StaffList.First(s => s.Id == 4));
-        Assert.Contains("저장된 근무 기록도", prompt.Message);
-        Assert.DoesNotContain("개 달", prompt.Message);
-        prompt.CancelCommand.Execute(null);
+        var without = vm.DeleteStaffCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == 4).Staff);
+        Assert.Contains("저장된 근무표에는 이 직원이 없습니다", ((DeleteStaffDialogViewModel)prompt.Host.Current!).Warning);
+        Assert.DoesNotContain("개에서", ((DeleteStaffDialogViewModel)prompt.Host.Current!).Warning);
+        prompt.Host.Current!.Cancel();
         await Within(without);
     }
 
     [Fact]
     public void StaffPage_RetireWithAnInvalidMonth_ShowsTheErrorAndChangesNothing()
     {
-        var vm = new StaffManagementViewModel(_db, new PromptViewModel());
-        var target = vm.StaffList.First();
+        var prompt = new PromptViewModel();
+        var vm = new StaffManagementViewModel(_db, prompt);
+        var target = vm.Rows.First().Staff;
 
         Assert.False(vm.RetireStaff(target, 2026, 13));
 
-        Assert.Contains("마지막 근무 달로 정할 수 없습니다", vm.StatusMessage);
+        Assert.Contains("마지막 근무 달로 정할 수 없습니다", Assert.IsType<NoticeDialogViewModel>(prompt.Host.Current).Message);
         Assert.Null(Staff(target.Id).LastWorkMonth);
     }
 
     [Fact]
-    public void StaffPage_RetiringInThePast_WarnsHowManySavedRostersStillHoldThePerson()
+    public void StaffPage_RetireDialog_WarnsHowManySavedRostersStillHoldThePersonAfterTheChosenMonth()
     {
         SaveMay();
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
+        var target = vm.Rows.First(r => r.Staff.Id == 3).Staff;
+        var dialog = new RetireDialogViewModel(target.Name, Year, Month, _db.GetSavedMonthsOf(target.Id));
 
-        Assert.True(vm.RetireStaff(vm.StaffList.First(s => s.Id == 3), 2026, 1));
+        Assert.False(dialog.HasLaterText); // 5월까지 근무하면 5월 근무표는 맞다.
 
-        Assert.Contains("1개 달의 저장된 근무표에는 이 직원이 남아 있어", vm.StatusMessage);
+        dialog.Selected = dialog.Months.First(m => m.Year == Year && m.Month == 1);
+
+        Assert.Equal("1개 달의 저장된 근무표에는 이 직원이 남아 있어, 그 근무표를 열면 확인할 내용으로 알려 줍니다.", dialog.LaterText);
     }
 
     [Fact]
@@ -521,7 +529,7 @@ public class StaffRetirementRosterTests : IDisposable
         _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
         _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
-        var twins = vm.StaffList.Where(s => s.Name == "동명이인").ToList();
+        var twins = vm.Rows.Select(r => r.Staff).Where(s => s.Name == "동명이인").ToList();
 
         Assert.True(vm.RetireStaff(twins[0], 2026, 1));
 
