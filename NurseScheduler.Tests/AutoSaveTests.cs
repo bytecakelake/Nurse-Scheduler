@@ -1403,14 +1403,14 @@ public class AutoSaveTests : IDisposable
         public Exception? SaveFailure { get; set; }
         public bool FailReadingTargetMonth { get; set; }
 
-        public override void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
+        public override void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
         {
             if (SaveFailure is not null)
             {
                 throw SaveFailure;
             }
 
-            base.ReplaceSavedSchedule(year, month, assignments);
+            base.ReplaceSavedSchedule(year, month, assignments, info);
         }
 
         public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>

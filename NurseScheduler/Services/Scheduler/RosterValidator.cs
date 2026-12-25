@@ -7,6 +7,9 @@ namespace NurseScheduler.Services.Scheduler;
 
 public static class RosterValidator
 {
+    /// <summary>그 달에 일하지 않는 직원의 줄이 근무표에 남아 있다는 경고의 규칙 이름.</summary>
+    public const string RetiredStaffRule = "퇴사한 직원";
+
     public static List<ValidationWarning> ValidateRoster(
         int year,
         int month,
@@ -29,7 +32,7 @@ public static class RosterValidator
             {
                 StaffMemberId = staff.Id,
                 StaffName = staff.Name,
-                RuleName = "퇴사한 직원",
+                RuleName = RetiredStaffRule,
                 Message = $"'{staff.Name}'은(는) {year}년 {month}월에는 퇴사한 직원입니다(마지막 근무 달: {staff.LastWorkMonthLabel}). " +
                           "저장된 근무표에는 이 직원의 근무가 남아 있으니 새로 만들어 다시 맞춰 주세요.",
                 IsHardViolation = true

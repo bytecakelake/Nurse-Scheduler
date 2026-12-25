@@ -1,0 +1,75 @@
+using System;
+using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using SQLite.Framework.Attributes;
+
+namespace NurseScheduler.Models;
+
+/// <summary>저장된 근무표를 어떻게 얻었는지.</summary>
+public enum RosterOrigin
+{
+    /// <summary>솔버로 만들었다.</summary>
+    Generated = 1,
+
+    /// <summary>엑셀 파일에서 불러왔다.</summary>
+    Imported = 2
+}
+
+/// <summary>
+/// 저장된 근무표 한 달의 부가 정보. 근무표와 같은 트랜잭션으로 쓴다.
+/// 이 기록이 없는 달(개발 중인 빌드가 저장한 근무표)도 근무표는 그대로 열려야 하므로, 읽는 쪽은 없을 때를 처리한다.
+/// 직원 이름과 팀 이름은 담지 않는다.
+/// </summary>
+public class SavedRosterInfoEntity
+{
+    [Key]
+    [AutoIncrement]
+    public uint Id { get; set; }
+
+    [Required]
+    [Indexed(Name = "Idx_SavedRosterInfo_Month")]
+    public int Year { get; set; }
+
+    [Required]
+    public int Month { get; set; }
+
+    /// <summary>만든 날(yyyy-MM-dd, 현지 날짜).</summary>
+    [Required]
+    public string MadeOn { get; set; } = string.Empty;
+
+    [Required]
+    public RosterOrigin Origin { get; set; } = RosterOrigin.Generated;
+
+    /// <summary>만들기가 끝난 이유. 불러온 근무표는 <see cref="ScheduleStopReason.None"/>이다.</summary>
+    [Required]
+    public ScheduleStopReason StopReason { get; set; }
+
+    /// <summary>근무표를 만들 때의 직원과 팀 정보의 지문(<see cref="RosterFingerprint"/>). 지금 값과 다르면 정보가 바뀐 것이다.</summary>
+    [Required]
+    public string Fingerprint { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 근무표 규칙에 영향을 주는 직원과 팀 정보의 짧은 지문. 이름은 규칙과 무관하므로 넣지 않는다(이름만 바뀌어도 근무표는 맞다).
+/// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일과 팀 번호 목록을 본다.
+/// </summary>
+public static class RosterFingerprint
+{
+    public static string Compute(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams)
+    {
+        var text = new StringBuilder();
+        foreach (var s in StaffRoster.WorkingIn(staff, year, month).OrderBy(s => s.Id))
+        {
+            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays).Append(';');
+        }
+
+        foreach (var t in teams.OrderBy(t => t.Id))
+        {
+            text.Append('t').Append(t.Id).Append(';');
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())), 0, 8);
+    }
+}

@@ -75,6 +75,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<StaffMemberEntity>();
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
+        _db.Schema.CreateTable<SavedRosterInfoEntity>();
         _db.Schema.CreateTable<ShiftColorEntity>();
         _db.Schema.CreateTable<AppSettingEntity>();
         _db.Schema.CreateTable<TeamEntity>();
@@ -399,16 +400,24 @@ public class DatabaseService : IDisposable
         return _db.Table<ConfirmedScheduleEntity>().Any(c => c.Year == year && c.Month == month);
     }
 
+    /// <summary>그 달 근무표의 부가 정보. 개발 중인 빌드가 저장해 기록이 없는 달이면 null이다.</summary>
+    public SavedRosterInfoEntity? GetSavedRosterInfo(int year, int month) =>
+        _db.Table<SavedRosterInfoEntity>().Where(i => i.Year == year && i.Month == month).ToList().LastOrDefault();
+
     /// <summary>
     /// 그 달의 근무표를 새 근무표로 바꿔 저장한다. 지우기와 넣기를 한 트랜잭션으로 처리하므로
     /// 도중에 실패하면 기존 근무표가 그대로 남고 예외가 호출한 쪽으로 전달된다.
+    /// <paramref name="info"/>도 같은 트랜잭션에 쓴다. 없으면 이전 기록만 지워, 새 근무표에 옛 근무표의 기록이 남지 않는다.
     /// </summary>
-    public virtual void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments)
+    public virtual void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
     {
         using var transaction = _db.BeginTransaction();
 
         _db.Table<ConfirmedScheduleEntity>()
             .Where(c => c.Year == year && c.Month == month)
+            .ExecuteDelete();
+        _db.Table<SavedRosterInfoEntity>()
+            .Where(i => i.Year == year && i.Month == month)
             .ExecuteDelete();
 
         foreach (var (staffId, dayMap) in assignments)
@@ -424,6 +433,13 @@ public class DatabaseService : IDisposable
                     ShiftCode = shiftCode
                 });
             }
+        }
+
+        if (info is not null)
+        {
+            info.Year = year;
+            info.Month = month;
+            _db.Table<SavedRosterInfoEntity>().Add(info);
         }
 
         transaction.Commit();
