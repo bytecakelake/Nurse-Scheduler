@@ -281,6 +281,35 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
+    public void ColorsStoredWithTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
+    {
+        // 이전 버전에서 사용자가 D와 W를 예전 기본색과 같은 값으로 저장해 둔 경우도 사용자가 정한 색이다.
+        _db.SetShiftColor(ShiftCodes.Day, Rgb("#E6F4EA"));
+        _db.SetShiftColor(ShiftCodes.WantedOff, Rgb("#FFCDD2"));
+        _db.Dispose();
+        using var reopened = new DatabaseService(_dbPath);
+
+        var vm = new ShiftColorsViewModel(reopened);
+
+        Assert.Equal(Rgb("#E6F4EA"), vm.Palette.Fill(ShiftCodes.Day));
+        Assert.Equal(Rgb("#FFCDD2"), vm.Palette.Fill(ShiftCodes.WantedOff));
+        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(["#E6F4EA", "#FFCDD2"], reopened.GetShiftColors().OrderBy(pair => pair.Key).Select(pair => pair.Value).Order());
+        var (rows, header) = Export(vm.Palette);
+        Assert.Equal("FFE6F4EA", StyleOf(rows, header, 1, 1).FillArgb);
+        Assert.Equal("FFFFCDD2", StyleOf(rows, header, 1, 6).FillArgb);
+        Assert.Equal("FFFF9900", StyleOf(rows, header, 1, 2).FillArgb);
+
+        // 코드별 초기화와 모두 초기화는 새 기본색으로 돌아간다.
+        vm.Rows.First(r => r.Code == ShiftCodes.Day).ResetCommand.Execute(null);
+        Assert.Equal(Rgb("#4ADE80"), vm.Palette.Fill(ShiftCodes.Day));
+        Assert.Equal(Rgb("#FFCDD2"), vm.Palette.Fill(ShiftCodes.WantedOff));
+        vm.ResetAllCommand.Execute(null);
+        Assert.Equal(Rgb("#FF7AA8"), vm.Palette.Fill(ShiftCodes.WantedOff));
+        Assert.Empty(reopened.GetShiftColors());
+    }
+
+    [Fact]
     public void OlderDatabaseWithoutTheColorTable_OpensWithoutLosingData()
     {
         string path = Path.Combine(_directory, "older.db");
