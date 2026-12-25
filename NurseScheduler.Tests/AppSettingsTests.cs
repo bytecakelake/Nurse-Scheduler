@@ -594,15 +594,15 @@ public class AppSettingsTests : IDisposable
         var settings = NewSettings();
         var generator = new ControlledGenerator();
         var vm = new RosterViewModel(_db, generator.Generate, settings: settings) { SelectedYear = 2026, SelectedMonth = 6 };
-        TestRosters.SavePreviousMonthAllOff(_db, 2026, 6); // 전월이 있으면 묻지 않고 바로 계산한다.
         generator.Hold();
 
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
         await TestRosters.WaitUntil(() => generator.Calls == 1);
         Assert.True(settings.SetWorkers(2));
         Assert.True(settings.SetDefaultFairness(FairnessEffort.Fast));
         generator.Let();
-        await running;
+        await TestRosters.FinishAsync(vm, running);
 
         Assert.Null(generator.LastRequest!.Options.Workers);
         Assert.Equal(FairnessEffort.Normal, generator.LastRequest.Options.FairnessEffort);
@@ -623,8 +623,15 @@ public class AppSettingsTests : IDisposable
         var vm = NewRoster(settings, recorder);
         Assert.Null(vm.OneTimeFairness);
 
-        vm.OneTimeFairness = FairnessEffort.Thorough;
-        var request = await GenerateOnceAsync(vm, recorder);
+        vm.SelectedYear = 2026;
+        vm.SelectedMonth = 6;
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Equal(FairnessEffort.Fast, setup.Fairness); // 대화상자는 저장된 기본값에서 시작한다.
+        setup.FairnessOptions.First(o => o.Value == FairnessEffort.Thorough).SelectCommand.Execute(null);
+        setup.Start();
+        await TestRosters.FinishAsync(vm, generation);
+        var request = Assert.Single(recorder.Requests);
 
         Assert.Equal(FairnessEffort.Thorough, request.Options.FairnessEffort);
         Assert.Equal("fast", _db.GetSettings()[AppSettings.DefaultFairnessName]);

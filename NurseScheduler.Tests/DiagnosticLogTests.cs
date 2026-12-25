@@ -970,9 +970,7 @@ public sealed class DiagnosticLogTests : IDisposable
         string file = Path.Combine(root, "김수간_근무표.xlsx");
         vm.ExportScheduleToExcel(file);
 
-        var import = vm.ImportScheduleFromExcel(file);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
-        await import;
+        await TestRosters.ImportAsync(vm, file, accept: true);
         Assert.True(log.Flush());
 
         string line = Assert.Single(Lines(), l => l.Contains(" roster.imported "));

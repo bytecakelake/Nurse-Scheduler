@@ -69,7 +69,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
         SettingsVm = new SettingsViewModel(_databaseService, log);
-        RosterVm = new RosterViewModel(_databaseService, Prompt, log, SettingsVm);
+        RosterVm = new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast);
+        RosterVm.NavigationRequested += target =>
+        {
+            if (target == RosterNavigation.Staff)
+            {
+                ShowStaff();
+            }
+            else
+            {
+                ShowWantedOff();
+            }
+        };
         WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
     }
 

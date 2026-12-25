@@ -1,0 +1,503 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Input;
+using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Logging;
+using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
+
+namespace NurseScheduler.ViewModels;
+
+// 근무표 만들기: 생성하기 대화상자(확인과 고르기) → 계산하는 중 → 결과(저장, 만들 수 없음, 저장 실패). 모든 단계가 같은 대화상자 자리를 쓴다.
+public partial class RosterViewModel
+{
+    private CancellationTokenSource? _generationCts;
+    private RunningChoice _runningChoice;
+    private SaveFailedDialogViewModel? _keptDialog;
+
+    /// <summary>
+    /// 생성하기 버튼. 어떤 경우에도 생성하기 대화상자를 먼저 띄우고, 거기서 시작을 눌러야 솔버가 돈다.
+    /// 흐름이 끝날 때(저장했거나 취소했거나 실패를 알렸을 때)까지 기다린다.
+    /// </summary>
+    [RelayCommand]
+    private async Task GenerateScheduleAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsInFlow = true;
+        try
+        {
+            await RunGenerationFlowAsync();
+        }
+        finally
+        {
+            IsInFlow = false;
+            ReloadDeferred();
+        }
+    }
+
+    private async Task RunGenerationFlowAsync()
+    {
+        // 물을 때의 달과 직원을 적어 두고, 시작을 누른 뒤 바뀌었으면 만들지 않고 알린다. 직원은 그 달에 일하는 사람만이다.
+        while (true)
+        {
+            int year = SelectedYear;
+            int month = SelectedMonth;
+            var staff = WorkingStaff(year, month);
+            var teams = Teams.ToList();
+            bool replaces = _databaseService.HasSavedSchedule(year, month);
+
+            var setup = BuildSetupDialog(year, month, staff, replaces);
+            Dialog.Show(setup);
+            var choice = await setup.Result;
+            switch (choice)
+            {
+                case GenerateChoice.Cancel:
+                    Dialog.Close(setup);
+                    return;
+                case GenerateChoice.GoStaff:
+                    Dialog.Close(setup);
+                    NavigationRequested?.Invoke(RosterNavigation.Staff);
+                    return;
+                case GenerateChoice.GoWantedOff:
+                    Dialog.Close(setup);
+                    NavigationRequested?.Invoke(RosterNavigation.WantedOff);
+                    return;
+                case GenerateChoice.ExportFirst:
+                    Dialog.Close(setup);
+                    await ExportFlowAsync();
+                    continue;
+                case GenerateChoice.ImportPrevious:
+                    Dialog.Close(setup);
+                    await ImportPreviousFlowAsync(year, month);
+                    continue;
+            }
+
+            if (!IsUnchanged(year, month, staff, teams))
+            {
+                Dialog.Close(setup);
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, Teams)));
+                return;
+            }
+
+            OneTimeFairness = setup.Fairness;
+            if (!await RunSolverFlowAsync(year, month, staff))
+            {
+                return;
+            }
+        }
+    }
+
+    // 확인할 내용은 사전 점검이 정한다. 직원 수가 모자라거나 팀에 사람이 없는 것은 막는 항목, 전월 근무표가 없는 것은 알리기만 하는 항목이다.
+    private GenerateDialogViewModel BuildSetupDialog(int year, int month, List<StaffMemberEntity> staff, bool replaces)
+    {
+        var previous = new DateTime(year, month, 1).AddMonths(-1);
+        bool hasPrevious = _databaseService.HasSavedSchedule(previous.Year, previous.Month);
+
+        // 사전 점검은 추가 밤 근무자 선택에 따라 달라지므로 선택이 바뀔 때마다 다시 한다.
+        IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> nightDelegates)
+        {
+            var found = new List<GenerationCheck>();
+            if (staff.Count < MinimumStaff)
+            {
+                found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, MinimumStaff)), GenerateChoice.GoStaff, "직원으로"));
+            }
+
+            var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), new GenerationOptions(), RandomSeed);
+            found.AddRange(InfeasibilityDiagnostics.PreValidate(probe).Issues.Select(PreCheckIssue.Describe));
+            if (!hasPrevious)
+            {
+                found.Add(new GenerationCheck(GenerationCheckKind.Warning, "전월 근무표 없음", $"{previous.Month}월 말 근무를 이어받지 못합니다", GenerateChoice.ImportPrevious, "파일에서 불러오기"));
+            }
+
+            return found;
+        }
+
+
+        int wantedCount = _databaseService.GetWantedOffs(year, month).Count;
+        var ok = new List<string>();
+        if (staff.Count >= MinimumStaff)
+        {
+            ok.Add($"직원 {staff.Count}명");
+        }
+
+        ok.Add($"희망 휴무 {wantedCount}건");
+        if (hasPrevious)
+        {
+            ok.Add("전월 근무표");
+        }
+
+        var groups = new List<NightGroup>();
+        int days = DateTime.DaysInMonth(year, month);
+        foreach (var team in Teams)
+        {
+            var members = staff.Where(s => s.TeamId == team.Id).ToList();
+            int needed = RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader));
+            groups.Add(new NightGroup(
+                team.Name,
+                needed,
+                members.Where(s => s.Role != NurseRole.Leader).Select(s => new NightPick(s.Id, s.Name, IsNightChosen(s.Id)))));
+        }
+
+        return new GenerateDialogViewModel(month, replaces, Evaluate, string.Join(" · ", ok), groups, Settings.DefaultFairness, SetNightChoice);
+    }
+
+    // 근무표를 만들 수 있는 최소 직원 수: 팀마다 낮·저녁·밤에 1명씩.
+    private int MinimumStaff => 3 * Teams.Count;
+
+    private ScheduleRequest BuildRequest(int year, int month, List<StaffMemberEntity> staff, HashSet<uint> nightDelegates, GenerationOptions options, int seed) => new()
+    {
+        Year = year,
+        Month = month,
+        StaffMembers = staff,
+        Teams = _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
+        WantedRequests = GetWantedOffsWithNextMonth(year, month),
+        LeaderNightDelegates = nightDelegates,
+        Carryover = _databaseService.GetCarryover(year, month, staff),
+        RandomSeed = seed,
+        Options = options,
+    };
+
+    // 다음 달 첫 며칠을 이어 갈 수 있는지 볼 때 이미 입력된 다음 달 희망 휴무도 쓴다.
+    private List<WantedOffEntity> GetWantedOffsWithNextMonth(int year, int month)
+    {
+        var following = new DateTime(year, month, 1).AddMonths(1);
+        return [.. _databaseService.GetWantedOffs(year, month), .. _databaseService.GetWantedOffs(following.Year, following.Month)];
+    }
+
+    // 계산하고 결과를 처리한다. 생성하기 대화상자를 다시 열어야 하면 true(추가 밤 근무자를 고치러 돌아옴).
+    private async Task<bool> RunSolverFlowAsync(int year, int month, List<StaffMemberEntity> staff)
+    {
+        _lastFailure = null;
+        HasError = false;
+        _runningChoice = RunningChoice.None;
+        var running = new RunningDialogViewModel(ChooseWhileRunning);
+        Dialog.Show(running);
+        IsGenerating = true;
+        RandomSeed = CreateSeed();
+
+        // 이번 만들기의 설정은 지금 값이다. 계산하는 동안 바뀐 설정은 다음 만들기에 쓴다.
+        var options = Settings.Current.ToGenerationOptions(OneTimeFairness);
+        OneTimeFairness = null;
+        var request = BuildRequest(year, month, staff, SelectedNightDelegateIds(year, month), options, RandomSeed);
+
+        using var cts = new CancellationTokenSource();
+        _generationCts = cts;
+        var progress = new Progress<ScheduleProgress>(p =>
+        {
+            // 완료 뒤 늦게 도착한 중간 결과는 버린다. 중간 결과는 대화상자에 차이만 알리고 화면의 근무표에는 보이지 않는다.
+            if (!ReferenceEquals(_generationCts, cts) || cts.IsCancellationRequested || p.Assignments.Count == 0)
+            {
+                return;
+            }
+
+            running.Found(RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.Teams, p.Assignments));
+        });
+        IProgress<ScheduleProgress> reporter = progress;
+
+        var duration = Stopwatch.StartNew();
+        using var ticking = new CancellationTokenSource();
+        _ = TickAsync(running, duration, ticking.Token);
+
+        ScheduleResult result;
+        try
+        {
+            result = await Task.Run(() => _generate(request, reporter.Report, cts.Token));
+        }
+        finally
+        {
+            ticking.Cancel();
+            _generationCts = null;
+            IsGenerating = false;
+        }
+
+        running.Lock();
+        _log.Write(request, result, duration.Elapsed);
+
+        // 취소는 아무것도 바꾸지 않는다. 저장된 근무표가 그대로 보인다.
+        if (_runningChoice == RunningChoice.Discard)
+        {
+            Dialog.Close(running);
+            LoadSavedSchedule();
+            Announce("생성을 취소했습니다. 바뀐 것은 없습니다");
+            return false;
+        }
+
+        // 계산하는 동안 입력이 바뀌었으면 결과는 지금 입력으로는 규칙을 어길 수 있으므로 쓰지 않는다. 저장된 근무표는 그대로다.
+        if (ChangedInputSince(request, result.IsFeasible) is var changed && changed != 0)
+        {
+            Dialog.Close(running);
+            DiscardAfterChange(request, changed);
+            return false;
+        }
+
+        if (!IsShowingCurrentTeams())
+        {
+            LoadStaffAndSetupMonth(); // 계산하는 동안 팀 이름이 바뀌었다. 결과를 보이기 전에 화면의 팀 이름을 새로 불러온다.
+        }
+
+        if (!result.IsFeasible)
+        {
+            // 실패해도 저장된 근무표는 그대로이므로 다시 불러와 화면과 저장 상태를 맞춘다.
+            LoadSavedSchedule();
+            string reason = result.Error is { } error ? ErrorTexts.Describe(error) : result.ErrorMessage ?? "근무표를 만들지 못했습니다.";
+            if (result.Error is { } shown)
+            {
+                _log.Error(shown);
+            }
+
+            _lastFailure = (year, month, reason, [.. result.DiagnosticBottlenecks]);
+            RefreshPanel();
+            var failed = new GenerationFailedDialogViewModel(month, reason, result.DiagnosticBottlenecks, RosterRows.Count > 0);
+            Dialog.Show(failed);
+            var again = await failed.Result;
+            Dialog.Close(failed);
+            switch (again)
+            {
+                case FailureChoice.GoStaff:
+                    NavigationRequested?.Invoke(RosterNavigation.Staff);
+                    return false;
+                case FailureChoice.GoWantedOff:
+                    NavigationRequested?.Invoke(RosterNavigation.WantedOff);
+                    return false;
+                case FailureChoice.GoNightStaff:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        DisplaySchedule(result.Assignments, year, month, request.LeaderNightDelegates);
+
+        // 화면의 근무표가 하드 제약 위반을 하나라도 가지면 저장하지 않는다. 저장된 근무표가 있으면 그대로 둔다.
+        var hardViolations = ValidationWarnings.Where(warning => warning.IsHardViolation).ToList();
+        if (hardViolations.Count > 0)
+        {
+            LoadSavedSchedule();
+            Dialog.Close(running);
+            ShowError(GenerationErrors.ResultBreaksRules(hardViolations, year, month, savedRosterKept: RosterRows.Count > 0));
+            return false;
+        }
+
+        var info = new SavedRosterInfoEntity
+        {
+            MadeOn = DateTime.Today.ToString("yyyy-MM-dd"),
+            Origin = RosterOrigin.Generated,
+            StopReason = result.StoppedByUser ? ScheduleStopReason.StoppedByUser : result.StopReason,
+            Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.Teams),
+        };
+        var kept = new KeptResult(request, CurrentAssignments(), info, request.LeaderNightDelegates);
+        string message = $"{month}월 근무표를 만들어 저장했습니다{NextMonthNote(result)}";
+        if (await SaveKeptAsync(kept, running, message))
+        {
+            IsStatePanelOpen = false;
+        }
+
+        return false;
+    }
+
+    // 만들기를 시작한 뒤의 입력이 바뀌었는지. 팀 이름만 바뀐 것은 결과를 쓰지만, 만들지 못한 이유에는 그때의 팀 이름이 들어 있어 쓰지 않는다.
+    private GenerationErrors.ChangedInput ChangedInputSince(ScheduleRequest request, bool feasible)
+    {
+        GenerationErrors.ChangedInput changed = 0;
+        if (!IsSameStaff(request.StaffMembers, _databaseService.GetStaffWorkingIn(request.Year, request.Month)))
+        {
+            changed |= GenerationErrors.ChangedInput.Staff;
+        }
+
+        var currentTeams = _databaseService.GetTeams();
+        bool sameTeams = IsSameTeams(request.Teams, currentTeams);
+        bool sameTeamNames = request.Teams.Select(t => t.Name).SequenceEqual(currentTeams.Select(t => t.Name));
+        if (!sameTeams || (!feasible && !sameTeamNames))
+        {
+            changed |= GenerationErrors.ChangedInput.Teams;
+        }
+
+        if (!IsSameWantedOffs(request.WantedRequests.Where(w => w.Year == request.Year && w.Month == request.Month), _databaseService.GetWantedOffs(request.Year, request.Month)))
+        {
+            changed |= GenerationErrors.ChangedInput.WantedOffs;
+        }
+
+        if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds(request.Year, request.Month)))
+        {
+            changed |= GenerationErrors.ChangedInput.NightDelegates;
+        }
+
+        return changed;
+    }
+
+    private void DiscardAfterChange(ScheduleRequest request, GenerationErrors.ChangedInput changed)
+    {
+        bool sameStaff = !changed.HasFlag(GenerationErrors.ChangedInput.Staff);
+        bool sameTeams = !changed.HasFlag(GenerationErrors.ChangedInput.Teams);
+        if (sameStaff && sameTeams && IsShowingCurrentTeams())
+        {
+            LoadSavedSchedule();
+        }
+        else
+        {
+            LoadStaffAndSetupMonth();
+            if (_reloadPending)
+            {
+                // 다른 대화상자가 떠 있어 미뤄졌다. 저장하지 않은 결과가 저장본처럼 남지 않게 근무표는 바로 되돌린다.
+                LoadSavedSchedule();
+            }
+        }
+
+        ShowError(GenerationErrors.InputChangedWhileCalculating(changed, savedRosterKept: RosterRows.Count > 0));
+    }
+
+    private void ChooseWhileRunning(RunningChoice choice)
+    {
+        if (_runningChoice != RunningChoice.None)
+        {
+            return;
+        }
+
+        _runningChoice = choice;
+        _generationCts?.Cancel();
+    }
+
+    private static async Task TickAsync(RunningDialogViewModel running, Stopwatch clock, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                running.Tick(clock.Elapsed.TotalSeconds);
+                await Task.Delay(200, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // 다음 달 이어 가기를 확인하지 못했을 때 저장 안내에 덧붙이는 말.
+    internal static string NextMonthNote(ScheduleResult result)
+    {
+        if (!result.NextMonthNotGuaranteed)
+        {
+            return string.Empty;
+        }
+
+        int next = new DateTime(result.Year, result.Month, 1).AddMonths(1).Month;
+        return $". 다만 {next}월 1~{CpSatSolverSettings.LookaheadDays}일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다. " +
+               $"이대로면 {next}월 근무표를 만들지 못할 수 있으니, {next}월 희망 휴무와 추가 밤 근무자를 확인하고 다시 만들어 보세요";
+    }
+
+    /// <summary>저장하지 못한 만든 결과. 입력이 바뀌지 않았는지 다시 확인한 뒤에야 다시 저장한다.</summary>
+    private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, HashSet<uint> NightDelegates);
+
+    // 결과를 저장한다. 저장하지 못하면 결과를 메모리에 남기고, 이유를 보이며 다시 저장하거나 버리게 한다. 저장했으면 true다.
+    private async Task<bool> SaveKeptAsync(KeptResult kept, DialogContent shown, string successMessage)
+    {
+        var error = SaveRoster(kept.Request.Year, kept.Request.Month, kept.Assignments, kept.Info);
+        if (error is null)
+        {
+            Dialog.Close(shown);
+            Announce(successMessage);
+            return true;
+        }
+
+        HasKeptResult = true;
+        RestoreAfterFailedSave(kept.Request.Year, kept.Request.Month); // 화면은 저장된 근무표(있다면)로 돌아가고, 만든 결과는 메모리에 있다.
+        _log.Error(error);
+        var dialog = new SaveFailedDialogViewModel(ErrorTexts.Describe(error), RosterRows.Count > 0, () => CloseRequested?.Invoke());
+        _keptDialog = dialog;
+        Dialog.Show(dialog);
+        try
+        {
+            while (true)
+            {
+                var choice = await dialog.Result;
+                if (choice == SaveChoice.Discard)
+                {
+                    Dialog.Close(dialog);
+                    Announce("만든 결과를 버렸습니다. 저장된 근무표는 그대로입니다");
+                    return false;
+                }
+
+                // 다시 저장하기 전에 입력이 그대로인지 확인한다. 그동안 바뀌었으면 결과는 지금 입력으로는 맞지 않는다.
+                var changed = ChangedInputSince(kept.Request, feasible: true);
+                if (changed != 0)
+                {
+                    Dialog.Close(dialog);
+                    DiscardAfterChange(kept.Request, changed);
+                    return false;
+                }
+
+                error = SaveRoster(kept.Request.Year, kept.Request.Month, kept.Assignments, kept.Info);
+                if (error is null)
+                {
+                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.NightDelegates);
+                    RefreshPanel();
+                    Dialog.Close(dialog);
+                    Announce(successMessage);
+                    return true;
+                }
+
+                _log.Error(error);
+                dialog.Retry(ErrorTexts.Describe(error));
+            }
+        }
+        finally
+        {
+            _keptDialog = null;
+            HasKeptResult = false;
+        }
+    }
+
+    // 근무표와 부가 정보를 한 트랜잭션으로 저장한다. 저장 중의 어떤 실패도 명령 밖으로 던지지 않는다. 앱이 그대로 종료되기 때문이다.
+    // 원본 예외는 오류에 담아 남긴다.
+    private AppError? SaveRoster(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity info)
+    {
+        try
+        {
+            _databaseService.ReplaceSavedSchedule(year, month, assignments, info);
+            RefreshPanel();
+            return null;
+        }
+        catch (Exception e)
+        {
+            return StorageErrors.SaveRosterFailed(year, month, SavedRosterShownAfterFailure(year, month), e);
+        }
+    }
+
+    // 저장하지 못한 뒤 화면에 무엇이 남는지. 저장된 근무표가 있으면 그것을 다시 보인다.
+    private StorageErrors.ShownAfterSaveFailure SavedRosterShownAfterFailure(int year, int month)
+    {
+        try
+        {
+            return _databaseService.HasSavedSchedule(year, month) ? StorageErrors.ShownAfterSaveFailure.PreviousRoster : StorageErrors.ShownAfterSaveFailure.Nothing;
+        }
+        catch (Exception)
+        {
+            return StorageErrors.ShownAfterSaveFailure.Cleared;
+        }
+    }
+
+    private void RestoreAfterFailedSave(int year, int month)
+    {
+        try
+        {
+            LoadSavedSchedule();
+        }
+        catch (Exception)
+        {
+            // 저장소를 읽지도 못하면 저장되지 않은 근무표를 저장됨으로 보이지 않게 비운다.
+            RosterRows = [];
+            ValidationWarnings.Clear();
+            RefreshPanel();
+        }
+    }
+}

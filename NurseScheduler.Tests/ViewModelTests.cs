@@ -219,19 +219,6 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public void RosterViewModel_AdditionalNightShiftsFollowTheNumberOfTeams()
-    {
-        Assert.Null(_dbService.AddTeam("3팀"));
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
-
-        vm.LoadStaffAndSetupMonth();
-
-        // 팀마다 매일 밤 근무 1명: 31일 × 3팀 − 리더 2명 × 4회.
-        Assert.Equal(85, vm.AdditionalNightShiftCount);
-        Assert.Equal(6, vm.RequiredAdditionalStaffCount);
-    }
-
-    [Fact]
     public void StaffManagementViewModel_ListsTheStoredTeamsAndSavesStaffIntoANewTeam()
     {
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
@@ -293,27 +280,6 @@ public class ViewModelTests : IDisposable
         Assert.Equal(count, vm.StaffList.Count);
         Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Name == "내과간호사");
         Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name)); // 지워진 팀은 선택지에서 사라진다.
-    }
-
-    [Fact]
-    public void RosterViewModel_CalculatesAdditionalNightStaffCount()
-    {
-        var vm = new RosterViewModel(_dbService)
-        {
-            SelectedYear = 2026,
-            SelectedMonth = 5
-        };
-
-        vm.LoadStaffAndSetupMonth();
-
-        Assert.Equal(54, vm.AdditionalNightShiftCount);
-        Assert.Equal(4, vm.RequiredAdditionalStaffCount);
-        Assert.Equal(8, vm.SelectedNightDelegateCount);
-
-        vm.NightDelegateList[0].IsSelected = false;
-
-        Assert.Equal(7, vm.SelectedNightDelegateCount);
-        Assert.Contains("필요 인원 4명", vm.AdditionalStaffMessage);
     }
 
     [Fact]
@@ -405,7 +371,7 @@ public class ViewModelTests : IDisposable
         gen.Hold();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         bool errorAtStart = vm.HasError;
         gen.Let();
@@ -421,7 +387,7 @@ public class ViewModelTests : IDisposable
         var vm = await GenerateAsync(6, gen);
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         vm.HasError = true;
         gen.Let();
@@ -430,24 +396,6 @@ public class ViewModelTests : IDisposable
 
         Assert.True(vm.HasRoster);
         Assert.False(vm.HasError);
-    }
-
-    [Fact]
-    public async Task RosterViewModel_Stop_ClearsError()
-    {
-        var gen = new ControlledGenerator();
-        var vm = await GenerateAsync(6, gen);
-        gen.HoldUntilStopped();
-        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
-        vm.HasError = true;
-
-        vm.StopGenerationCommand.Execute(null);
-        bool errorAfterStop = vm.HasError;
-        await generation;
-
-        Assert.False(errorAfterStop);
     }
 
     [Fact]
@@ -465,7 +413,7 @@ public class ViewModelTests : IDisposable
             File.Delete(target);
         }
 
-        Assert.StartsWith("스케줄 파일을 저장했습니다", vm.StatusMessage);
+        Assert.Equal("파일로 내보냈습니다", vm.Toast.Text);
         Assert.False(vm.HasError);
     }
 
@@ -531,18 +479,14 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task StepMonth_ClosesTheSidePanelAndRecomputesTheExtraNightStaff()
+    public async Task StepMonth_ClosesTheSidePanel()
     {
         var vm = await GenerateAsync(5);
-        Assert.Equal(54, vm.AdditionalNightShiftCount); // 31일 × 2팀 − 리더 2명 × 4회
         vm.IsStatePanelOpen = true;
 
         vm.StepMonthCommand.Execute(1);
 
         Assert.False(vm.IsStatePanelOpen);
-        Assert.Equal(30 * 2 - 8, vm.AdditionalNightShiftCount); // 6월은 30일
-        Assert.Equal(4, vm.RequiredAdditionalStaffCount);
-        Assert.Contains("추가 밤 근무자 필요 인원 4명", vm.AdditionalStaffMessage);
     }
 
     [Fact]
@@ -572,15 +516,15 @@ public class ViewModelTests : IDisposable
         gen.HoldUntilStopped();
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
-        Assert.False(vm.StepMonthCommand.CanExecute(1)); // 기존 근무표를 지울지 묻는 중이다.
-        vm.Prompt.AcceptCommand.Execute(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.False(vm.StepMonthCommand.CanExecute(1)); // 생성하기 대화상자가 떠 있는 중이다.
+        setup.Start();
 
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         Assert.False(vm.StepMonthCommand.CanExecute(-1));
 
-        vm.StopGenerationCommand.Execute(null);
-        await generation;
+        (await TestRosters.RunningDialogAsync(vm)).Buttons[0].Invoke();
+        await TestRosters.FinishAsync(vm, generation);
 
         Assert.True(vm.StepMonthCommand.CanExecute(1));
         Assert.Contains(false, changes);
@@ -593,19 +537,15 @@ public class ViewModelTests : IDisposable
         var generator = new ControlledGenerator { Result = new ScheduleResult { Year = 2026, Month = 5, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] } };
         var vm = new RosterViewModel(_dbService, generator.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         await TestRosters.GenerateAsync(vm);
-        string message = vm.StatusMessage;
-        Assert.True(vm.HasError);
+        Assert.True(vm.Panel.HasFailure);
 
         vm.StepMonthCommand.Execute(1);
-        Assert.False(vm.HasError);
-        Assert.Empty(vm.DiagnosticBottlenecks);
-        Assert.NotEqual(message, vm.StatusMessage);
+        Assert.False(vm.Panel.HasFailure);
 
         vm.StepMonthCommand.Execute(-1);
 
-        Assert.True(vm.HasError);
-        Assert.Equal(message, vm.StatusMessage);
-        Assert.Equal(["- 원인"], vm.DiagnosticBottlenecks);
+        Assert.True(vm.Panel.HasFailure);
+        Assert.Equal(["- 원인"], vm.Panel.FailureCauses);
         Assert.False(vm.IsStatePanelOpen); // 달을 옮기면 옆 창은 닫힌 채로 있다.
     }
 
@@ -704,27 +644,11 @@ public class ViewModelTests : IDisposable
         var row = vm.RosterRows.First(r => r.Staff.Id == first.Id);
         Assert.Equal((2, 1, 3), (row.DCount, row.NCount, row.TotalWorkCount));
         Assert.Equal([1, 1, 1], new[] { vm.Grid.Footer(1), vm.Grid.Footer(2), vm.Grid.Footer(3) }); // 1·2일 D, 3일 N
-        Assert.Contains($"확인할 내용 {vm.ValidationWarnings.Count}건", vm.StatusMessage);
+        Assert.Contains($"확인할 내용 {vm.Panel.Count}건", vm.Toast.Text);
         // 규칙을 어긴 파일도 이월에 쓸 수 있게 그대로 저장한다.
         Assert.Equal(
             Snapshot(vm).OrderBy(c => c.StaffId).ThenBy(c => c.Day).ToList(),
             _dbService.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day).ToList());
-    }
-
-    [Fact]
-    public async Task Import_ClearsEarlierDiagnosticsAndError()
-    {
-        var vm = await GenerateAsync(5);
-        vm.DiagnosticBottlenecks.Add("이전 진단");
-        vm.HasError = true;
-        // 모든 직원이 파일에 있어야 건너뛴 내용이 없어 오류 표시가 남지 않는다.
-        string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
-
-        await TestRosters.ImportAsync(vm, path, accept: true);
-
-        Assert.Empty(vm.DiagnosticBottlenecks);
-        Assert.False(vm.HasError);
-        Assert.Contains("불러와 저장했습니다", vm.StatusMessage);
     }
 
     [Fact]
@@ -778,13 +702,11 @@ public class ViewModelTests : IDisposable
         string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D"]));
 
         vm.IsGenerating = true;
-        vm.DiagnosticBottlenecks.Add("- 이전 실패의 원인");
         await vm.ImportFromExcelCommand.ExecuteAsync(path);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
         Assert.Contains("계산하는 중", vm.StatusMessage);
-        Assert.Empty(vm.DiagnosticBottlenecks);
     }
 
     [Fact]
@@ -814,7 +736,7 @@ public class ViewModelTests : IDisposable
         var first = vm.StaffList[0];
         string path = WriteRosterFile(30, (first.Id.ToString(), first.Name, ["D"]));
 
-        await TestRosters.ImportAsync(vm, path, accept: null);
+        await TestRosters.ImportAsync(vm, path, accept: true);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
@@ -829,7 +751,7 @@ public class ViewModelTests : IDisposable
         var vm = await GenerateAsync(5);
         var before = Snapshot(vm);
 
-        await TestRosters.ImportAsync(vm, NewXlsx(), accept: null);
+        await TestRosters.ImportAsync(vm, NewXlsx(), accept: true);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
@@ -851,7 +773,7 @@ public class ViewModelTests : IDisposable
 
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            await TestRosters.ImportAsync(vm, path, accept: null);
+            await TestRosters.ImportAsync(vm, path, accept: true);
         }
 
         Assert.Equal(before, Snapshot(vm));
@@ -877,7 +799,7 @@ public class ViewModelTests : IDisposable
             return; // 루트는 권한과 관계없이 읽을 수 있다.
         }
 
-        await TestRosters.ImportAsync(vm, path, accept: null);
+        await TestRosters.ImportAsync(vm, path, accept: true);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
@@ -918,7 +840,7 @@ public class ViewModelTests : IDisposable
         }
 
         // 읽을 수 없는 파일은 저장된 근무표가 있어도 묻지 않는다.
-        await TestRosters.ImportAsync(vm, path, accept: null);
+        await TestRosters.ImportAsync(vm, path, accept: true);
 
         Assert.Equal(before, Snapshot(vm));
         Assert.True(vm.HasError);
@@ -932,7 +854,7 @@ public class ViewModelTests : IDisposable
         var vm = await GenerateAsync(5);
         var saved = _dbService.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
 
-        await TestRosters.ImportAsync(vm, WriteRosterFile(30), accept: null);
+        await TestRosters.ImportAsync(vm, WriteRosterFile(30), accept: true);
 
         Assert.True(vm.HasRoster);
         Assert.Equal(saved, _dbService.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
@@ -1023,7 +945,7 @@ public class ViewModelTests : IDisposable
             (a.Id.ToString(), "다른이름", ["D"]),
             ("9999", "새직원", ["N"]),
             ("", "또새직원", ["E"])), accept: true);
-        await TestRosters.ImportAsync(new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }, WriteRosterFile(30), accept: null);
+        await TestRosters.ImportAsync(new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }, WriteRosterFile(30), accept: true);
 
         Assert.Equal(before, StaffSnapshot());
         Assert.Equal(before.Count, vm.StaffList.Count);
@@ -1080,7 +1002,7 @@ public class ViewModelTests : IDisposable
         var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
         Assert.False(_dbService.HasSavedSchedule(2026, 7));
 
-        await TestRosters.ImportAsync(target, path, accept: null);
+        await TestRosters.ImportAsync(target, path, accept: true);
 
         Assert.Equal(source.StaffList.Count * 31, _dbService.GetSavedSchedule(2026, 7).Count);
         var restarted = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
@@ -1136,41 +1058,6 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.HasError);
         Assert.Contains("불러오지 않았습니다", vm.StatusMessage);
         Assert.Equal(_dbService.GetAllStaff().Select(s => s.Id), vm.StaffList.Select(s => s.Id)); // 읽는 동안 미룬 다시 불러오기가 끝난 뒤 이루어졌다.
-    }
-
-    [Fact]
-    public async Task Import_QuestionNamesWhatTheFileWillNotBring_WhenTheMonthHasARoster()
-    {
-        var vm = await GenerateAsync(5);
-        var first = vm.StaffList[0];
-        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D", "X"]), ("999", "아무개", ["D"]));
-
-        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
-
-        var lines = vm.Prompt.Message.Split('\n');
-        Assert.Equal("2026년 5월 근무표가 이미 있습니다.", lines[0]);
-        Assert.Equal("파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.", lines[1]);
-        Assert.Contains("· 건너뛰는 행 1건", lines);
-        Assert.Contains(lines, line => line.StartsWith($"· 파일에 없어 휴무로 채울 직원 {vm.StaffList.Count - 1}명: ") && line.Contains(" 외 "));
-        Assert.Contains("· 알 수 없는 근무 코드라 휴무로 읽는 칸 1칸", lines);
-        Assert.Equal("계속할까요?", lines[^1]);
-        vm.Prompt.CancelCommand.Execute(null);
-        await importing;
-    }
-
-    [Fact]
-    public async Task Import_QuestionHasNoNotes_WhenTheFileIsReadAsIs()
-    {
-        var vm = await GenerateAsync(5);
-        string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
-
-        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.Prompt.IsOpen);
-
-        Assert.Equal("2026년 5월 근무표가 이미 있습니다.\n파일의 근무표를 불러오면 지금 근무표는 삭제됩니다.\n계속할까요?", vm.Prompt.Message);
-        vm.Prompt.CancelCommand.Execute(null);
-        await importing;
     }
 
     [Fact]

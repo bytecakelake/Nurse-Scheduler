@@ -48,6 +48,15 @@ public partial class MainWindow : Window
         // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
         DataContextChanged += (_, _) =>
         {
+            if (DataContext is MainViewModel main)
+            {
+                main.RosterVm.CloseRequested += () =>
+                {
+                    _closeConfirmed = true;
+                    Close();
+                };
+            }
+
             _colors?.PaletteChanged -= ApplyShiftColors;
             _colors = (DataContext as MainViewModel)?.ColorsVm;
             if (_colors is not null)
@@ -58,9 +67,19 @@ public partial class MainWindow : Window
         };
 
         Opened += (_, _) => FitToScreen();
+
+        // 저장하지 못한 만든 결과가 있으면 닫기 전에 버려도 되는지 묻는다. "버리고 닫기"를 고르면 그대로 닫는다.
+        Closing += (_, e) =>
+        {
+            if (!_closeConfirmed && DataContext is MainViewModel main && !main.RosterVm.TryCloseWindow())
+            {
+                e.Cancel = true;
+            }
+        };
     }
 
     private ShiftColorsViewModel? _colors;
+    private bool _closeConfirmed;
     private InputElement? _opener;
     private NavigationMethod _openerFocusMethod;
 

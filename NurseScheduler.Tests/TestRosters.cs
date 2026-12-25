@@ -166,20 +166,63 @@ internal static class TestRosters
         }
     }
 
+    /// <summary>생성하기 대화상자가 뜨기를 기다린다.</summary>
+    public static async Task<GenerateDialogViewModel> SetupDialogAsync(RosterViewModel vm)
+    {
+        await WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        return (GenerateDialogViewModel)vm.Dialog.Current!;
+    }
+
     /// <summary>
-    /// 만들기를 시작하고 끝까지 기다린다. 묻는 창이 뜨면(저장된 근무표가 있거나 전월 근무표가 없을 때) 수락한다.
-    /// 묻는지 확인하는 시험은 이것을 쓰지 않는다.
+    /// 만들기를 시작하고 끝까지 기다린다. 생성하기 대화상자에서 시작을 누르고, 만들 수 없음·확인 안내가 뜨면 닫는다.
+    /// 저장 실패 대화상자가 뜨면 거기서 멈추고 돌려준다(대답은 시험이 한다).
     /// </summary>
     public static async Task GenerateAsync(RosterViewModel vm)
     {
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen || vm.IsGenerating); // 묻지 않으면 바로 계산한다. 계산에는 시간 한도가 없다.
-        if (vm.Prompt.IsOpen)
+        var setup = await SetupDialogAsync(vm);
+        setup.Start();
+        await FinishAsync(vm, running);
+    }
+
+    /// <summary>시작한 만들기가 끝나기를 기다리며 결과 대화상자를 닫는다.</summary>
+    public static async Task FinishAsync(RosterViewModel vm, Task running)
+    {
+        while (!running.IsCompleted)
         {
-            vm.Prompt.AcceptCommand.Execute(null);
+            switch (vm.Dialog.Current)
+            {
+                case GenerationFailedDialogViewModel failed:
+                    failed.Cancel();
+                    break;
+                case NoticeDialogViewModel notice:
+                    notice.Cancel();
+                    break;
+                case SaveFailedDialogViewModel:
+                    return;
+            }
+
+            await Task.Delay(2);
         }
 
         await running;
+        CloseNotice(vm);
+    }
+
+    /// <summary>확인 안내가 떠 있으면 확인을 누른다.</summary>
+    public static void CloseNotice(RosterViewModel vm)
+    {
+        if (vm.Dialog.Current is NoticeDialogViewModel notice)
+        {
+            notice.Cancel();
+        }
+    }
+
+    /// <summary>계산하는 중 대화상자가 뜨기를 기다린다.</summary>
+    public static async Task<RunningDialogViewModel> RunningDialogAsync(RosterViewModel vm)
+    {
+        await WaitUntil(() => vm.Dialog.Current is RunningDialogViewModel);
+        return (RunningDialogViewModel)vm.Dialog.Current!;
     }
 
     /// <summary>
@@ -194,30 +237,38 @@ internal static class TestRosters
             db.GetAllStaff().ToDictionary(s => s.Id, s => Enumerable.Range(1, DateTime.DaysInMonth(previous.Year, previous.Month)).ToDictionary(day => day, _ => ShiftCodes.Off)));
     }
 
-    /// <summary>묻는 창이 뜨기를 기다렸다가 대답한다.</summary>
-    public static async Task AnswerPromptAsync(RosterViewModel vm, bool accept)
-    {
-        await WaitUntil(() => vm.Prompt.IsOpen);
-        (accept ? vm.Prompt.AcceptCommand : vm.Prompt.CancelCommand).Execute(null);
-    }
-
     /// <summary>
-    /// 파일을 불러온다. <paramref name="accept"/>가 null이면 묻지 않아야 하고, 그렇지 않으면 묻는 창에 그 대답을 한다
-    /// (저장된 근무표가 없어 묻지 않으면 그대로 끝난다).
+    /// 파일을 불러온다. 읽은 내용을 보이는 대화상자가 뜨면 <paramref name="accept"/>로 대답한다.
+    /// 파일을 읽지 못해 대화상자가 뜨지 않으면 그대로 끝난다.
     /// </summary>
-    public static async Task ImportAsync(RosterViewModel vm, string path, bool? accept)
+    public static async Task ImportAsync(RosterViewModel vm, string path, bool accept = true)
     {
         var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await WaitUntil(() => running.IsCompleted || vm.Prompt.IsOpen);
-        if (vm.Prompt.IsOpen)
+        await WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel);
+        if (vm.Dialog.Current is ImportDialogViewModel dialog)
         {
-            (accept == true ? vm.Prompt.AcceptCommand : vm.Prompt.CancelCommand).Execute(null);
-            await running;
-            Assert.True(accept.HasValue, "묻지 않아야 하는 불러오기에서 물었습니다.");
-            return;
+            if (accept)
+            {
+                dialog.Save();
+            }
+            else
+            {
+                dialog.Cancel();
+            }
+        }
+
+        while (!running.IsCompleted)
+        {
+            if (vm.Dialog.Current is NoticeDialogViewModel notice)
+            {
+                notice.Cancel();
+            }
+
+            await Task.Delay(2);
         }
 
         await running;
+        CloseNotice(vm);
     }
 }
 

@@ -38,6 +38,8 @@ public class ErrorObjectTests
         { "file.export-empty", FileErrors.ExportEmpty(), "내보낼 스케줄이 없습니다." },
         { "file.export-write-failed", FileErrors.ExportWriteFailed(@"C:\근무표\5월.xlsx", Cause),
             @"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: C:\근무표\5월.xlsx" },
+        { "file.open-failed", FileErrors.OpenFailed(@"C:\근무표\5월.xlsx", Cause),
+            @"파일이나 폴더를 열지 못했습니다. 직접 찾아서 열어 주세요: C:\근무표\5월.xlsx" },
         { "file.import-busy", FileErrors.ImportBusy(), "스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다." },
         { "file.import-not-found", FileErrors.ImportNotFound(), "지정한 파일이 존재하지 않습니다." },
         { "file.import-read-failed", FileErrors.ImportReadFailed("a.xlsx", Cause),

@@ -107,6 +107,55 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
 
+        <!-- 여러 개 중 하나를 고르는 버튼 줄(seg)과 여러 개를 켜고 끄는 칩(chip) -->
+        <Style Selector="^.seg">
+            <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="^.seg.on">
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="^.seg.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.seg.on:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+        </Style>
+        <Style Selector="^.seg:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+        </Style>
+        <Style Selector="^.chip">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="^.chip.on">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainerBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="^.chip.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.chip.on:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverHighlightBrush}" />
+        </Style>
+
+        <!-- 옆 창 목록의 한 줄 -->
+        <Style Selector="^.issue">
+            <Setter Property="Height" Value="NaN" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="^.issue.on /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        </Style>
+        <Style Selector="^.issue:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderThickness" Value="3" />
+        </Style>
+
         <!-- 알림 위의 버튼 -->
         <Style Selector="^.toast">
             <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />

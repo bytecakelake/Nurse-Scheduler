@@ -18,6 +18,7 @@ public enum DialogButtonKind
 public sealed partial class DialogButton : ObservableObject
 {
     private readonly Action _invoke;
+    private readonly RelayCommand _command;
 
     public DialogButton(string text, DialogButtonKind kind, Action invoke, bool isEnabled = true)
     {
@@ -25,7 +26,7 @@ public sealed partial class DialogButton : ObservableObject
         _isEnabled = isEnabled;
         Kind = kind;
         _invoke = invoke;
-        Command = new RelayCommand(() => _invoke(), () => IsEnabled);
+        _command = new RelayCommand(() => _invoke(), () => IsEnabled);
     }
 
     public DialogButtonKind Kind { get; }
@@ -34,13 +35,15 @@ public sealed partial class DialogButton : ObservableObject
 
     public bool IsDanger => Kind == DialogButtonKind.Danger;
 
-    public ICommand Command { get; }
+    public ICommand Command => _command;
 
     [ObservableProperty]
     private string _text;
 
     [ObservableProperty]
     private bool _isEnabled;
+
+    partial void OnIsEnabledChanged(bool value) => _command.NotifyCanExecuteChanged();
 
     public void Invoke()
     {
@@ -78,4 +81,22 @@ public abstract partial class DialogContent : ObservableObject
     public virtual void Cancel()
     {
     }
+}
+
+/// <summary>
+/// 결과를 돌려주는 대화상자 내용. 흐름이 <see cref="Result"/>를 기다리고, 버튼이 <see cref="Complete"/>로 대답한다.
+/// Esc는 <see cref="CancelResult"/>로 대답한다.
+/// </summary>
+public abstract class DialogContent<TResult> : DialogContent
+{
+    private readonly System.Threading.Tasks.TaskCompletionSource<TResult> _result = new();
+
+    public System.Threading.Tasks.Task<TResult> Result => _result.Task;
+
+    /// <summary>Esc나 창 닫기로 취소했을 때의 결과.</summary>
+    protected abstract TResult CancelResult { get; }
+
+    protected void Complete(TResult result) => _result.TrySetResult(result);
+
+    public override void Cancel() => Complete(CancelResult);
 }
