@@ -19,10 +19,8 @@ public class DatabaseService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(customPath))
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var appDir = Path.Combine(appData, "NurseScheduler");
-            Directory.CreateDirectory(appDir);
-            _dbPath = Path.Combine(appDir, "nurse_scheduler.db");
+            Directory.CreateDirectory(AppFolders.Data);
+            _dbPath = Path.Combine(AppFolders.Data, "roster.db");
         }
         else
         {

@@ -71,9 +71,8 @@ public sealed class DiagnosticLog : IDisposable
         }
     }
 
-    /// <summary><see cref="DatabaseService"/>가 데이터베이스를 두는 폴더(<c>LocalApplicationData/NurseScheduler</c>) 아래 <c>logs</c>.</summary>
-    public static string DefaultFolder() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NurseScheduler", "logs");
+    /// <summary><see cref="DatabaseService"/>가 데이터베이스를 두는 폴더(<see cref="AppFolders.Data"/>) 아래 <c>logs</c>.</summary>
+    public static string DefaultFolder() => Path.Combine(AppFolders.Data, "logs");
 
     internal DiagnosticLog(
         string folder,
