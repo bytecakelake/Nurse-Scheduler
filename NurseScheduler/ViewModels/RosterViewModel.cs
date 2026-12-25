@@ -221,7 +221,7 @@ public partial class RosterViewModel : ViewModelBase
         ? "근무표 없음"
         : HasWarnings ? $"⚠ 확인 필요 {ValidationWarnings.Count}건" : "✓ 규칙 모두 지킴";
 
-    public string GenerateLabel => HasRoster ? "재생성하기" : "생성하기";
+    public string GenerateLabel => RosterRows.Count > 0 ? "재생성하기" : "생성하기";
 
     private void RaiseStateChanged()
     {

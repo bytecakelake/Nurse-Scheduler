@@ -34,7 +34,8 @@ public partial class MainWindow : Window
 
             if (PromptDialogView.IsVisible)
             {
-                PromptDialogView.CancelAction.Focus(NavigationMethod.Tab);
+                // 대화상자가 배치된 뒤에 포커스를 줘야 받는다.
+                Dispatcher.UIThread.Post(() => PromptDialogView.CancelAction.Focus(NavigationMethod.Tab));
             }
             else
             {

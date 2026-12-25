@@ -1482,7 +1482,7 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public void TabChangesAndRefresh_ShowTheSavedRosterOfTheMonth()
+    public void PageChangesAndRefresh_ShowTheSavedRosterOfTheMonth()
     {
         _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
         var main = new MainViewModel(() => { }, _db);
