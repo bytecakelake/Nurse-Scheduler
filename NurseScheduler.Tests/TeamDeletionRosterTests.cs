@@ -452,6 +452,24 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Equal(0, gen.Calls);
     }
 
+    // 지운 팀의 기록이 남아 있으면 모든 팀의 목록에는 그 팀이 있지만 3월의 팀에는 없다. 직원만 바뀐 것을 팀이 바뀐 것으로 알리면 안 된다.
+    [Fact]
+    public async Task Generate_StaffChangedWhileAskingInAMonthWithoutTheDeletedTeam_DoesNotMentionTeams()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen, March);
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.Prompt.IsOpen);
+
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(running);
+
+        Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(3, vm.Teams.Count);
+    }
+
     // ── 일별 인원과 팀 칸 ──────────────────────────────────────────────────
 
     [Fact]

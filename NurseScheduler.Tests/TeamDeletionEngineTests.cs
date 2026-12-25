@@ -266,6 +266,27 @@ public class TeamDeletionEngineTests
         Assert.Contains(deletedTeamDay, m => m.Contains("1일 소아과 근무 인원"));
     }
 
+    [Fact]
+    public void Validator_NewbiesOfTwoTeamsOfTheSameName_TellTheDeletedOneApart()
+    {
+        var staff = Staff(4, 5);
+        foreach (var member in staff.Where(s => s.TeamId == 3))
+        {
+            member.LastWorkMonth = 202602;
+        }
+
+        var teams = new[] { Team(1), Team(2), Team(3, deleted: true), Team(4) };
+        var assignments = staff.ToDictionary(s => s.Id, _ => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
+        assignments[staff.First(s => s.TeamId == 3 && s.Role == NurseRole.Newbie).Id][1] = "D";
+        assignments[staff.First(s => s.TeamId == 4 && s.Role == NurseRole.Newbie).Id][1] = "D";
+
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
+
+        var message = Assert.Single(warnings, w => w.RuleName == "서로 다른 팀 신규 간호사 같은 근무 금지").Message;
+        Assert.Contains("소아과(삭제한 팀) '", message);
+        Assert.Contains(", 소아과 '", message);
+    }
+
     // 지운 팀으로는 직원을 옮길 수 없으므로 "이 팀으로 옮기라"는 안내를 하지 않는다. 안내한 해결 방법은 저장소에서 실제로 되어야 한다(TeamDeletionStorageTests).
     [Fact]
     public void PreCheck_ADeletedTeamWithTooFewWorkingPeople_DoesNotSuggestMovingPeopleIntoIt()
