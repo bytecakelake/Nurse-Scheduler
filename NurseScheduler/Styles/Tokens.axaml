@@ -51,6 +51,10 @@
 
     <!-- 대화상자 뒤를 덮는 막 -->
     <SolidColorBrush x:Key="DialogScrimBrush" Color="#8010121C" />
+    <SolidColorBrush x:Key="ToastBrush" Color="#23252E" />
+    <SolidColorBrush x:Key="OnToastBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ToastActionBrush" Color="#C5CFFC" />
+    <SolidColorBrush x:Key="ToastHoverBrush" Color="#1FFFFFFF" />
 
     <!-- 모양: 버튼과 입력칸만 4픽셀 둥글다. 구획, 표, 대화상자는 각지다. -->
     <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>

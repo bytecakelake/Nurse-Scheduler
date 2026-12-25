@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             xmlns:v="using:NurseScheduler.Views"
+             x:Class="NurseScheduler.Views.DialogHost"
+             x:DataType="vm:DialogHostViewModel"
+             IsVisible="{Binding IsOpen}">
+    <!--
+      창 안의 대화상자 하나. 너비는 816과 608뿐이고, 창보다 높으면 가운데만 스크롤해 아래 버튼이 언제나 보인다.
+      떠 있는 동안 뒤 화면은 쓸 수 없고 포커스는 대화상자 안을 돈다. Esc는 내용이 허락할 때만 취소다(계산하는 동안은 허락하지 않는다).
+    -->
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vm:PromptViewModel" x:DataType="vm:PromptViewModel">
+            <!-- 줄은 질문을 만드는 쪽이 문장마다 나눈다. 대화상자 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="20,16" />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <Border x:Name="Scrim" Background="{DynamicResource DialogScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">
+        <Border x:Name="Box" Background="{DynamicResource SurfaceBrush}" Width="{Binding Width}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                MaxHeight="{Binding $parent[UserControl].Bounds.Height}"
+                AutomationProperties.Name="{Binding Current.Title}" AutomationProperties.HelpText="{Binding Current.Description}">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <Border BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                    <TextBlock Classes="title" Text="{Binding Current.Title}" TextWrapping="Wrap" />
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ContentControl Content="{Binding Current}" />
+                </ScrollViewer>
+                <Border Grid.Row="2" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,1,0,0" Padding="20,12">
+                    <ItemsControl x:Name="Footer" ItemsSource="{Binding Current.Buttons}" HorizontalAlignment="Right">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DialogButton">
+                                <Button Content="{Binding Text}" Command="{Binding Command}" IsEnabled="{Binding IsEnabled}" Tag="{Binding}"
+                                        Classes.pri="{Binding IsPrimary}" Classes.del="{Binding IsDanger}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </Grid>
+        </Border>
+    </Border>
+</UserControl>
