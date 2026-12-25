@@ -29,6 +29,21 @@ internal static class TeamRoster
     }
 
     /// <summary>
+    /// 저장된 근무표가 다루는 팀: 그 달의 팀과, 그 달에 더는 없지만 근무표에 직원의 줄이 남은 지운 팀(퇴사를 나중에 앞당긴 경우).
+    /// 줄을 저장될 때의 모습대로 세려면 그 직원의 팀도 함께 세어야 한다(<see cref="StaffRoster.InRoster"/>).
+    /// </summary>
+    public static List<TeamEntity> ResolveSaved(IEnumerable<TeamEntity>? teams, IEnumerable<StaffMemberEntity> staff, int year, int month, IEnumerable<uint> rosterStaffIds)
+    {
+        var members = staff.ToList();
+        var all = (teams ?? []).ToList();
+        var result = Resolve(all, members, year, month);
+        var inMonth = result.Select(t => t.Id).ToHashSet();
+        var withRows = StaffRoster.InRoster(members, year, month, rosterStaffIds).Select(s => s.TeamId).ToHashSet();
+        result.AddRange(all.Where(t => !inMonth.Contains(t.Id) && withRows.Contains(t.Id)));
+        return [.. result.OrderBy(t => t.Id)];
+    }
+
+    /// <summary>
     /// 사람이 읽는 글에 쓸 팀 이름. 지운 팀의 이름을 같은 목록의 다른 팀이 쓰고 있으면 `내과(삭제한 팀)`으로 구별하고, 그 밖에는 이름 그대로다.
     /// <paramref name="teams"/>는 글이 다루는 범위의 팀이다(근무표는 그 달의 팀). 엑셀은 이 이름을 쓰지 않고 팀 이름 그대로 쓴다.
     /// </summary>

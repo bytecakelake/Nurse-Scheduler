@@ -448,7 +448,7 @@ public class TeamDeletionEngineTests
     }
 
     [Fact]
-    public void Validator_RowsOfADeletedTeamThatEndedEarlier_AreReportedAsRetiredWithoutCountingTheTeam()
+    public void Validator_RowsOfADeletedTeamThatEndedEarlier_AreReportedAsRetiredAndCountedAsSaved()
     {
         var staff = Staff(3, 5, lastWorkOfThird: 202601);
         var teams = new[] { Team(1), Team(2), Team(3, deleted: true) };
@@ -457,8 +457,9 @@ public class TeamDeletionEngineTests
         var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
 
         Assert.Equal(5, warnings.Count(w => w.RuleName == "퇴사한 직원"));
-        Assert.DoesNotContain(warnings, w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("소아과"));
-        Assert.Contains(warnings, w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("내과"));
+        // 모두 쉬는 근무표라 남은 줄의 팀까지 세 팀 모두 날마다 인원이 모자란다.
+        Assert.Equal(3 * 28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원"));
+        Assert.Contains(warnings, w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("소아과"));
     }
 
     // 지운 팀의 이름을 새 팀이 다시 썼다. 한 옛 근무표에 같은 이름의 팀이 둘이어도 팀은 번호로 가르고 이름으로 맞추지 않는다.

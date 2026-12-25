@@ -39,7 +39,7 @@ public static class RosterValidator
         var staffMap = staffMembers.ToDictionary(s => s.Id);
 
         // 1. 팀별 일일 인원과 M 근무
-        var teams = TeamRoster.Resolve(teamList, allStaff, year, month);
+        var teams = TeamRoster.ResolveSaved(teamList, allStaff, year, month, assignments.Keys);
         int totalWorkingShiftsNeeded = RosterMath.TotalWorkingShifts(year, month, teams.Count);
         for (int day = 1; day <= daysInMonth; day++)
         {
@@ -53,7 +53,7 @@ public static class RosterValidator
             {
                 if (assignments.TryGetValue(staff.Id, out var dayMap) && dayMap.TryGetValue(day, out var shift))
                 {
-                    // 그 달에 없는 팀의 직원(퇴사 뒤의 근무표에 줄이 남은 직원)은 위에서 이미 알렸으므로 팀별 인원에 세지 않는다.
+                    // 팀 목록에 없는 팀을 가리키는 퇴사한 직원은 위에서 이미 알렸으므로 팀별 인원에 세지 않는다.
                     if (shiftsByTeam.TryGetValue(staff.TeamId, out var teamShiftList))
                     {
                         teamShiftList.Add((staff, shift));

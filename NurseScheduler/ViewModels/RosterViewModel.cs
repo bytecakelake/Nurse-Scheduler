@@ -256,7 +256,7 @@ public partial class RosterViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(RosterTitle))]
     private int _shownMonth;
 
-    /// <summary>보이는 근무표의 달에 있는 팀 수. 일별 인원의 기준(팀 수 × 3명)이 된다. 지운 팀은 그 팀 직원이 일하는 달에만 센다.</summary>
+    /// <summary>보이는 근무표가 다루는 팀 수. 일별 인원의 기준(팀 수 × 3명)이 된다. 지운 팀은 그 팀 직원의 줄이 있는 근무표에서만 센다.</summary>
     public int ShownTeamCount { get; private set; }
 
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
@@ -834,8 +834,8 @@ public partial class RosterViewModel : ViewModelBase
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
-        var monthTeams = MonthTeams(year, month);
-        ShownTeamCount = monthTeams.Count;
+        var shownTeams = TeamRoster.ResolveSaved(Teams, StaffList, year, month, assignments.Keys);
+        ShownTeamCount = shownTeams.Count;
 
         // 그 달에 일하는 직원과, 퇴사를 나중에 입력했는데도 저장된 근무표에 줄이 있는 직원을 모두 보인다. 줄을 조용히 빼지 않는다.
         foreach (var staff in StaffRoster.InRoster(StaffList, year, month, assignments.Keys))
@@ -857,8 +857,8 @@ public partial class RosterViewModel : ViewModelBase
                 cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift));
             }
 
-            var team = monthTeams.FirstOrDefault(t => t.Id == staff.TeamId);
-            rows.Add(new RosterRowViewModel(staff, cells) { TeamLabel = team is null ? staff.TeamDisplayName : TeamRoster.Label(team, monthTeams) });
+            var team = shownTeams.FirstOrDefault(t => t.Id == staff.TeamId);
+            rows.Add(new RosterRowViewModel(staff, cells) { TeamLabel = team is null ? staff.TeamDisplayName : TeamRoster.Label(team, shownTeams) });
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);

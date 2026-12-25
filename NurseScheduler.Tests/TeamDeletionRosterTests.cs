@@ -538,6 +538,30 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Equal(5, liveRows.Count);
     }
 
+    // 저장한 뒤 지운 팀의 퇴사를 앞당기면 그 달에는 없는 팀이 된다. 남은 줄은 저장될 때의 모습대로 세어, 퇴사한 직원이라는 것만 알려야 한다.
+    [Fact]
+    public void SavedRoster_AfterTheRetirementOfADeletedTeamWasMovedEarlier_OnlyReportsTheRetiredPeople()
+    {
+        SaveFebruaryWithTwoTeamsOfTheSameName();
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == 3))
+        {
+            Assert.Null(_db.RetireStaff(member.Id, Year, 1));
+        }
+
+        var vm = NewVm(new ControlledGenerator(), February);
+
+        vm.LoadSavedSchedule();
+
+        var hard = vm.ValidationWarnings.Where(w => w.IsHardViolation).ToList();
+        Assert.Equal(5, hard.Count);
+        Assert.All(hard, w => Assert.Equal("퇴사한 직원", w.RuleName));
+
+        var grid = vm.Grid;
+        Assert.Equal(4, vm.ShownTeamCount);
+        Assert.Equal(5, Enumerable.Range(0, grid.RowCount).Count(i => grid.Row(i).TeamId == 3 && grid.Row(i).Team == "내과(삭제한 팀)"));
+        Assert.All(Enumerable.Range(1, 28), day => Assert.False(grid.FooterLow(day), $"{day}일"));
+    }
+
     [Fact]
     public void WantedOffGrid_TwoTeamsOfTheSameName_AreGroupedByTeamAndTellTheDeletedOneApart()
     {
