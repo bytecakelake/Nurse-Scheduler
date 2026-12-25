@@ -17,6 +17,9 @@
     <Style Selector="Button">
         <Setter Property="Theme" Value="{StaticResource FlatButtonTheme}" />
     </Style>
+    <Style Selector="ScrollBar">
+        <Setter Property="Theme" Value="{StaticResource FlatScrollBarTheme}" />
+    </Style>
     <Style Selector="RadioButton.seg">
         <Setter Property="Theme" Value="{StaticResource SegmentOptionTheme}" />
     </Style>

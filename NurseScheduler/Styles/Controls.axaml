@@ -44,6 +44,13 @@
         <Style Selector="^:focus-visible /template/ Border#PART_Focus">
             <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         </Style>
+        <Style Selector="^:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DisabledFillBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource DisabledInkBrush}" />
+        </Style>
+        <Style Selector="^.icon:disabled /template/ ContentPresenter#PART_ContentPresenter, ^.txt:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
 
         <!-- 크기 -->
         <Style Selector="^.sm">
@@ -263,6 +270,56 @@
         <Style Selector="^.invalid /template/ Border#PART_Focus">
             <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
             <Setter Property="BorderThickness" Value="2" />
+        </Style>
+    </ControlTheme>
+
+    <!-- 스크롤 막대: 화살표 없이 얇은 막대만 보인다. -->
+    <ControlTheme x:Key="FlatScrollThumbTheme" TargetType="Thumb">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="PART_Bar" Background="{DynamicResource StrongLineBrush}" Margin="1" />
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#PART_Bar">
+            <Setter Property="Background" Value="{DynamicResource SubBrush}" />
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="FlatScrollTrackButtonTheme" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent" />
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="FlatScrollBarTheme" TargetType="ScrollBar">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}">
+                    <Track x:Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+                           Orientation="{TemplateBinding Orientation}">
+                        <Track.DecreaseButton>
+                            <RepeatButton x:Name="PART_PageUpButton" Theme="{DynamicResource FlatScrollTrackButtonTheme}" />
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton x:Name="PART_PageDownButton" Theme="{DynamicResource FlatScrollTrackButtonTheme}" />
+                        </Track.IncreaseButton>
+                        <Thumb Theme="{DynamicResource FlatScrollThumbTheme}" />
+                    </Track>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:vertical">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="MinWidth" Value="10" />
+        </Style>
+        <Style Selector="^:horizontal">
+            <Setter Property="Height" Value="10" />
+            <Setter Property="MinHeight" Value="10" />
         </Style>
     </ControlTheme>
 

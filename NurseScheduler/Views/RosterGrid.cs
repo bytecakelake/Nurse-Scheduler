@@ -147,7 +147,7 @@ internal sealed class RosterGrid : Decorator
         SyncBars(finalSize);
         PlaceHints(finalSize);
         _overlay.Arrange(new Rect(finalSize));
-        UpdateHints();
+        UpdateHints(finalSize);
         return finalSize;
     }
 
@@ -192,12 +192,14 @@ internal sealed class RosterGrid : Decorator
         Place(_hintBelow, 46, 7, double.NaN, 28);
     }
 
-    private void UpdateHints()
+    private void UpdateHints() => UpdateHints(Bounds.Size);
+
+    private void UpdateHints(Size viewport)
     {
         var source = Source;
         var hints = source is null
             ? default
-            : RosterGridLayout.Hints(_metrics, _offsetX, _offsetY, Bounds.Width, Bounds.Height, source.DayCount, source.RowCount);
+            : RosterGridLayout.Hints(_metrics, _offsetX, _offsetY, viewport.Width, viewport.Height, source.DayCount, source.RowCount);
 
         SetHint(_hintBefore, hints.DaysBefore, $"{hints.DaysBefore}일\n◀", $"앞 {hints.DaysBefore}일 보기");
         SetHint(_hintAfter, hints.DaysAfter, $"{hints.DaysAfter}일\n▶", $"뒤 {hints.DaysAfter}일 보기");
