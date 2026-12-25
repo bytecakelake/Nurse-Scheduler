@@ -43,7 +43,7 @@ public class AutoSaveTests : IDisposable
         new(_db, generator.Generate) { SelectedYear = Year, SelectedMonth = month };
 
     // 끝나지 않는 테스트를 막는 한도일 뿐이다. 실제 솔버를 쓰는 테스트는 느린 환경에서 1분을 넘길 수 있다.
-    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromMinutes(5));
+    private static Task Within(Task task, RosterViewModel? vm = null) => TestRosters.Within(task, vm);
 
     private List<(uint Staff, int Day, string Code)> Saved(int month = Month) =>
         _db.GetSavedSchedule(Year, month).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day).ToList();
@@ -59,7 +59,7 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator();
         var vm = NewVm(gen, month);
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
         Assert.True(vm.HasRoster);
         return (vm, gen, Saved(month));
     }
@@ -138,7 +138,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal("생성 시작", setup.Buttons.Last().Text);
 
         setup.Cancel();
-        await Within(generation);
+        await Within(generation, vm);
 
         Assert.Equal(0, gen.Calls);
         Assert.False(vm.IsBusy);
@@ -153,7 +153,7 @@ public class AutoSaveTests : IDisposable
         gen.Result.StopReason = ScheduleStopReason.Balanced;
         var vm = NewVm(gen);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Equal(1, gen.Calls);
         Assert.True(vm.HasRoster);
@@ -189,7 +189,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Shown(vm)); // 계산하는 동안에도 화면은 저장된 근무표다.
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(Cells(Alternative()), Saved());
         Assert.Equal(Saved(), Shown(vm));
@@ -210,7 +210,7 @@ public class AutoSaveTests : IDisposable
 
         Assert.True(File.Exists(Path.Combine(_directory, "근무표_2026-05.xlsx")));
         ((GenerateDialogViewModel)vm.Dialog.Current!).Cancel();
-        await Within(generation);
+        await Within(generation, vm);
         Assert.Equal(old, Saved());
     }
 
@@ -226,7 +226,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(FairnessEffort.Thorough, setup.Fairness);
         setup.FairnessIndex = 0;
         setup.Start();
-        await Within(TestRosters.FinishAsync(vm, first));
+        await Within(TestRosters.FinishAsync(vm, first), vm);
         Assert.Equal(FairnessEffort.Fast, gen.LastRequest!.Options.FairnessEffort);
 
         var second = vm.GenerateScheduleCommand.ExecuteAsync(null);
@@ -234,7 +234,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(FairnessEffort.Thorough, again.Fairness);
         Assert.Equal(FairnessEffort.Thorough, vm.Settings.DefaultFairness); // 저장된 기본값은 바뀌지 않았다.
         again.Cancel();
-        await Within(second);
+        await Within(second, vm);
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(0, gen.Calls);
 
         setup.FixCommand.Execute(blocking[0]);
-        await Within(generation);
+        await Within(generation, vm);
 
         Assert.Equal([RosterNavigation.Staff], requested);
         Assert.False(vm.Dialog.IsOpen);
@@ -285,7 +285,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(GenerateChoice.ImportPrevious, warning.Fix);
         Assert.True(setup.CanStart);
         setup.Start();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
         Assert.Equal(1, gen.Calls);
     }
 
@@ -313,7 +313,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
         Assert.False(vm.HasRoster);
         again.Cancel();
-        await Within(generation);
+        await Within(generation, vm);
         Assert.Equal(RosterOrigin.Imported, _db.GetSavedRosterInfo(Year, 4)!.Origin);
     }
 
@@ -339,7 +339,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsNightChosen(team.Members[1].StaffId));
         Assert.True(vm.IsNightChosen(team.Members[0].StaffId));
         setup.Cancel();
-        await Within(generation);
+        await Within(generation, vm);
     }
 
     // ---- 계산하는 중 ---------------------------------------------------------------------------------------------
@@ -353,7 +353,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(running.CanEscape);
         running.Buttons[0].Invoke(); // 생성 취소
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
@@ -382,7 +382,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Shown(vm)); // 중간 결과는 격자에 나오지 않는다.
 
         saveNow.Invoke();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(Cells(Alternative()), Saved());
         Assert.Equal(ScheduleStopReason.StoppedByUser, _db.GetSavedRosterInfo(Year, Month)!.StopReason);
@@ -398,7 +398,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal("아직 찾은 근무표가 없습니다", running.Best);
         running.Buttons[0].Invoke();
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
         Assert.Equal(old, Saved());
     }
 
@@ -407,7 +407,7 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
         gen.Result = Alternative();
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
         var rows = vm.RosterRows;
 
         gen.LastProgress!(new ScheduleProgress { SolutionCount = 5, Assignments = TestRosters.Solved(Month, seed: 9).Assignments });
@@ -436,7 +436,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
         failed.Cancel();
-        await Within(generation);
+        await Within(generation, vm);
 
         Assert.True(vm.Panel.HasFailure);
         Assert.Equal("모든 규칙을 지키는 근무표가 없습니다.", vm.Panel.FailureMessage);
@@ -456,7 +456,7 @@ public class AutoSaveTests : IDisposable
         var gen = new ControlledGenerator { Result = Infeasible() };
         var vm = NewVm(gen);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Empty(Saved());
         Assert.False(vm.HasRoster);
@@ -481,7 +481,7 @@ public class AutoSaveTests : IDisposable
         await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
         var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
         failed.Buttons[choice == FailureChoice.GoStaff ? 0 : 1].Invoke();
-        await Within(generation);
+        await Within(generation, vm);
 
         Assert.Equal([expected], requested);
     }
@@ -501,7 +501,7 @@ public class AutoSaveTests : IDisposable
 
         Assert.NotNull(again);
         again.Cancel();
-        await Within(generation);
+        await Within(generation, vm);
     }
 
     [Fact]
@@ -509,11 +509,11 @@ public class AutoSaveTests : IDisposable
     {
         var gen = new ControlledGenerator { Result = Infeasible() };
         var vm = NewVm(gen);
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
         Assert.True(vm.Panel.HasFailure);
 
         gen.Result = Alternative();
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.False(vm.Panel.HasFailure);
         Assert.True(vm.HasRoster);
@@ -528,7 +528,7 @@ public class AutoSaveTests : IDisposable
         broken.Assignments[leader.Id][1] = ShiftCodes.Evening; // 리더에게 저녁 근무
         gen.Result = broken;
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
@@ -558,7 +558,7 @@ public class AutoSaveTests : IDisposable
 
         var savedWhileRunning = Saved();
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.True(vm.HasError);
         Assert.Contains("직원 정보가 바뀌어", vm.StatusMessage);
@@ -575,7 +575,7 @@ public class AutoSaveTests : IDisposable
         _db.SetWantedOff(worker.Staff, Year, Month, worker.Day);
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
     }
@@ -587,7 +587,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.AddTeam("셋째팀"));
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         AssertDiscarded(vm, old, "팀이 바뀌어");
         Assert.Equal(["1팀", "2팀", "셋째팀"], vm.Teams.Select(t => t.Name));
@@ -600,7 +600,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.RenameTeam(1, "내과"));
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.False(vm.HasError, vm.StatusMessage);
         Assert.Equal(Cells(Alternative()), Saved());
@@ -615,7 +615,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.RenameTeam(2, "외과"));
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         AssertDiscarded(vm, old, "팀이 바뀌어");
         Assert.DoesNotContain(vm.Panel.FailureCauses, b => b.Contains("2팀"));
@@ -628,7 +628,7 @@ public class AutoSaveTests : IDisposable
         vm.SetNightChoice(vm.StaffList.First(s => s.Role == NurseRole.General).Id, false);
 
         gen.Let();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         AssertDiscarded(vm, old, "추가 밤 근무자");
     }
@@ -645,7 +645,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.UpdateStaff(edited));
 
         setup.Start();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(0, gen.Calls);
         Assert.True(vm.HasError);
@@ -662,7 +662,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.RenameTeam(2, "외과"));
 
         setup.Start();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(1, gen.Calls);
         Assert.False(vm.HasError, vm.StatusMessage);
@@ -677,7 +677,7 @@ public class AutoSaveTests : IDisposable
         var member = _db.GetAllStaff()[0];
         _db.SetWantedOff(member.Id, Year, Month + 1, 2);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Contains(gen.LastRequest!.WantedRequests, w => w.StaffMemberId == member.Id && w.Month == Month + 1 && w.Day == 2);
     }
@@ -714,7 +714,7 @@ public class AutoSaveTests : IDisposable
 
         FixSaving();
         failed.Buttons[1].Invoke(); // 다시 저장
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(Cells(Alternative()), Saved());
         Assert.Equal(Saved(), Shown(vm));
@@ -741,7 +741,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasKeptResult);
 
         failed.Buttons[0].Invoke(); // 결과 버리기
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(old, Saved());
         Assert.False(vm.HasKeptResult);
@@ -764,7 +764,7 @@ public class AutoSaveTests : IDisposable
         FixSaving();
 
         failed.Buttons[1].Invoke();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         Assert.Equal(old, Saved()); // 지금 입력으로는 맞지 않는 결과를 저장하지 않았다.
         Assert.False(vm.HasKeptResult);
@@ -787,7 +787,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasRoster);
         Assert.DoesNotContain("이전에 저장된", failed.Explanation);
         failed.Buttons[0].Invoke();
-        await Within(TestRosters.FinishAsync(vm, generation));
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
         Assert.DoesNotContain("저장했습니다", vm.Toast.Text);
     }
 
@@ -811,7 +811,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.CanImport);
 
         dialog.Cancel();
-        await Within(importing);
+        await Within(importing, vm);
 
         Assert.Equal(old, Saved());
         Assert.False(vm.IsBusy);
@@ -822,7 +822,7 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, _, old) = await WithSavedRosterAsync();
 
-        await Within(TestRosters.ImportAsync(vm, ExportedAlternative(), accept: true));
+        await Within(TestRosters.ImportAsync(vm, ExportedAlternative(), accept: true), vm);
 
         Assert.Equal(Cells(Alternative()), Saved());
         Assert.Equal(Saved(), Shown(vm));
@@ -842,7 +842,7 @@ public class AutoSaveTests : IDisposable
 
         Assert.False(dialog.Replaces);
         dialog.Save();
-        await Within(importing);
+        await Within(importing, vm);
         Assert.True(vm.HasRoster);
     }
 
@@ -852,7 +852,7 @@ public class AutoSaveTests : IDisposable
         var (vm, _, old) = await WithSavedRosterAsync();
         MakeSavingFailAtDay20();
 
-        await Within(TestRosters.ImportAsync(vm, ExportedAlternative(), accept: true));
+        await Within(TestRosters.ImportAsync(vm, ExportedAlternative(), accept: true), vm);
 
         Assert.Equal(old, Saved());
         Assert.Equal(old, Shown(vm));
@@ -871,7 +871,7 @@ public class AutoSaveTests : IDisposable
         Assert.Null(_db.UpdateStaff(edited));
 
         ((ImportDialogViewModel)vm.Dialog.Current!).Save();
-        await Within(importing);
+        await Within(importing, vm);
         TestRosters.CloseNotice(vm);
 
         Assert.Equal(old, Saved());

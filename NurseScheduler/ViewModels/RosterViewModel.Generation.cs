@@ -85,7 +85,7 @@ public partial class RosterViewModel
             if (!IsUnchanged(year, month, staff, teams))
             {
                 Dialog.Close(setup);
-                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, MonthTeams(year, month))));
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, SavedMonthTeams(year, month))));
                 return;
             }
 
