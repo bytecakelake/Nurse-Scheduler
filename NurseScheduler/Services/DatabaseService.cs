@@ -8,7 +8,6 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
-using SQLite.Framework.Exceptions;
 using SQLite.Framework.Extensions;
 
 namespace NurseScheduler.Services;
@@ -74,35 +73,20 @@ public class DatabaseService : IDisposable
         // 제한 시간까지 기다린다. 읽다가 쓰기로 올리려는 연결은 서로 기다리다 멈추지 않도록 기다리지 않고 바로 "database is locked"로 실패하기 때문이다.
         _db.Pragmas.BusyTimeout = BusyTimeoutMilliseconds;
         _db.Execute("BEGIN IMMEDIATE");
-        try
-        {
-            using var transaction = _db.BeginTransaction();
+        using var transaction = _db.BeginTransaction();
 
-            _db.Schema.CreateTable<StaffMemberEntity>();
-            _db.Schema.CreateTable<WantedOffEntity>();
-            _db.Schema.CreateTable<ConfirmedScheduleEntity>();
-            _db.Schema.CreateTable<ShiftColorEntity>();
-            _db.Schema.CreateTable<TeamEntity>();
+        _db.Schema.CreateTable<StaffMemberEntity>();
+        _db.Schema.CreateTable<WantedOffEntity>();
+        _db.Schema.CreateTable<ConfirmedScheduleEntity>();
+        _db.Schema.CreateTable<ShiftColorEntity>();
+        _db.Schema.CreateTable<TeamEntity>();
 
-            EnsureTeams();
-            SeedInitialStaffIfEmpty();
+        EnsureTeams();
+        SeedInitialStaffIfEmpty();
 
-            transaction.Commit();
-            _db.Execute("COMMIT");
-        }
-        catch
-        {
-            try
-            {
-                _db.Execute("ROLLBACK");
-            }
-            catch (SQLiteException)
-            {
-                // SQLite가 이미 되돌렸다. 원래 오류를 그대로 던진다.
-            }
-
-            throw;
-        }
+        // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
+        transaction.Commit();
+        _db.Execute("COMMIT");
     }
 
     /// <summary>
@@ -120,7 +104,7 @@ public class DatabaseService : IDisposable
         }
 
         var known = teams.Select(t => t.Id).ToHashSet();
-        var names = teams.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = teams.Select(t => t.Name).ToHashSet();
         var used = _db.Table<StaffMemberEntity>().Select(s => s.TeamId).Distinct().ToList();
         foreach (int teamId in used.Where(id => !known.Contains(id)).Order())
         {
