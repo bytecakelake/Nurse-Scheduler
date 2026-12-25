@@ -103,8 +103,10 @@ public class ErrorObjectTests
         { "team.name-invalid", TeamErrors.NameInvalid(), "팀 이름에는 줄바꿈 같은 제어 문자를 쓸 수 없습니다." },
         { "team.name-taken", TeamErrors.NameTaken("내과", 3), "같은 이름의 팀이 이미 있습니다: 내과" },
         { "team.not-found", TeamErrors.NotFound(9), "팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요." },
-        { "team.has-staff", TeamErrors.HasStaff(3, "내과", 4), "'내과'에 간호사 4명이 있어 삭제할 수 없습니다. 간호사를 다른 팀으로 옮긴 뒤 삭제해 주세요." },
+        { "team.has-staff", TeamErrors.HasStaff(3, "내과", 4), "'내과'에 재직 중인 간호사 4명이 있어 삭제할 수 없습니다. 간호사를 퇴사 처리하거나 다른 팀으로 옮긴 뒤 삭제해 주세요." },
         { "team.last-team", TeamErrors.LastTeam(3, "내과"), "마지막 남은 팀('내과')은 삭제할 수 없습니다. 근무표에는 팀이 하나 이상 있어야 합니다." },
+        { "team.restore-name-taken", TeamErrors.RestoreNameTaken(3, "내과", 5, 7, "김수간"),
+            "'김수간'을(를) 되돌릴 수 없습니다. 삭제한 팀의 이름('내과')을 다른 팀이 쓰고 있습니다. 그 팀의 이름을 바꾼 뒤 다시 되돌려 주세요." },
     };
 
     [Theory]
@@ -200,6 +202,7 @@ public class ErrorObjectTests
         var errors = new[]
         {
             TeamErrors.NameTaken("내과", 3), TeamErrors.NotFound(9), TeamErrors.HasStaff(3, "내과", 4), TeamErrors.LastTeam(3, "내과"),
+            TeamErrors.RestoreNameTaken(3, "내과", 5, 7, "김수간"),
             TeamErrors.NameTooLong(31, 30), TeamErrors.NameInvalid(), TeamErrors.NameMissing(),
         };
 
@@ -208,6 +211,7 @@ public class ErrorObjectTests
         Assert.Equal(3, TeamErrors.HasStaff(3, "내과", 4).Log["teamId"]);
         Assert.Equal(4, TeamErrors.HasStaff(3, "내과", 4).Log["staffCount"]);
         Assert.Equal(3, TeamErrors.LastTeam(3, "내과").Log["teamId"]);
+        Assert.Equal(5, TeamErrors.RestoreNameTaken(3, "내과", 5, 7, "김수간").Log["existingTeamId"]);
         Assert.Equal(9, TeamErrors.NotFound(9).Log["teamId"]);
     }
 

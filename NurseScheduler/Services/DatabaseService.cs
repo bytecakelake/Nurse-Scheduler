@@ -99,7 +99,7 @@ public class DatabaseService : IDisposable
     // 번호를 정해 넣는다. 기본 직원이 가리키는 번호와 같은 팀이어야 하기 때문이다.
     private void InsertTeam(int id, string name) =>
         _db.Execute(
-            "INSERT INTO TeamEntity (Id, Name) VALUES (@id, @name)",
+            "INSERT INTO TeamEntity (Id, Name, IsDeleted) VALUES (@id, @name, 0)",
             new SQLiteParameter { Name = "@id", Value = id },
             new SQLiteParameter { Name = "@name", Value = name });
 
@@ -155,10 +155,10 @@ public class DatabaseService : IDisposable
     public List<StaffMemberEntity> GetStaffWorkingIn(int year, int month) =>
         StaffRoster.WorkingIn(GetAllStaff(), year, month);
 
-    /// <summary>직원을 재직 중으로 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
+    /// <summary>직원을 재직 중으로 등록한다. 팀이 없거나 지운 팀이면 등록하지 않고 오류를 돌려준다.</summary>
     public AppError? AddStaff(StaffMemberEntity staff)
     {
-        if (!TeamExists(staff.TeamId))
+        if (!IsSelectableTeam(staff.TeamId))
         {
             return TeamErrors.NotFound(staff.TeamId);
         }
@@ -170,28 +170,31 @@ public class DatabaseService : IDisposable
 
     /// <summary>
     /// 직원의 이름, 역할, 팀, 최대 연속 근무일만 고친다. 저장된 마지막 근무 달은 건드리지 않는다(<see cref="RetireStaff"/>와 <see cref="ReinstateStaff"/>만 바꾼다).
-    /// 팀이 없거나 직원이 없으면 고치지 않고 오류를 돌려준다.
+    /// 팀이 없거나 직원이 없으면 고치지 않고 오류를 돌려준다. 지운 팀으로는 옮길 수 없고, 지운 팀에 속한 퇴사한 직원은 그 팀에 그대로 둘 수 있다.
     /// </summary>
     public AppError? UpdateStaff(StaffMemberEntity staff)
     {
         using var transaction = _db.BeginTransaction();
 
-        if (!TeamExists(staff.TeamId))
+        var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
+        bool keepsTeam = stored is { IsRetired: true } && stored.TeamId == staff.TeamId;
+        if (!_db.Table<TeamEntity>().Any(t => t.Id == staff.TeamId && (keepsTeam || !t.IsDeleted)))
         {
             return TeamErrors.NotFound(staff.TeamId);
         }
 
-        var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
         if (stored is null)
         {
             return StaffErrors.NotFound(staff.Id);
         }
 
+        int previousTeamId = stored.TeamId;
         stored.Name = staff.Name;
         stored.Role = staff.Role;
         stored.TeamId = staff.TeamId;
         stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
         _db.Table<StaffMemberEntity>().Update(stored);
+        RemoveDeletedTeamIfUnused(previousTeamId);
         transaction.Commit();
         return null;
     }
@@ -210,7 +213,10 @@ public class DatabaseService : IDisposable
         return ChangeLastWorkMonth(id, StaffRoster.MonthKey(lastWorkYear, lastWorkMonth));
     }
 
-    /// <summary>퇴사 처리를 되돌려 다시 재직 중으로 둔다. 재직 중인 직원에게는 아무것도 바꾸지 않는다.</summary>
+    /// <summary>
+    /// 퇴사 처리를 되돌려 다시 재직 중으로 둔다. 재직 중인 직원에게는 아무것도 바꾸지 않는다.
+    /// 지운 팀의 직원이면 팀도 다시 쓸 수 있게 되돌린다. 그동안 다른 팀이 같은 이름을 가졌으면 되돌리지 않고 오류를 돌려준다.
+    /// </summary>
     public AppError? ReinstateStaff(uint id) => ChangeLastWorkMonth(id, null);
 
     private AppError? ChangeLastWorkMonth(uint id, int? lastWorkMonth)
@@ -223,24 +229,57 @@ public class DatabaseService : IDisposable
             return StaffErrors.NotFound(id);
         }
 
+        if (lastWorkMonth is null && _db.Table<TeamEntity>().FirstOrDefault(t => t.Id == staff.TeamId && t.IsDeleted) is { } team)
+        {
+            var same = FindSameName(GetTeams(), team.Name, exceptTeamId: team.Id);
+            if (same is not null)
+            {
+                return TeamErrors.RestoreNameTaken(team.Id, team.Name, same.Id, staff.Id, staff.Name);
+            }
+
+            team.IsDeleted = false;
+            _db.Table<TeamEntity>().Update(team);
+        }
+
         staff.LastWorkMonth = lastWorkMonth;
         _db.Table<StaffMemberEntity>().Update(staff);
         transaction.Commit();
         return null;
     }
 
-    private bool TeamExists(int teamId) => _db.Table<TeamEntity>().Any(t => t.Id == teamId);
+    private bool IsSelectableTeam(int teamId) => _db.Table<TeamEntity>().Any(t => t.Id == teamId && !t.IsDeleted);
 
-    /// <summary>팀을 번호 순서(만든 순서)로 돌려준다.</summary>
+    // 지운 팀은 그 팀에 속했던 직원이 남아 있는 동안만 기록을 둔다. 마지막 직원이 떠나면 기록도 지운다.
+    private void RemoveDeletedTeamIfUnused(int teamId)
+    {
+        if (!_db.Table<StaffMemberEntity>().Any(s => s.TeamId == teamId))
+        {
+            _db.Table<TeamEntity>().Where(t => t.Id == teamId && t.IsDeleted).ExecuteDelete();
+        }
+    }
+
+    /// <summary>
+    /// 지운 팀까지 모든 팀을 번호 순서(만든 순서)로 돌려준다. 지난 근무표가 팀 이름을 보여 주려면 지운 팀이 필요하다.
+    /// 그 달에 어느 팀이 있는지는 <see cref="StaffRoster.TeamsIn"/>이 정한다.
+    /// </summary>
     public List<TeamEntity> GetTeams() =>
         _db.Table<TeamEntity>().OrderBy(t => t.Id).ToList();
 
-    /// <summary>새 팀을 만든다. 이름이 올바르지 않거나 겹치면 만들지 않고 오류를 돌려준다.</summary>
+    // 직원이 속할 팀으로 고를 수 있는 팀, 곧 지우지 않은 팀을 번호 순서로 돌려준다.
+    private List<TeamEntity> GetSelectableTeams() =>
+        _db.Table<TeamEntity>().Where(t => !t.IsDeleted).OrderBy(t => t.Id).ToList();
+
+    /// <summary>
+    /// 팀을 지우면 기록이 남는지. 퇴사한 직원이 속했던 팀은 지난 근무표가 이름과 직원을 보여 주도록 기록을 남기고, 아무도 속한 적 없는 팀은 기록까지 지운다.
+    /// </summary>
+    public bool IsKeptWhenDeleted(int teamId) => _db.Table<StaffMemberEntity>().Any(s => s.TeamId == teamId);
+
+    /// <summary>새 팀을 만든다. 이름이 올바르지 않거나 지우지 않은 팀과 겹치면 만들지 않고 오류를 돌려준다.</summary>
     public AppError? AddTeam(string name)
     {
         using var transaction = _db.BeginTransaction();
 
-        if (ValidateTeamName(name, GetTeams(), exceptTeamId: null) is { } error)
+        if (ValidateTeamName(name, GetSelectableTeams(), exceptTeamId: null) is { } error)
         {
             return error;
         }
@@ -250,12 +289,12 @@ public class DatabaseService : IDisposable
         return null;
     }
 
-    /// <summary>팀 이름을 바꾼다. 직원은 팀 번호로 팀을 가리키므로 따라서 바뀐다.</summary>
+    /// <summary>팀 이름을 바꾼다. 직원은 팀 번호로 팀을 가리키므로 따라서 바뀐다. 지운 팀은 바꿀 수 없다.</summary>
     public AppError? RenameTeam(int teamId, string name)
     {
         using var transaction = _db.BeginTransaction();
 
-        var teams = GetTeams();
+        var teams = GetSelectableTeams();
         var team = teams.FirstOrDefault(t => t.Id == teamId);
         if (team is null)
         {
@@ -274,14 +313,15 @@ public class DatabaseService : IDisposable
     }
 
     /// <summary>
-    /// 팀을 지운다. 직원이 남은 팀과 마지막 팀은 지우지 않고 오류를 돌려준다. 직원은 지우지도 옮기지도 않으므로
-    /// 부르는 쪽이 먼저 직원을 다른 팀으로 옮겨야 한다.
+    /// 팀을 지운다. 재직 중인 직원이 있는 팀과 마지막 팀은 지우지 않고 오류를 돌려준다. 직원은 지우지도 옮기지도 않으므로
+    /// 부르는 쪽이 먼저 직원을 퇴사 처리하거나 다른 팀으로 옮겨야 한다. 아무도 속한 적 없는 팀은 기록까지 지우고,
+    /// 퇴사한 직원이 속했던 팀은 기록을 남겨 지운 팀으로만 표시한다(<see cref="IsKeptWhenDeleted"/>).
     /// </summary>
     public AppError? DeleteTeam(int teamId)
     {
         using var transaction = _db.BeginTransaction();
 
-        var teams = GetTeams();
+        var teams = GetSelectableTeams();
         var team = teams.FirstOrDefault(t => t.Id == teamId);
         if (team is null)
         {
@@ -293,13 +333,22 @@ public class DatabaseService : IDisposable
             return TeamErrors.LastTeam(teamId, team.Name);
         }
 
-        int staffCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == teamId);
-        if (staffCount > 0)
+        int activeCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == teamId && s.LastWorkMonth == null);
+        if (activeCount > 0)
         {
-            return TeamErrors.HasStaff(teamId, team.Name, staffCount);
+            return TeamErrors.HasStaff(teamId, team.Name, activeCount);
         }
 
-        _db.Table<TeamEntity>().Where(t => t.Id == teamId).ExecuteDelete();
+        if (IsKeptWhenDeleted(teamId))
+        {
+            team.IsDeleted = true;
+            _db.Table<TeamEntity>().Update(team);
+        }
+        else
+        {
+            _db.Table<TeamEntity>().Where(t => t.Id == teamId).ExecuteDelete();
+        }
+
         transaction.Commit();
         return null;
     }
@@ -326,12 +375,17 @@ public class DatabaseService : IDisposable
             return TeamErrors.NameInvalid();
         }
 
-        var same = teams.FirstOrDefault(t => t.Id != exceptTeamId && string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        var same = FindSameName(teams, trimmed, exceptTeamId);
         return same is null ? null : TeamErrors.NameTaken(trimmed, same.Id);
     }
 
+    // 지우지 않은 팀 사이에서 같은 이름(대소문자 무시)의 팀을 찾는다. 지운 팀의 이름은 다시 쓸 수 있으므로 건너뛴다.
+    private static TeamEntity? FindSameName(IEnumerable<TeamEntity> teams, string name, int? exceptTeamId) =>
+        teams.FirstOrDefault(t => !t.IsDeleted && t.Id != exceptTeamId && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// 퇴사 처리한 직원과 그 직원의 희망 휴무, 저장된 모든 달의 근무 기록을 한 트랜잭션으로 지운다. 재직 중인 직원은 지우지 않고 오류를 돌려준다.
+    /// 지운 팀에 속한 마지막 직원이면 그 팀의 기록도 같은 트랜잭션에서 지운다.
     /// 도중에 실패하면 아무것도 지워지지 않고 예외가 호출한 쪽으로 전달된다.
     /// </summary>
     public AppError? DeleteStaff(uint id)
@@ -347,6 +401,10 @@ public class DatabaseService : IDisposable
         _db.Table<WantedOffEntity>().Where(w => w.StaffMemberId == id).ExecuteDelete();
         _db.Table<ConfirmedScheduleEntity>().Where(c => c.StaffMemberId == id).ExecuteDelete();
         _db.Table<StaffMemberEntity>().Where(s => s.Id == id).ExecuteDelete();
+        if (staff is not null)
+        {
+            RemoveDeletedTeamIfUnused(staff.TeamId);
+        }
 
         transaction.Commit();
         return null;
