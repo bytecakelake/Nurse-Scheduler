@@ -333,5 +333,130 @@ public class ShiftColorTests : IDisposable
         Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
     }
 
+    // 같은 색 ----------------------------------------------------------------
 
+    [Fact]
+    public void SameColor_IsWarnedButNeverBlocked()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        Assert.False(vm.HasSameColorWarning);
+
+        vm.Rows[0].ChooseSwatchCommand.Execute("#FF9900"); // D를 E의 기본색으로
+
+        Assert.True(vm.HasSameColorWarning);
+        Assert.Contains("D·E", vm.SameColorWarning);
+        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Day));
+        Assert.Equal("#FF9900", _db.GetShiftColors()[ShiftCodes.Day]);
+
+        vm.Rows[0].ChooseSwatchCommand.Execute("#4ADE80");
+        Assert.False(vm.HasSameColorWarning);
+        Assert.Equal(string.Empty, vm.SameColorWarning);
+    }
+
+    // 저장 ----------------------------------------------------------------
+
+    [Fact]
+    public void Persistence_SurvivesANewDatabaseServiceAndStoresOnlyCustomizedCodes()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+        Assert.Empty(_db.GetShiftColors());
+
+        var evening = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
+        evening.Hex.Text = "#123abc";
+        evening.Hex.Commit();
+        vm.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
+        _db.Dispose();
+
+        using var reopened = new DatabaseService(_dbPath);
+        var stored = reopened.GetShiftColors();
+        Assert.Equal(2, stored.Count);
+        Assert.Equal("#123ABC", stored[ShiftCodes.Evening]);
+
+        var next = new ShiftColorsViewModel(reopened);
+        Assert.Equal(Rgb("#123ABC"), next.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(Rgb("#43A047"), next.Palette.Fill(ShiftCodes.Off));
+        Assert.True(next.Palette.IsCustom(ShiftCodes.Evening));
+        Assert.False(next.Palette.IsCustom(ShiftCodes.Night));
+    }
+
+    [Fact]
+    public void StoredColorsEqualToTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
+    {
+        // 이전 버전에서 사용자가 D와 W를 예전 기본색과 같은 값으로 저장해 둔 경우도 사용자가 정한 색이다.
+        _db.SetShiftColor(ShiftCodes.Day, Rgb("#E6F4EA"));
+        _db.SetShiftColor(ShiftCodes.WantedOff, Rgb("#FFCDD2"));
+        _db.Dispose();
+        using var reopened = new DatabaseService(_dbPath);
+
+        var vm = new ShiftColorsViewModel(reopened);
+
+        Assert.Equal(Rgb("#E6F4EA"), vm.Palette.Fill(ShiftCodes.Day));
+        Assert.Equal(Rgb("#FFCDD2"), vm.Palette.Fill(ShiftCodes.WantedOff));
+        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(["#E6F4EA", "#FFCDD2"], reopened.GetShiftColors().Select(pair => pair.Value).Order());
+        var (rows, header) = Export(vm.Palette);
+        Assert.Equal("FFE6F4EA", StyleOf(rows, header, 1, 1).FillArgb);
+        Assert.Equal("FFFFCDD2", StyleOf(rows, header, 1, 6).FillArgb);
+        Assert.Equal("FFFF9900", StyleOf(rows, header, 1, 2).FillArgb);
+
+        // 모두 초기화는 새 기본색으로 돌아간다.
+        vm.ResetAllCommand.Execute(null);
+        Assert.Equal(Rgb("#4ADE80"), vm.Palette.Fill(ShiftCodes.Day));
+        Assert.Equal(Rgb("#FF7AA8"), vm.Palette.Fill(ShiftCodes.WantedOff));
+        Assert.Empty(reopened.GetShiftColors());
+    }
+
+    [Fact]
+    public void InvalidStoredValues_FallBackToDefaultsWithoutCrashing()
+    {
+        _db.Dispose();
+        using (var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(_dbPath).Build()))
+        {
+            raw.OpenConnection();
+            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('E', 'not-a-color')");
+            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('N', '')");
+            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('X', '#112233')");
+            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('M', '#112233')");
+        }
+
+        using var reopened = new DatabaseService(_dbPath);
+        var vm = new ShiftColorsViewModel(reopened);
+
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
+        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night), vm.Palette.Fill(ShiftCodes.Night));
+        Assert.False(vm.Palette.IsCustom(ShiftCodes.Evening));
+        Assert.Equal(Rgb("#112233"), vm.Palette.Fill(ShiftCodes.Mid));
+        Assert.False(vm.Palette.IsCustom("X"));
+    }
+
+    [Fact]
+    public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
+    {
+        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
+        await TestRosters.GenerateAsync(vm);
+        Assert.True(vm.HasRoster);
+
+        var rows = vm.RosterRows;
+        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList();
+        string status = vm.StatusMessage;
+        var warnings = vm.ValidationWarnings.Select(w => w.Message).ToList();
+        var saved = _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
+
+        int notifications = 0;
+        vm.Colors.PaletteChanged += () => notifications++;
+        var day = vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day);
+        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Mid).ChooseSwatchCommand.Execute("#FDD835");
+        day.Hex.Text = "#101010";
+        day.Hex.Commit();
+        day.ChooseSwatchCommand.Execute("#4ADE80");
+        vm.Colors.ResetAllCommand.Execute(null);
+
+        Assert.Equal(4, notifications);
+        Assert.Same(rows, vm.RosterRows);
+        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList());
+        Assert.True(vm.HasRoster);
+        Assert.Equal(status, vm.StatusMessage);
+        Assert.Equal(warnings, vm.ValidationWarnings.Select(w => w.Message).ToList());
+        Assert.Equal(saved, _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
+    }
 }

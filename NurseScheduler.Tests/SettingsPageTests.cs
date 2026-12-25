@@ -507,7 +507,7 @@ public class SettingsPageTests : IDisposable
         Assert.True(Directory.Exists(folder));
         Assert.Equal([folder], opener.Opened);
         Assert.False(about.IsLogError);
-        Assert.True(about.HasLogText);
+        Assert.Equal(string.Empty, about.LogText);
     }
 
     [Theory]
@@ -544,11 +544,11 @@ public class SettingsPageTests : IDisposable
     {
         var page = Page(opener: new FakeOpener { Failure = new InvalidOperationException("x") });
         page.About.OpenLogFolderCommand.Execute(null);
-        Assert.True(page.About.HasLogText);
+        Assert.NotEqual(string.Empty, page.About.LogText);
 
         page.Show();
 
-        Assert.False(page.About.HasLogText);
+        Assert.Equal(string.Empty, page.About.LogText);
         Assert.False(page.About.IsLogError);
     }
 
@@ -558,5 +558,190 @@ public class SettingsPageTests : IDisposable
         var error = LogFolderErrors.OpenFailed("/home/kim/logs", new IOException("x"));
 
         Assert.DoesNotContain(error.Log.Values, v => v?.ToString()?.Contains("kim") == true);
+    }
+
+    // 색 고르기를 닫는 방법 ----------------------------------------------------
+
+    [Fact]
+    public void ColorPopup_ClosingWithAValidHalfTypedValueAppliesIt()
+    {
+        var page = Page();
+        var row = page.Colors.Rows[0];
+        row.IsOpen = true;
+        row.Hex.Text = "#123456";
+
+        row.IsOpen = false;
+
+        Assert.Equal("#123456", page.Colors.Palette.Fill(row.Code).Hex);
+        Assert.Equal("#123456", _db.GetShiftColors()[row.Code]);
+    }
+
+    [Fact]
+    public void ColorPopup_ClosingWithAnInvalidValueDropsItAndKeepsTheColor()
+    {
+        var page = Page();
+        var row = page.Colors.Rows[0];
+        string before = page.Colors.Palette.Fill(row.Code).Hex;
+        row.IsOpen = true;
+        row.Hex.Text = "#12";
+
+        row.IsOpen = false;
+
+        Assert.Equal(before, page.Colors.Palette.Fill(row.Code).Hex);
+        Assert.Equal(before, row.Hex.Text);
+        Assert.False(row.Hex.HasError);
+        Assert.Empty(_db.GetShiftColors());
+    }
+
+    [Fact]
+    public void ColorPopup_EscCancelsEvenAValidValue()
+    {
+        var page = Page();
+        var row = page.Colors.Rows[0];
+        string before = page.Colors.Palette.Fill(row.Code).Hex;
+        row.IsOpen = true;
+        row.Hex.Text = "#123456";
+
+        row.Cancel();
+
+        Assert.False(row.IsOpen);
+        Assert.Equal(before, page.Colors.Palette.Fill(row.Code).Hex);
+        Assert.Empty(_db.GetShiftColors());
+    }
+
+    [Fact]
+    public void ColorPopup_ChangingTheItemClosesOpenPopups()
+    {
+        var page = Page();
+        page.Colors.Rows[1].IsOpen = true;
+        page.Colors.Rows[2].IsOpen = true;
+
+        page.SelectedTab = (int)SettingsTab.Info;
+
+        Assert.All(page.Colors.Rows, r => Assert.False(r.IsOpen));
+    }
+
+    // 업데이트 확인과 업데이트 시작이 겹칠 때 ------------------------------------
+
+    private sealed class SequenceUpdater(params Task<UpdateInfo?>[] results) : IAppUpdater
+    {
+        private int _next;
+
+        public bool IsInstalled => true;
+
+        public string? CurrentVersion => "1.0.0";
+
+        public TaskCompletionSource? DownloadGate { get; init; }
+
+        public Task<UpdateInfo?> CheckAsync(CancellationToken cancellationToken) => results[_next++];
+
+        public Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken) =>
+            DownloadGate?.Task ?? Task.CompletedTask;
+
+        public void ApplyAfterExit(UpdateInfo update)
+        {
+        }
+    }
+
+    private static UpdateInfo Info(string version) =>
+        new(new VelopackAsset { Version = SemanticVersion.Parse(version) }, false, null, []);
+
+    [Fact]
+    public async Task Update_ManualCheckFinishingWhileTheCloseQuestionIsOpenLeavesTheQuestionAlone()
+    {
+        var gate = new TaskCompletionSource<UpdateInfo?>();
+        var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), gate.Task);
+        var update = new UpdateViewModel(updater, () => { });
+        await update.CheckAsync();
+        var running = update.CheckNowAsync();
+
+        update.RequestInstallCommand.Execute(null);
+        string question = update.Message;
+        gate.SetResult(Info("3.0.0"));
+        await running;
+
+        Assert.True(update.IsConfirming);
+        Assert.Equal(question, update.Message);
+        Assert.True(update.IsVisible);
+        update.CancelInstallCommand.Execute(null);
+        Assert.Contains("v2.0.0", update.Message);
+    }
+
+    [Fact]
+    public async Task Update_ManualCheckFinishingWhileDownloadingKeepsTheDownloadMessageAndFile()
+    {
+        var gate = new TaskCompletionSource<UpdateInfo?>();
+        var download = new TaskCompletionSource();
+        var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), gate.Task) { DownloadGate = download };
+        var update = new UpdateViewModel(updater, () => { });
+        await update.CheckAsync();
+        var running = update.CheckNowAsync();
+        update.RequestInstallCommand.Execute(null);
+        var installing = update.ConfirmInstallCommand.ExecuteAsync(null);
+        string message = update.Message;
+        Assert.True(update.IsBusy);
+
+        gate.SetResult(null);
+        var result = await running;
+
+        Assert.Equal(message, update.Message);
+        Assert.True(update.IsBusy);
+        Assert.True(update.IsVisible);
+        download.SetResult();
+        await installing;
+        Assert.NotEqual(UpdateCheckOutcome.Failed, result.Outcome);
+    }
+
+    [Fact]
+    public async Task Update_LatestAfterAnEarlierOfferRemovesTheBannerAndTheOldAction()
+    {
+        var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), Task.FromResult<UpdateInfo?>(null));
+        var update = new UpdateViewModel(updater, () => { });
+        await update.CheckAsync();
+        Assert.True(update.CanOfferInstall);
+        var changed = new List<string?>();
+        update.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        var result = await update.CheckNowAsync();
+
+        Assert.Equal(UpdateCheckOutcome.Latest, result.Outcome);
+        Assert.False(update.IsVisible);
+        Assert.False(update.CanOfferInstall);
+        Assert.Contains(nameof(UpdateViewModel.CanOfferInstall), changed);
+        Assert.False(update.RequestInstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Update_CheckFailingAfterAnEarlierOfferKeepsTheOffer()
+    {
+        var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), Task.FromException<UpdateInfo?>(new IOException("x")));
+        var update = new UpdateViewModel(updater, () => { });
+        await update.CheckAsync();
+
+        var result = await update.CheckNowAsync();
+
+        Assert.Equal(UpdateCheckOutcome.Failed, result.Outcome);
+        Assert.True(update.CanOfferInstall);
+    }
+
+    [Fact]
+    public void OpenFailed_TheFolderPathNeverReachesTheLogFile()
+    {
+        string folder = Path.Combine(_directory, "비밀-폴더", "logs");
+        string logs = Path.Combine(_directory, "diag");
+        using var log = new NurseScheduler.Services.Logging.DiagnosticLog(logs);
+        var opener = new FakeOpener { Failure = new InvalidOperationException(folder) };
+        var settings = new SettingsViewModel(_db, processorCount: 8);
+        var page = new SettingsPageViewModel(settings, new ShiftColorsViewModel(_db), new UpdateViewModel(new FakeUpdater(true), () => { }), opener, folder, log);
+
+        page.About.OpenLogFolderCommand.Execute(null);
+        log.Dispose();
+
+        Assert.True(page.About.IsLogError);
+        Assert.Contains(folder, page.About.LogText);
+        string all = string.Concat(Directory.GetFiles(logs, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.Contains("log-folder.open-failed", all);
+        Assert.DoesNotContain("비밀-폴더", all);
+        Assert.DoesNotContain(_directory, all);
     }
 }
