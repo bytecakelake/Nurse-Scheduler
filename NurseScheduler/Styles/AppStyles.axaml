@@ -146,25 +146,4 @@
     <Style Selector="StackPanel.field">
         <Setter Property="Spacing" Value="5" />
     </Style>
-
-    <!-- 근무표 색 설정 화면의 미리보기 칸 -->
-    <Style Selector="Border.shift">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="28" />
-        <Setter Property="CornerRadius" Value="{DynamicResource CellCornerRadius}" />
-        <Setter Property="Background" Value="{DynamicResource ShiftOffBrush}" />
-    </Style>
-    <Style Selector="Border.shift TextBlock">
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource OnShiftBrush}" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border.shift.bold TextBlock">
-        <Setter Property="FontWeight" Value="ExtraBold" />
-    </Style>
-    <Style Selector="Border.shift.on-dark TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource OnShiftLightBrush}" />
-    </Style>
 </Styles>
