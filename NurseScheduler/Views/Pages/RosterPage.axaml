@@ -1,0 +1,118 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             xmlns:m="using:NurseScheduler.Models"
+             xmlns:v="using:NurseScheduler.Views"
+             x:Class="NurseScheduler.Views.RosterPage"
+             x:DataType="vm:RosterViewModel">
+    <v:PageFrame IsSidePanelOpen="{Binding IsStatePanelOpen}">
+        <v:PageFrame.ButtonRow>
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,8" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <v:MonthPicker Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}" />
+                    <Button Classes="sm st" Classes.ok="{Binding IsStateOk}" Classes.bad="{Binding IsStateBad}" Classes.no="{Binding IsStateNone}"
+                            Command="{Binding ToggleStatePanelCommand}" AutomationProperties.Name="이 달의 상태">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding StateText}" />
+                            <TextBlock Text="◂" IsVisible="{Binding IsStatePanelOpen}" />
+                            <TextBlock Text="▸" IsVisible="{Binding !IsStatePanelOpen}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="sm" Content="희망 휴무" IsEnabled="{Binding !IsBusy}"
+                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowWantedOffCommand}" />
+                    <Button Classes="sm del" Content="여기서 멈추기" Command="{Binding StopGenerationCommand}" IsVisible="{Binding IsGenerating}"
+                            ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄을 저장하고 멈춥니다" />
+                    <Button Classes="sm" Classes.pri="{Binding !IsStateOk}" Content="{Binding GenerateLabel}" Command="{Binding GenerateScheduleCommand}"
+                            IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
+            </Grid>
+        </v:PageFrame.ButtonRow>
+
+        <Grid>
+            <v:RosterGrid Source="{Binding Grid}" Density="{Binding Settings.TableDensity, Converter={x:Static v:TableDensityConverter.Instance}}"
+                          ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
+                          IsVisible="{Binding RosterRows.Count}" AutomationProperties.Name="{Binding RosterTitle}" />
+
+            <StackPanel Spacing="8" Width="360" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !RosterRows.Count}">
+                <TextBlock Classes="title" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표가 아직 없습니다'}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock Classes="sub" Text="'생성하기'를 눌러 새 근무표를 만드세요." HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+
+        <v:PageFrame.SidePanel>
+            <Grid RowDefinitions="Auto,*" AutomationProperties.Name="이 달의 상태">
+                <Border Classes="panel-header">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="section" Text="이 달의 상태" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="sm txt" Content="닫기" Command="{Binding ToggleStatePanelCommand}" />
+                    </Grid>
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- 상태: 계산 중에는 진행 막대가, 실패하면 오류 색이 붙는다. -->
+                        <Border Classes="note info" Classes.error="{Binding HasError}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="section" Text="{Binding RosterTitle}" />
+                                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+                                <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="8" />
+                            </StackPanel>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Border Classes="note error" Margin="0,1,0,0">
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Converter={x:Static v:BulletTextConverter.Instance}}" TextWrapping="Wrap" FontSize="13" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Classes="section" IsVisible="{Binding ValidationWarnings.Count}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="section" Text="{Binding ValidationWarnings.Count, StringFormat='확인할 내용 {0}건'}" />
+                                <ItemsControl ItemsSource="{Binding ValidationWarnings}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:ValidationWarning">
+                                            <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                                                <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="13" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="section">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="section" Text="추가 밤 근무자" />
+                                <TextBlock Classes="sub" Text="{Binding AdditionalStaffMessage}" />
+                                <ItemsControl ItemsSource="{Binding NightDelegateList}" IsEnabled="{Binding CanChooseNightDelegates}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:DelegateSelectionItem">
+                                            <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Staff.Name}" Margin="0,2" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="section">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="section" Text="파일" />
+                                <Button Classes="sm" Content="파일에서 불러오기" HorizontalAlignment="Stretch" Click="ImportClick" IsEnabled="{Binding CanImport}"
+                                        ToolTip.Tip="엑셀 파일의 근무표를 불러와 저장합니다" />
+                                <Button Classes="sm" Content="파일로 내보내기" HorizontalAlignment="Stretch" Click="ExportClick" IsEnabled="{Binding HasRoster}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </v:PageFrame.SidePanel>
+    </v:PageFrame>
+</UserControl>

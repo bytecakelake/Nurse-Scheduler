@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -18,6 +19,9 @@ internal static class ShiftBrushes
         (ShiftCodes.Off, "ShiftOffBrush"),
         (ShiftCodes.WantedOff, "ShiftWantedOffBrush"),
     ];
+
+    /// <summary>근무 코드의 배경 브러시를 가리키는 앱 자원 키.</summary>
+    public static string Key(string code) => Array.Find(Keys, k => k.Code == code).Key ?? "ShiftOffBrush";
 
     /// <summary>팔레트의 코드별 배경 브러시(자원 이름, 브러시).</summary>
     public static IEnumerable<(string Key, SolidColorBrush Brush)> Create(ShiftPalette palette) =>

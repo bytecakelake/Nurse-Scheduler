@@ -1,0 +1,12 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NurseScheduler.Views.MonthPicker">
+    <Border Classes="month">
+        <StackPanel Orientation="Horizontal">
+            <Button x:Name="PreviousButton" Classes="icon" Content="◀" AutomationProperties.Name="이전 달" ToolTip.Tip="이전 달" />
+            <TextBlock x:Name="MonthText" Width="112" FontSize="16" FontWeight="Bold" TextAlignment="Center" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="NextButton" Classes="icon" Content="▶" AutomationProperties.Name="다음 달" ToolTip.Tip="다음 달" />
+        </StackPanel>
+    </Border>
+</UserControl>

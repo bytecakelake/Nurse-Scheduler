@@ -27,6 +27,7 @@ NurseScheduler/
   ViewModels/              화면 로직
     Errors/                오류 코드를 화면 문구로 바꾸는 기능별 파일
   Views/                   Avalonia 화면
+    Pages/                 쪽별 UserControl(근무표, 희망 휴무, 직원, 설정)
 NurseScheduler.Tests/      xUnit 테스트
 native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 ```
@@ -41,8 +42,17 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
-- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰과 `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 화면과 엑셀은 같은 팔레트와 같은 글자색 판단을 쓰며, 기본색을 화면용과 엑셀용으로 나누지 않습니다.
+- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰, `Styles/Controls.axaml`의 컨트롤 템플릿, `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 화면과 엑셀은 같은 팔레트와 같은 글자색 판단을 쓰며, 기본색을 화면용과 엑셀용으로 나누지 않습니다.
 - 앱 설정(`Models/AppSettings.cs`)은 `AppSettingEntity`에 이름과 글자 값 한 줄씩 저장합니다. 열을 설정마다 두지 않으므로 설정을 더해도 표를 바꾸지 않아 이전 설정 위에 새 설정을 더하는 데 이전 파일 변환이 필요 없고, 알 수 없는 이름은 읽지도 지우지도 않습니다. 바꾸지 않은 설정은 행이 없고, 기본값으로 되돌리면 행을 지웁니다. 읽을 때는 설정마다 따로 해석해 읽을 수 없거나 범위를 벗어난 값만 기본값으로 읽고, 읽다가 저장된 값을 고치지 않습니다. 만들기 설정의 범위는 `CpSatSolverSettings.Validate`가 정하며 설정 쪽에 같은 검사를 다시 쓰지 않습니다. 현재 값은 `SettingsViewModel.Current` 하나이며 `MainViewModel`이 만든 같은 객체를 설정 화면과 `RosterViewModel`이 나눠 씁니다. 만들기는 시작할 때마다 `Current`를 읽고(계산 중에 바뀐 값은 다음 만들기에 적용), 만들 때 이번에만 고른 공정성 수준(`RosterViewModel.OneTimeFairness`)은 그 만들기가 시작하면 비워 저장된 기본값을 바꾸지 않습니다. 표 밀도는 `Current`의 변경 알림으로 화면이 따라갑니다. 만들기 설정은 한 트랜잭션으로 함께 되돌립니다(`ResetGeneration`). 설정을 더할 때는 `AppSettings`에 이름과 읽기·쓰기를 더하고 `AppSettingsTests`에 읽을 수 없는 값의 시험을 더합니다.
+
+## 화면
+
+- `MainWindow`는 위쪽 메뉴, 업데이트 알림, 쪽, 질문 대화상자를 묶을 뿐이고 쪽과 대화상자는 `Views/`의 UserControl 하나씩입니다. 쪽의 로직은 뷰모델에 두고, 화면 배치 계산은 Avalonia에 의존하지 않는 정적 클래스(`RosterGridLayout`, `WindowSizing`, `MonthStep`)에 두어 단위 테스트로 확인합니다.
+- 모든 쪽은 `PageFrame`(버튼 줄, 내용, 12칸 중 3칸의 옆 창)을 씁니다. 옆 창은 `IsSidePanelOpen`으로 켜고 끄며, 열어도 내용의 크기 규칙은 닫은 너비로 계산합니다.
+- 창 크기와 최소 크기는 `WindowSizing`이 정하고, 최소 창보다 작으면 `MinSizeScaler`가 배치는 최소 크기로 두고 내용만 같은 비율로 줄입니다.
+- 근무표와 희망 휴무는 `RosterGrid` 하나를 씁니다. 칸마다 컨트롤을 만들면 45명 × 31일에서 배치와 스크롤이 느려지므로 보이는 칸만 `Render`에서 직접 그리고, 이름·날짜·일별 인원은 스크롤 위치와 상관없이 같은 자리에 그립니다. 격자에 넣는 내용은 `RosterGridSource`를 상속한 `ScheduleGridSource`(근무표)와 `WantedOffGridSource`(희망 휴무)가 담고, 격자는 뷰모델과 저장소를 모릅니다. 길이와 스크롤 위치는 장치 픽셀 정수로 다루고 그릴 때만 장치 독립 픽셀로 바꾸므로, 배율이 100%가 아니어도 칸과 줄이 장치 픽셀에 맞습니다(계산은 `RosterGridLayout`). 칸 안의 글자, 줄, 강조는 `Styles/Tokens.axaml`의 토큰을 자원에서 읽습니다.
+- 격자는 칸마다 접근성 노드를 만들지 않습니다. 대신 키보드로 옮긴 칸의 이름(직원, 날짜, 근무 뜻, 규칙 위반 여부)을 격자의 이름으로 알립니다.
+- 새 버튼은 `Styles/Controls.axaml`의 플랫 템플릿 종류(`pri`, `del`, `warn`, `txt`, `sm`, `st`, `icon`)로 고르고, Material 테마의 버튼 템플릿을 쓰지 않습니다.
 
 ## 근무표 생성
 
@@ -119,7 +129,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 빌드와 테스트: 위 명령. 빌드 경고 0을 유지합니다.
 - 솔버를 바꾸면: 역할 제한, 일별 인원, 희망 휴무 우선, 희망 휴무 전날 밤 근무 금지, 월 휴무 균등, 이월, 밤 근무 후 휴무, 근무 전환, 신규 직원 짝, 추가 밤 근무자, 시드 변화, 불가능 진단, 끝나는 이유, 결과 검사 테스트
 - 설정이나 색을 바꾸면: 기본값, 다시 시작 뒤 같은 값, 계산 중에 바꾼 값은 다음 만들기에만 적용, 읽을 수 없는 저장 값(기본값으로 읽고 고치지 않음), 소수점 쉼표 문화권에서도 같은 저장 값, 한꺼번에 되돌리다 실패하면 아무것도 바뀌지 않는지, 저장 실패, 화면과 엑셀의 같은 기본색, 바꾼 색이 남는지, 만들기 설정으로 전달되는지 테스트
-- 화면을 바꾸면: 자동 저장, 덮어쓰기 질문과 전월 근무표 없음 질문(취소·실패·멈춤 포함), 직원 삭제 질문, 저장 실패, 다시 열었을 때 저장된 근무표와 경고 테스트
+- 화면을 바꾸면: 격자 크기 규칙 시험(목업의 수치와 같은지), 자동 저장, 덮어쓰기 질문과 전월 근무표 없음 질문(취소·실패·멈춤 포함), 직원 삭제 질문, 저장 실패, 다시 열었을 때 저장된 근무표와 경고 테스트
 - 엑셀을 바꾸면: 값, 색상, 집계 행 왕복 테스트
 - 게시나 트리밍에 영향이 있으면: 해당 RID의 NativeAOT 게시. 확인하지 못한 AOT·플랫폼 가정은 따로 알립니다.
 

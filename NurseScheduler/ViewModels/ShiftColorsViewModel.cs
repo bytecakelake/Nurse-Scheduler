@@ -163,8 +163,10 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
     public string Meaning { get; }
 
-    // 미리보기 칸의 모양. 근무표 칸과 같은 스타일 클래스로 그린다.
+    // 미리보기 칸의 모양. 근무표 칸과 같은 스타일 클래스로 그리고, 휴무는 근무표처럼 /로 보인다.
     public bool IsBold => Code == ShiftCodes.Mid;
+
+    public string PreviewText => Code == ShiftCodes.Off ? "/" : Code;
 
     [ObservableProperty]
     private IBrush _background = Brushes.Transparent;

@@ -14,6 +14,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://NurseScheduler/Styles/Tokens.axaml" />
+                <ResourceInclude Source="avares://NurseScheduler/Styles/Controls.axaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <FontFamily x:Key="PretendardFont">avares://NurseScheduler/Assets/fonts/Pretendard#Pretendard</FontFamily>

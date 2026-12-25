@@ -132,6 +132,35 @@ public class StaffRetirementRosterTests : IDisposable
     }
 
     [Fact]
+    public void NightWorkerList_FollowsTheMonthButtons_AndRemembersChoices()
+    {
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+
+        vm.StepMonthCommand.Execute(-1);
+        vm.NightDelegateList.Single(d => d.Staff.Id == 3).IsSelected = false;
+        vm.StepMonthCommand.Execute(1);
+        Assert.DoesNotContain(vm.NightDelegateList, d => d.Staff.Id == 3);
+
+        vm.StepMonthCommand.Execute(-1);
+        Assert.False(vm.NightDelegateList.Single(d => d.Staff.Id == 3).IsSelected);
+    }
+
+    [Fact]
+    public void SavedRosterRowOfSomeoneWhoRetiredLater_StaysInTheGridWithItsWarning()
+    {
+        SaveMay();
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+
+        vm.LoadSavedSchedule();
+
+        int row = Enumerable.Range(0, vm.Grid.RowCount).Single(i => vm.Grid.Row(i).Name == Staff(3).Name);
+        Assert.All(Enumerable.Range(1, vm.Grid.DayCount), day => Assert.NotEmpty(vm.Grid.Code(row, day)));
+        Assert.Contains(vm.ValidationWarnings, w => w.StaffMemberId == 3 && w.Message.Contains("퇴사한 직원"));
+    }
+
+    [Fact]
     public async Task Generate_ThatMeetsARetirementEnteredWhileCalculating_IsDiscardedAndKeepsTheSavedRoster()
     {
         TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
@@ -359,7 +388,7 @@ public class StaffRetirementRosterTests : IDisposable
         _db.SetWantedOff(3, Year, Month, 4);
         _db.SetWantedOff(2, Year, Month, 5);
         Assert.Null(_db.RetireStaff(3, Year, Month - 1));
-        var vm = new WantedOffViewModel(_db) { SelectedYear = Year, SelectedMonth = Month };
+        var vm = new WantedOffViewModel(_db, new ShiftColorsViewModel(_db), new SettingsViewModel(_db)) { SelectedYear = Year, SelectedMonth = Month };
 
         vm.LoadMonth();
 
