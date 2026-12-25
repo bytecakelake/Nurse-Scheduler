@@ -34,10 +34,9 @@
                         <DataTemplate x:DataType="vm:GenerationCheck">
                             <Border Classes="note" Classes.error="{Binding IsBlocking}" Classes.warn="{Binding IsWarning}" Margin="0,0,0,1">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
-                                    </StackPanel>
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap">
+                                        <Run Text="{Binding Title}" FontWeight="Bold" /><Run Text=" — " /><Run Text="{Binding Detail}" />
+                                    </TextBlock>
                                     <Button Grid.Column="1" Classes="sm" Content="{Binding FixLabel}" IsVisible="{Binding HasFix}"
                                             Command="{Binding $parent[ItemsControl].((vm:GenerateDialogViewModel)DataContext).FixCommand}" CommandParameter="{Binding}" />
                                 </Grid>
@@ -55,11 +54,9 @@
                     <ItemsControl ItemsSource="{Binding NightGroups}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:NightGroup">
-                                <StackPanel Margin="0,4,0,4" Spacing="6" AutomationProperties.Name="{Binding TeamName, StringFormat='{}{0} 추가 밤 근무자'}">
-                                    <Grid ColumnDefinitions="Auto,*">
-                                        <TextBlock Text="{Binding TeamName}" FontWeight="Bold" />
-                                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0,0,0" Text="{Binding Summary}" Classes.short="{Binding IsShort}" />
-                                    </Grid>
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,2" AutomationProperties.Name="{Binding TeamName, StringFormat='{}{0} 추가 밤 근무자'}">
+                                    <TextBlock Text="{Binding TeamName}" FontWeight="Bold" MinWidth="44" MaxWidth="150" Margin="0,6,6,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TeamName}" />
+                                    <StackPanel Grid.Column="1">
                                     <ItemsControl ItemsSource="{Binding Members}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -72,8 +69,11 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <TextBlock Classes="sub" Text="직원이 없습니다" IsVisible="{Binding !HasMembers}" />
-                                </StackPanel>
+                                    <TextBlock Classes="sub" Text="직원이 없습니다" Margin="0,7" IsVisible="{Binding !HasMembers}" />
+                                    <!-- 팀마다 필요한 수는 모자랄 때만 알린다. 전체 수는 위 줄에 있다. -->
+                                    <TextBlock Classes="sub short" Text="{Binding Summary}" Margin="0,0,0,6" IsVisible="{Binding IsShort}" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

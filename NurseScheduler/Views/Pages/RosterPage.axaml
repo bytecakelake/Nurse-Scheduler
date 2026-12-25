@@ -111,6 +111,7 @@
                                                 <TextBlock Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
                                                 <TextBlock Classes="sub" Text="{Binding Text}" TextWrapping="Wrap" />
                                             </StackPanel>
+                                            <Border Grid.ColumnSpan="2" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource LineBrush}" />
                                         </Grid>
                                     </Button>
                                 </DataTemplate>

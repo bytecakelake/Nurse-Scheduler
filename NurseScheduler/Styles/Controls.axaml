@@ -67,8 +67,13 @@
         <Style Selector="^.pri:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.pri:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}" />
         </Style>
+        <!-- 파란 면과 붉은 면 안에서는 포커스 색이 묻히므로 버튼 바깥에 1픽셀 띄워 그린다. -->
+        <Style Selector="^.pri, ^.del">
+            <Setter Property="ClipToBounds" Value="False" />
+        </Style>
         <Style Selector="^.pri:focus-visible /template/ Border#PART_Focus, ^.del:focus-visible /template/ Border#PART_Focus">
-            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+            <Setter Property="Margin" Value="-4" />
+            <Setter Property="CornerRadius" Value="7" />
         </Style>
 
         <!-- 지우기 -->

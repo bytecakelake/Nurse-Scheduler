@@ -31,7 +31,9 @@ public static class RosterIssueFinder
         SavedRosterInfoEntity? info)
     {
         var issues = new List<RosterIssue>();
-        foreach (var warning in warnings.Where(w => w.IsHardViolation))
+
+        // 희망 휴무일의 근무는 아래에서 짧은 말로 한 번만 알린다. 규칙 검사기의 같은 경고까지 넣으면 한 칸이 두 건으로 세인다.
+        foreach (var warning in warnings.Where(w => w.IsHardViolation && w.RuleName != RosterValidator.WantedOffRule))
         {
             issues.Add(new RosterIssue(warning.StaffMemberId, warning.StaffName ?? "근무표", warning.Day, warning.Message));
         }

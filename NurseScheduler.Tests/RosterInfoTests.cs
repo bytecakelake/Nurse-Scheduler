@@ -144,6 +144,18 @@ public class RosterInfoTests : IDisposable
     }
 
     [Fact]
+    public void WantedOffOnAWorkingDay_IsOneIssue_AlsoWhenTheValidatorReportsIt()
+    {
+        var (staff, roster) = Base();
+        roster[1][8] = ShiftCodes.Evening;
+        var wanted = new[] { new WantedOffEntity { StaffMemberId = 1, Year = Year, Month = Month, Day = 8 } };
+        var warning = Assert.Single(RosterValidator.ValidateRoster(Year, Month, staff, roster, wanted, teamList: Teams), w => w.RuleName == RosterValidator.WantedOffRule);
+        Assert.True(warning.IsHardViolation);
+
+        Assert.Single(Find(staff, roster, wanted, [warning], InfoFor(staff)));
+    }
+
+    [Fact]
     public void WantedOffEnteredAfterwards_IsListedWhenTheRosterWorksThatDay_AndNotWhenItRests()
     {
         var (staff, roster) = Base();
