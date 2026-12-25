@@ -15,7 +15,7 @@
                 <!-- 긴 안내는 자리가 모자라면 말줄임표로 줄이고, 마우스를 올리면 전부 보인다. -->
                 <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
                     <TextBlock Classes="title" Text="근무 색상" Margin="0,0,12,0" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" x:Name="HintText" Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
+                    <TextBlock Grid.Column="1" x:Name="HintText" Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다."
                                TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding !HexError.Length}"
                                ToolTip.Tip="{Binding Text, ElementName=HintText}" />
                     <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->

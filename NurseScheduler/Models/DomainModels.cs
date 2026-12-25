@@ -158,6 +158,18 @@ public class StaffMemberEntity
         set => field = Math.Clamp(value, 1, ConsecutiveDaysLimit);
     } = ConsecutiveDaysLimit;
 
+    /// <summary>
+    /// 마지막으로 근무하는 달(연 × 100 + 월, 예: 2026년 12월은 202612). 비어 있으면 재직 중이다.
+    /// 이 달까지는 근무표에 들어가고 그다음 달부터 빠진다. 누가 어느 달에 일하는지는 <see cref="StaffRoster"/>가 정한다.
+    /// </summary>
+    public int? LastWorkMonth { get; set; }
+
+    /// <summary>퇴사 처리했는지(마지막 근무 달이 정해져 있는지). 처리한 달이 아직 오지 않았어도 true다.</summary>
+    public bool IsRetired => LastWorkMonth is not null;
+
+    /// <summary>화면과 안내에 쓸 마지막 근무 달(예: 2026년 12월). 재직 중이면 비어 있다.</summary>
+    public string LastWorkMonthLabel => LastWorkMonth is { } key ? $"{key / 100}년 {key % 100}월" : string.Empty;
+
     public string RoleDisplayName => NurseNames.Role(Role);
 }
 
@@ -259,7 +271,14 @@ public class ScheduleRequest
 {
     public int Year { get; set; }
     public int Month { get; set; }
+
+    /// <summary>
+    /// 직원 목록. 퇴사한 직원이 섞여 있어도 되며, 엔진과 사전 점검은 <see cref="WorkingStaff"/>만 쓴다.
+    /// </summary>
     public List<StaffMemberEntity> StaffMembers { get; set; } = [];
+
+    /// <summary>이 요청의 달에 일하는 직원. 만들기, 사전 점검, 진단, 규칙 검사, 로그가 모두 이 목록을 쓴다.</summary>
+    public List<StaffMemberEntity> WorkingStaff => StaffRoster.WorkingIn(StaffMembers, Year, Month);
 
     /// <summary>
     /// 팀 목록(앞에 있는 팀이 먼저). 직원이 없는 팀도 담아야 사전 점검과 규칙 검사가 그 팀에 근무자가 없다고 알린다.
@@ -352,6 +371,22 @@ public class ValidationWarning
     public string RuleName { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public bool IsHardViolation { get; set; }
+}
+
+/// <summary>바꾼 앱 설정 하나. 이름과 글자 값만 담아 설정을 더해도 표를 바꾸지 않는다. 바꾸지 않은 설정은 행이 없다.</summary>
+public class AppSettingEntity
+{
+    [Key]
+    [AutoIncrement]
+    public uint Id { get; set; }
+
+    [Required]
+    [Indexed(IsUnique = true)]
+    public required string Name { get; set; }
+
+    /// <summary>글자로 저장한 값. 읽을 수 없는 값이 들어 있어도 앱은 그 설정만 기본값으로 연다.</summary>
+    [Required]
+    public required string Value { get; set; }
 }
 
 /// <summary>사용자가 바꾼 근무 코드 색. 바꾸지 않은 코드는 행이 없다.</summary>

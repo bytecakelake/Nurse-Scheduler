@@ -40,7 +40,7 @@ public sealed class ScheduleGridSource : RosterGridSource
 
     public override bool HasWarning(int row, int day) => Cell(row, day)?.HasWarning ?? false;
 
-    public override bool PrefersLightText(string code) => _roster.Colors.Palette.ScreenPrefersLightText(code);
+    public override bool PrefersLightText(string code) => _roster.Colors.Palette.PrefersLightText(code);
 
     public override string AccessibleName(int row, int day) => Cell(row, day)?.AccessibleName ?? string.Empty;
 

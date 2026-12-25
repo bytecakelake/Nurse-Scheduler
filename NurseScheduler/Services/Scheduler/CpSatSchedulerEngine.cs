@@ -125,10 +125,11 @@ public class CpSatSchedulerEngine
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
         var built = fairness;
 
-        int teamCount = TeamRoster.Resolve(request.Teams, request.StaffMembers).Count;
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, request.StaffMembers.Count, teamCount);
+        var working = request.WorkingStaff;
+        int teamCount = TeamRoster.Resolve(request.Teams, working).Count;
+        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, working.Count, teamCount);
         int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
-            built.DaysInMonth, request.StaffMembers.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
+            built.DaysInMonth, working.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
             minimumOffDays, maximumOffDays);
         var solver = new CpSolver
         {
@@ -195,7 +196,7 @@ public class CpSatSchedulerEngine
         var warnings = RosterValidator.ValidateRoster(
             request.Year,
             request.Month,
-            request.StaffMembers,
+            request.WorkingStaff,
             result.Assignments,
             request.WantedRequests,
             request.LeaderNightDelegates,
@@ -286,7 +287,7 @@ public class CpSatSchedulerEngine
     /// </summary>
     internal static List<(string Shift, List<StaffMemberEntity> Members)> FairnessGroups(ScheduleRequest request)
     {
-        var staff = request.StaffMembers;
+        var staff = request.WorkingStaff;
         var leaders = staff.Where(s => s.Role == NurseRole.Leader).ToList();
         var groups = new List<(string, List<StaffMemberEntity>)>();
 
@@ -348,7 +349,7 @@ public class CpSatSchedulerEngine
     {
         var model = built.Model;
         int days = built.DaysInMonth;
-        var staff = request.StaffMembers;
+        var staff = request.WorkingStaff;
         var shiftPenalties = new List<IntVar>();
 
         foreach (var (shift, group) in FairnessGroups(request))
@@ -445,7 +446,7 @@ internal sealed class RosterModel
         var firstDay = new DateTime(request.Year, request.Month, 1);
         var nextMonth = firstDay.AddMonths(1);
         var model = new CpModel();
-        var staffList = request.StaffMembers;
+        var staffList = request.WorkingStaff;
         var shifts = ShiftCodes.AllShifts; // D, E, N, M, OFF
 
         var x = new Dictionary<(uint, int, string), BoolVar>();
@@ -460,11 +461,17 @@ internal sealed class RosterModel
             }
         }
 
+        // 이번 달이 마지막 근무 달인 직원은 다음 달에 일하지 않으므로, 미리 보는 날에는 쉬는 것으로 두고 다음 달 사람 수에 세지 않는다.
+        // 그렇지 않으면 다음 달을 이어 갈 수 있다는 확인이 다음 달에 없을 사람을 믿고 내려진다. 다음 달 희망 휴무도 그 직원 것은 쓰지 않는다.
+        var leaving = lookaheadDays == 0
+            ? []
+            : staffList.Where(s => !StaffRoster.WorksIn(s, nextMonth.Year, nextMonth.Month)).Select(s => s.Id).ToHashSet();
+
         var wantedDays = request.WantedRequests
             .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
             .Select(w => (w.StaffMemberId, w.Day))
             .Concat(request.WantedRequests
-                .Where(w => w.Year == nextMonth.Year && w.Month == nextMonth.Month && w.Day >= 1 && w.Day <= lookaheadDays)
+                .Where(w => w.Year == nextMonth.Year && w.Month == nextMonth.Month && w.Day >= 1 && w.Day <= lookaheadDays && !leaving.Contains(w.StaffMemberId))
                 .Select(w => (w.StaffMemberId, Day: days + w.Day)))
             .ToHashSet();
 
@@ -516,6 +523,14 @@ internal sealed class RosterModel
             for (int d = 1; d <= horizon; d++)
             {
                 model.Add(LinearExpr.Sum(shifts.Select(s => x[(staff.Id, d, s)])) == 1);
+            }
+
+            if (leaving.Contains(staff.Id))
+            {
+                for (int d = days + 1; d <= horizon; d++)
+                {
+                    model.Add(x[(staff.Id, d, ShiftCodes.Off)] == 1);
+                }
             }
 
             var workCount = model.NewIntVar(0, days, $"work_count_{staff.Id}");

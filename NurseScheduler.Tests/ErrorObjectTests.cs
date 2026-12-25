@@ -31,6 +31,10 @@ public class ErrorObjectTests
             "근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 저장된 근무표도 읽지 못해 화면을 비웠습니다. (원인: 원본 예외)" },
         { "storage.delete-staff-failed", StorageErrors.DeleteStaffFailed(7, "김수간", Cause),
             "'김수간'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 원본 예외)" },
+        { "settings.save-failed", SettingsErrors.SaveFailed(AppSettings.TableDensityName, Cause),
+            "표 밀도 설정을 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 화면의 값은 바꾸지 않았습니다. (원인: 원본 예외)" },
+        { "settings.invalid-value", SettingsErrors.InvalidValue(AppSettings.WorkersName, ["CPU 작업 수는 1~4 사이여야 합니다(지금 9)."]),
+            "CPU 코어 설정을 저장하지 않았습니다. CPU 작업 수는 1~4 사이여야 합니다(지금 9)." },
         { "file.export-empty", FileErrors.ExportEmpty(), "내보낼 스케줄이 없습니다." },
         { "file.export-write-failed", FileErrors.ExportWriteFailed(@"C:\근무표\5월.xlsx", Cause),
             @"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: C:\근무표\5월.xlsx" },
@@ -91,6 +95,9 @@ public class ErrorObjectTests
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams, savedRosterKept: false),
             "스케줄을 계산하는 동안 직원 정보, 팀이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "staff.max-consecutive-days-out-of-range", StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4), "최대 연속 근무일은 1~4일 사이여야 합니다." },
+        { "staff.not-found", StaffErrors.NotFound(7), "간호사를 찾을 수 없습니다. 다른 곳에서 삭제되었는지 확인해 주세요." },
+        { "staff.last-work-month-invalid", StaffErrors.LastWorkMonthInvalid(7, 2026, 13), "2026년 13월은 마지막 근무 달로 정할 수 없습니다. 1~9999년의 1~12월 중에서 골라 주세요." },
+        { "staff.delete-active", StaffErrors.DeleteActive(7, "김수간"), "'김수간'은(는) 재직 중이라 삭제할 수 없습니다. 먼저 퇴사 처리한 뒤에 삭제해 주세요." },
         { "team.name-missing", TeamErrors.NameMissing(), "팀 이름을 입력해 주세요." },
         { "team.name-too-long", TeamErrors.NameTooLong(31, 30), "팀 이름은 30자 이하여야 합니다." },
         { "team.name-invalid", TeamErrors.NameInvalid(), "팀 이름에는 줄바꿈 같은 제어 문자를 쓸 수 없습니다." },
@@ -112,7 +119,7 @@ public class ErrorObjectTests
     [Fact]
     public void EveryDefinedCode_IsInTheTableAndUnique()
     {
-        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(StaffErrors), typeof(TeamErrors) }
+        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(SettingsErrors), typeof(StaffErrors), typeof(TeamErrors) }
             .SelectMany(t => t.GetFields())
             .Where(f => f.IsLiteral && f.Name.EndsWith("Code"))
             .Select(f => (string)f.GetRawConstantValue()!)

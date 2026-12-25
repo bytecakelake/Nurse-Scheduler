@@ -17,6 +17,7 @@
             </Grid>
         </v:PageFrame.ButtonRow>
 
-        <v:RosterGrid Source="{Binding Grid}" ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}" AutomationProperties.Name="희망 휴무" />
+        <v:RosterGrid Source="{Binding Grid}" Density="{Binding Settings.TableDensity, Converter={x:Static v:TableDensityConverter.Instance}}"
+                      ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}" AutomationProperties.Name="희망 휴무" />
     </v:PageFrame>
 </UserControl>

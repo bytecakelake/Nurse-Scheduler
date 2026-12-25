@@ -5,8 +5,8 @@ using System.Linq;
 namespace NurseScheduler.Models;
 
 /// <summary>
-/// 근무 코드별 색. 사용자가 바꾼 색만 담고, 바꾸지 않은 코드는 화면과 엑셀이 각자의 기본색을 쓴다.
-/// 바꾼 코드는 화면과 엑셀에 같은 색이 적용된다. 값을 바꾸면 새 팔레트를 돌려주는 불변 객체다.
+/// 근무 코드별 색. 사용자가 바꾼 색만 담고, 바꾸지 않은 코드는 기본색을 쓴다.
+/// 화면과 엑셀이 같은 색(기본색과 바꾼 색)을 쓴다. 값을 바꾸면 새 팔레트를 돌려주는 불변 객체다.
 /// </summary>
 public sealed class ShiftPalette
 {
@@ -14,25 +14,15 @@ public sealed class ShiftPalette
     public static readonly IReadOnlyList<string> Codes =
         [ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night, ShiftCodes.Mid, ShiftCodes.Off, ShiftCodes.WantedOff];
 
-    // 화면 기본색. 이전 버전의 Styles/Tokens.axaml 값이다.
-    private static readonly Dictionary<string, RgbColor> ScreenDefaults = new()
+    // 기본색. 화면과 엑셀이 같은 값을 쓴다.
+    private static readonly Dictionary<string, RgbColor> Defaults = new()
     {
-        [ShiftCodes.Day] = new(0xE6, 0xF4, 0xEA),
+        [ShiftCodes.Day] = new(0x4A, 0xDE, 0x80),
         [ShiftCodes.Evening] = new(0xFF, 0x99, 0x00),
         [ShiftCodes.Night] = new(0xFF, 0xFF, 0x00),
         [ShiftCodes.Mid] = new(0x2F, 0x55, 0x97),
         [ShiftCodes.Off] = new(0xEC, 0xED, 0xF2),
-        [ShiftCodes.WantedOff] = new(0xFF, 0xCD, 0xD2),
-    };
-
-    // 엑셀 기본색. docs/requirements.md의 서식 표와 같다. D는 색을 입히지 않는다.
-    private static readonly Dictionary<string, RgbColor> ExcelDefaults = new()
-    {
-        [ShiftCodes.Evening] = new(0xFF, 0x99, 0x00),
-        [ShiftCodes.Night] = new(0xFF, 0xFF, 0x00),
-        [ShiftCodes.Mid] = new(0x2F, 0x55, 0x97),
-        [ShiftCodes.Off] = new(0xD9, 0xD9, 0xD9),
-        [ShiftCodes.WantedOff] = new(0xC6, 0xE0, 0xB4),
+        [ShiftCodes.WantedOff] = new(0xFF, 0x7A, 0xA8),
     };
 
     /// <summary>설정 화면의 견본 색(#RRGGBB)과 한국어 색 이름. 어두운 색과 밝은 색을 고르게 둔다.</summary>
@@ -77,31 +67,17 @@ public sealed class ShiftPalette
         return new ShiftPalette(custom);
     }
 
-    /// <summary>화면에서 코드 칸의 배경색.</summary>
-    public RgbColor Screen(string code) =>
-        _custom.TryGetValue(code, out var color) ? color : ScreenDefaults[code];
+    /// <summary>화면과 엑셀에서 코드 칸의 배경색.</summary>
+    public RgbColor Fill(string code) =>
+        _custom.TryGetValue(code, out var color) ? color : Defaults[code];
 
-    /// <summary>엑셀에서 코드 칸의 채우기 색. 색을 입히지 않으면 null이다.</summary>
-    public RgbColor? ExcelFill(string code) =>
-        _custom.TryGetValue(code, out var color) ? color
-        : ExcelDefaults.TryGetValue(code, out var fallback) ? fallback
-        : null;
+    /// <summary>코드 칸 위의 글자색. 배경과 대비가 높은 쪽(흰색 또는 어두운 색)이며 화면과 엑셀이 같다.</summary>
+    public RgbColor TextColor(string code) => PrefersLightText(code) ? RgbColor.White : RgbColor.DarkText;
 
-    /// <summary>엑셀 글자색. 기본 서식은 M만 흰색이고 나머지는 엑셀의 자동 색을 쓰며(null), 바꾼 색은 대비가 높은 쪽을 쓴다.</summary>
-    public RgbColor? ExcelFont(string code)
-    {
-        if (_custom.TryGetValue(code, out var color))
-        {
-            return color.PrefersLightText ? RgbColor.White : RgbColor.DarkText;
-        }
+    /// <summary>코드 칸 위에 흰 글자와 밝은 표시를 쓸지(어두운 배경) 여부.</summary>
+    public bool PrefersLightText(string code) => Fill(code).PrefersLightText;
 
-        return code == ShiftCodes.Mid ? RgbColor.White : null;
-    }
-
-    /// <summary>화면에서 코드 칸 위에 흰 글자와 밝은 표시를 쓸지(어두운 배경) 여부.</summary>
-    public bool ScreenPrefersLightText(string code) => Screen(code).PrefersLightText;
-
-    /// <summary>화면이나 엑셀에서 색이 같아 구분되지 않는 코드 쌍.</summary>
+    /// <summary>색이 같아 구분되지 않는 코드 쌍.</summary>
     public IReadOnlyList<(string First, string Second)> SameColorPairs()
     {
         var pairs = new List<(string, string)>();
@@ -110,7 +86,7 @@ public sealed class ShiftPalette
             for (int j = i + 1; j < Codes.Count; j++)
             {
                 string a = Codes[i], b = Codes[j];
-                if (Screen(a) == Screen(b) || (ExcelFill(a) is { } fa && fa == ExcelFill(b)))
+                if (Fill(a) == Fill(b))
                 {
                     pairs.Add((a, b));
                 }

@@ -10,7 +10,7 @@ public static class RosterValidator
     public static List<ValidationWarning> ValidateRoster(
         int year,
         int month,
-        IReadOnlyList<StaffMemberEntity> staffMembers,
+        IReadOnlyList<StaffMemberEntity> allStaff,
         IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
         IReadOnlyList<WantedOffEntity>? wantedRequests = null,
         IReadOnlySet<uint>? leaderNightDelegates = null,
@@ -19,6 +19,23 @@ public static class RosterValidator
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);
+
+        // 그 달에 일하는 직원과, 퇴사를 나중에 입력해 더는 일하지 않는데도 근무표에 줄이 남은 직원을 검사한다.
+        // 줄이 남은 직원은 근무표가 저장될 때의 모습대로 세어 가짜 위반이 생기지 않게 하고, 일하지 않는다는 것은 따로 알린다.
+        var staffMembers = StaffRoster.InRoster(allStaff, year, month, assignments.Keys);
+        foreach (var staff in staffMembers.Where(s => !StaffRoster.WorksIn(s, year, month)))
+        {
+            warnings.Add(new ValidationWarning
+            {
+                StaffMemberId = staff.Id,
+                StaffName = staff.Name,
+                RuleName = "퇴사한 직원",
+                Message = $"'{staff.Name}'은(는) {year}년 {month}월에는 퇴사한 직원입니다(마지막 근무 달: {staff.LastWorkMonthLabel}). " +
+                          "저장된 근무표에는 이 직원의 근무가 남아 있으니 새로 만들어 다시 맞춰 주세요.",
+                IsHardViolation = true
+            });
+        }
+
         var staffMap = staffMembers.ToDictionary(s => s.Id);
 
         // 1. 팀별 일일 인원과 M 근무

@@ -31,7 +31,8 @@
         </v:PageFrame.ButtonRow>
 
         <Grid>
-            <v:RosterGrid Source="{Binding Grid}" ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
+            <v:RosterGrid Source="{Binding Grid}" Density="{Binding Settings.TableDensity, Converter={x:Static v:TableDensityConverter.Instance}}"
+                          ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
                           IsVisible="{Binding RosterRows.Count}" AutomationProperties.Name="{Binding RosterTitle}" />
 
             <StackPanel Spacing="8" Width="360" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !RosterRows.Count}">

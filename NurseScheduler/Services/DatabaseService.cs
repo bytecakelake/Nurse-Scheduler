@@ -8,6 +8,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
+using SQLite.Framework.Exceptions;
 using SQLite.Framework.Extensions;
 
 namespace NurseScheduler.Services;
@@ -75,6 +76,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
         _db.Schema.CreateTable<ShiftColorEntity>();
+        _db.Schema.CreateTable<AppSettingEntity>();
         _db.Schema.CreateTable<TeamEntity>();
 
         SeedInitialTeamsIfEmpty();
@@ -131,7 +133,7 @@ public class DatabaseService : IDisposable
         }
     }
 
-    /// <summary>모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
+    /// <summary>퇴사한 직원까지 모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
     public List<StaffMemberEntity> GetAllStaff()
     {
         var teams = GetTeams();
@@ -149,7 +151,11 @@ public class DatabaseService : IDisposable
             .ToList();
     }
 
-    /// <summary>직원을 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
+    /// <summary>그 달에 일하는 직원을 <see cref="GetAllStaff"/>와 같은 순서로 돌려준다.</summary>
+    public List<StaffMemberEntity> GetStaffWorkingIn(int year, int month) =>
+        StaffRoster.WorkingIn(GetAllStaff(), year, month);
+
+    /// <summary>직원을 재직 중으로 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
     public AppError? AddStaff(StaffMemberEntity staff)
     {
         if (!TeamExists(staff.TeamId))
@@ -157,19 +163,69 @@ public class DatabaseService : IDisposable
             return TeamErrors.NotFound(staff.TeamId);
         }
 
+        staff.LastWorkMonth = null;
         _db.Table<StaffMemberEntity>().Add(staff);
         return null;
     }
 
-    /// <summary>직원을 고친다. 팀이 없으면 고치지 않고 오류를 돌려준다.</summary>
+    /// <summary>
+    /// 직원의 이름, 역할, 팀, 최대 연속 근무일만 고친다. 저장된 마지막 근무 달은 건드리지 않는다(<see cref="RetireStaff"/>와 <see cref="ReinstateStaff"/>만 바꾼다).
+    /// 팀이 없거나 직원이 없으면 고치지 않고 오류를 돌려준다.
+    /// </summary>
     public AppError? UpdateStaff(StaffMemberEntity staff)
     {
+        using var transaction = _db.BeginTransaction();
+
         if (!TeamExists(staff.TeamId))
         {
             return TeamErrors.NotFound(staff.TeamId);
         }
 
+        var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
+        if (stored is null)
+        {
+            return StaffErrors.NotFound(staff.Id);
+        }
+
+        stored.Name = staff.Name;
+        stored.Role = staff.Role;
+        stored.TeamId = staff.TeamId;
+        stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
+        _db.Table<StaffMemberEntity>().Update(stored);
+        transaction.Commit();
+        return null;
+    }
+
+    /// <summary>
+    /// 직원을 퇴사 처리한다. 마지막으로 근무하는 달까지 근무표에 들어가고 그다음 달부터 빠진다. 지난 근무표와 희망 휴무는 그대로다.
+    /// 이미 퇴사 처리한 직원은 마지막 근무 달을 바꾼다. 없는 직원이나 올바르지 않은 달이면 바꾸지 않고 오류를 돌려준다.
+    /// </summary>
+    public AppError? RetireStaff(uint id, int lastWorkYear, int lastWorkMonth)
+    {
+        if (!StaffRoster.IsValidMonth(lastWorkYear, lastWorkMonth))
+        {
+            return StaffErrors.LastWorkMonthInvalid(id, lastWorkYear, lastWorkMonth);
+        }
+
+        return ChangeLastWorkMonth(id, StaffRoster.MonthKey(lastWorkYear, lastWorkMonth));
+    }
+
+    /// <summary>퇴사 처리를 되돌려 다시 재직 중으로 둔다. 재직 중인 직원에게는 아무것도 바꾸지 않는다.</summary>
+    public AppError? ReinstateStaff(uint id) => ChangeLastWorkMonth(id, null);
+
+    private AppError? ChangeLastWorkMonth(uint id, int? lastWorkMonth)
+    {
+        using var transaction = _db.BeginTransaction();
+
+        var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
+        if (staff is null)
+        {
+            return StaffErrors.NotFound(id);
+        }
+
+        staff.LastWorkMonth = lastWorkMonth;
         _db.Table<StaffMemberEntity>().Update(staff);
+        transaction.Commit();
         return null;
     }
 
@@ -275,18 +331,25 @@ public class DatabaseService : IDisposable
     }
 
     /// <summary>
-    /// 직원과 그 직원의 희망 휴무, 저장된 모든 달의 근무 기록을 한 트랜잭션으로 지운다.
+    /// 퇴사 처리한 직원과 그 직원의 희망 휴무, 저장된 모든 달의 근무 기록을 한 트랜잭션으로 지운다. 재직 중인 직원은 지우지 않고 오류를 돌려준다.
     /// 도중에 실패하면 아무것도 지워지지 않고 예외가 호출한 쪽으로 전달된다.
     /// </summary>
-    public void DeleteStaff(uint id)
+    public AppError? DeleteStaff(uint id)
     {
         using var transaction = _db.BeginTransaction();
+
+        var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
+        if (staff is { IsRetired: false })
+        {
+            return StaffErrors.DeleteActive(id, staff.Name);
+        }
 
         _db.Table<WantedOffEntity>().Where(w => w.StaffMemberId == id).ExecuteDelete();
         _db.Table<ConfirmedScheduleEntity>().Where(c => c.StaffMemberId == id).ExecuteDelete();
         _db.Table<StaffMemberEntity>().Where(s => s.Id == id).ExecuteDelete();
 
         transaction.Commit();
+        return null;
     }
 
     public List<WantedOffEntity> GetWantedOffs(int year, int month)
@@ -350,6 +413,17 @@ public class DatabaseService : IDisposable
             .ThenBy(c => c.Day)
             .ToList();
     }
+
+    /// <summary>그 직원의 근무 기록이 저장된 달(연 × 100 + 월)을 작은 달부터 돌려준다.</summary>
+    public List<int> GetSavedMonthsOf(uint staffId) =>
+        _db.Table<ConfirmedScheduleEntity>()
+            .Where(c => c.StaffMemberId == staffId)
+            .Select(c => new { c.Year, c.Month })
+            .Distinct()
+            .ToList()
+            .Select(c => StaffRoster.MonthKey(c.Year, c.Month))
+            .Order()
+            .ToList();
 
     public bool HasSavedSchedule(int year, int month)
     {
@@ -420,6 +494,70 @@ public class DatabaseService : IDisposable
         foreach (var item in _db.Table<ShiftColorEntity>().ToList())
         {
             _db.Table<ShiftColorEntity>().Remove(item);
+        }
+    }
+
+    /// <summary>바꾼 앱 설정(이름 → 저장된 글자). 값이 올바른지는 <see cref="AppSettings.FromStored"/>가 확인한다.</summary>
+    public Dictionary<string, string> GetSettings() =>
+        _db.Table<AppSettingEntity>().ToList().ToDictionary(s => s.Name, s => s.Value);
+
+    /// <summary>설정 하나를 저장한다. <paramref name="value"/>가 null이면 저장된 값을 지워 기본값으로 돌린다. 저장소가 거부하면 오류를 돌려준다.</summary>
+    public AppError? SetSetting(string name, string? value)
+    {
+        try
+        {
+            using var transaction = _db.BeginTransaction();
+            WriteSetting(name, value);
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return SettingsErrors.SaveFailed(name, e);
+        }
+    }
+
+    /// <summary>
+    /// 여러 설정을 지워 기본값으로 돌린다. 한 트랜잭션이라 도중에 실패하면 아무것도 바뀌지 않는다.
+    /// 실패 오류는 설정 하나가 아니라 <paramref name="group"/>을 가리킨다.
+    /// </summary>
+    public AppError? ResetSettings(string group, IEnumerable<string> names)
+    {
+        try
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (string name in names)
+            {
+                WriteSetting(name, null);
+            }
+
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return SettingsErrors.SaveFailed(group, e);
+        }
+    }
+
+    private void WriteSetting(string name, string? value)
+    {
+        var existing = _db.Table<AppSettingEntity>().FirstOrDefault(s => s.Name == name);
+        if (value is null)
+        {
+            if (existing != null)
+            {
+                _db.Table<AppSettingEntity>().Remove(existing);
+            }
+        }
+        else if (existing != null)
+        {
+            existing.Value = value;
+            _db.Table<AppSettingEntity>().Update(existing);
+        }
+        else
+        {
+            _db.Table<AppSettingEntity>().Add(new AppSettingEntity { Name = name, Value = value });
         }
     }
 

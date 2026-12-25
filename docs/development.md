@@ -18,7 +18,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r <RID>   # Nati
 NurseScheduler/
   Models/                  도메인 모델
   Services/
-    DatabaseService.cs     SQLite 저장소(직원, 팀, 근무표). 표 만들기와 기본 팀·직원 채우기는 한 트랜잭션
+    DatabaseService.cs     SQLite 저장소(직원, 팀, 근무표, 색, 설정). 표 만들기와 기본 팀·직원 채우기는 한 트랜잭션
     Errors/                오류 객체(AppError)와 기능별 오류 코드
     Logging/               일정량만 보관하는 진단 로그
     Excel/                 월간 근무표 엑셀 입출력
@@ -37,11 +37,13 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 스케줄링 규칙은 Avalonia 화면과 저장 코드에 두지 않습니다. 화면은 상태와 명령만 보여 주고 솔버·저장 규칙을 다시 구현하지 않습니다.
 - 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
 - 만든 근무표는 규칙 검사기를 통과한 것만 저장하고, 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않습니다. 솔버의 중간 결과는 화면에만 보이고 저장하지 않습니다. 근무표 교체는 한 트랜잭션으로 처리합니다.
-- 직원은 팀을 번호(`StaffMemberEntity.TeamId`)로 가리킵니다. 팀 표(`TeamEntity`)는 `DatabaseService`가 처음 열 때 1팀과 2팀으로 채웁니다. 열기는 `BEGIN IMMEDIATE`로 쓰기 잠금을 먼저 잡고 제한 시간까지 기다립니다. 읽다가 쓰기로 올리는 방식은 기다리지 않고 바로 `database is locked`로 실패하므로 바꾸지 않습니다. 팀의 순서는 번호(만든 순서)이고, 팀 번호만으로 입력이 같은지 비교합니다. 이름은 결과와 무관합니다. 팀 이름은 사용자 글자라 로그에 남기지 않고, 엑셀에는 수식이 아닌 문자열 칸으로 씁니다.
+- 퇴사는 직원의 `LastWorkMonth`(연 × 100 + 월, 비어 있으면 재직)로 표현하고, 누가 어느 달에 일하는지는 `Models/StaffRoster`만 정합니다. 직원 목록을 쓰는 새 코드는 `GetAllStaff()`를 그대로 쓰지 않고 `StaffRoster.WorkingIn`(`ScheduleRequest.WorkingStaff`, `DatabaseService.GetStaffWorkingIn`)이나 저장된 줄이 있는 직원까지 담는 `InRoster`를 거칩니다. 엔진의 미리 보는 날은 다음 달에 일하지 않는 직원을 쉬는 것으로 둡니다. 재직 중인 직원의 삭제는 `DatabaseService.DeleteStaff`가 막습니다. 직원 화면도 묻기 전에 같은 오류를 보여 주지만, 규칙은 저장 쪽에서 지킵니다. 마지막 근무 달은 `RetireStaff`와 `ReinstateStaff`만 바꾸며, `AddStaff`와 `UpdateStaff`는 건드리지 않습니다.
+- 직원은 팀을 번호(`StaffMemberEntity.TeamId`)로 가리킵니다. 팀 표(`TeamEntity`)는 `DatabaseService`가 처음 열 때 1팀과 2팀으로 채웁니다. 열기는 `BEGIN IMMEDIATE`로 쓰기 잠금을 먼저 잡고 제한 시간까지 기다립니다. 읽다가 쓰기로 올리는 방식은 기다리지 않고 바로 `database is locked`로 실패하므로 바꾸지 않습니다. 팀의 순서는 번호(만든 순서)이고, 팀 번호만으로 입력이 같은지 비교합니다. 이름은 결과와 무관하므로 계산하는 동안 이름만 바뀌어도 결과를 씁니다. 다만 근무표를 만들지 못했을 때는 이유에 계산을 시작할 때의 이름이 들어 있어, 이름이 바뀌었으면 이유를 보이지 않고 팀이 바뀐 것으로 알립니다. 팀 이름은 사용자 글자라 로그에 남기지 않고, 엑셀에는 수식이 아닌 문자열 칸으로 씁니다.
 - 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
-- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰, `Styles/Controls.axaml`의 컨트롤 템플릿, `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 엑셀도 같은 팔레트를 씁니다.
+- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰, `Styles/Controls.axaml`의 컨트롤 템플릿, `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 화면과 엑셀은 같은 팔레트와 같은 글자색 판단을 쓰며, 기본색을 화면용과 엑셀용으로 나누지 않습니다.
+- 앱 설정(`Models/AppSettings.cs`)은 `AppSettingEntity`에 이름과 글자 값 한 줄씩 저장합니다. 열을 설정마다 두지 않으므로 설정을 더해도 표를 바꾸지 않아 이전 설정 위에 새 설정을 더하는 데 이전 파일 변환이 필요 없고, 알 수 없는 이름은 읽지도 지우지도 않습니다. 바꾸지 않은 설정은 행이 없고, 기본값으로 되돌리면 행을 지웁니다. 읽을 때는 설정마다 따로 해석해 읽을 수 없거나 범위를 벗어난 값만 기본값으로 읽고, 읽다가 저장된 값을 고치지 않습니다. 만들기 설정의 범위는 `CpSatSolverSettings.Validate`가 정하며 설정 쪽에 같은 검사를 다시 쓰지 않습니다. 현재 값은 `SettingsViewModel.Current` 하나이며 `MainViewModel`이 만든 같은 객체를 설정 화면과 `RosterViewModel`이 나눠 씁니다. 만들기는 시작할 때마다 `Current`를 읽고(계산 중에 바뀐 값은 다음 만들기에 적용), 만들 때 이번에만 고른 공정성 수준(`RosterViewModel.OneTimeFairness`)은 그 만들기가 시작하면 비워 저장된 기본값을 바꾸지 않습니다. 표 밀도는 `Current`의 변경 알림으로 화면이 따라갑니다. 만들기 설정은 한 트랜잭션으로 함께 되돌립니다(`ResetGeneration`). 설정을 더할 때는 `AppSettings`에 이름과 읽기·쓰기를 더하고 `AppSettingsTests`에 읽을 수 없는 값의 시험을 더합니다.
 
 ## 화면
 
@@ -84,11 +86,11 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 ## 오류 처리
 
-예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 저장, 파일(엑셀), 근무표 만들기, 직원 등록, 팀 오류가 이 방식입니다.
+예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 저장, 설정, 파일(엑셀), 근무표 만들기, 직원 등록, 팀 오류가 이 방식입니다.
 
 - `AppError`는 코드, 심각도, 화면용 값(`Screen`), 로그용 값(`Log`), 원인 예외(`Cause`)를 담습니다. 코드는 `file.import-empty`처럼 `기능.이름` 꼴의 고정 문자열이고, 한번 정하면 뜻을 바꾸거나 다른 곳에 다시 쓰지 않습니다.
-- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`, `GenerationErrors.cs`, `StaffErrors.cs`, `TeamErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
-- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`, `GenerationErrorTexts.cs`, `StaffErrorTexts.cs`, `TeamErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
+- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `SettingsErrors.cs`, `FileErrors.cs`, `GenerationErrors.cs`, `StaffErrors.cs`, `TeamErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
+- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `SettingsErrorTexts.cs`, `FileErrorTexts.cs`, `GenerationErrorTexts.cs`, `StaffErrorTexts.cs`, `TeamErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
 - 문구는 구체적으로 씁니다. 직원 이름, 날짜, 건수, 경로를 값으로 담아 문구에 그대로 넣습니다. 이름이나 숫자가 빠지지 않는지 테스트로 확인합니다.
 - 화면용 값과 로그용 값을 나눕니다. 로그용 값에는 직원 이름과 팀 이름 대신 ID만 담고 파일 경로는 담지 않습니다. 규칙 검사기의 규칙 이름도 로그에 남으므로 팀 이름을 넣지 않습니다. 예외 메시지에도 경로가 들어갈 수 있으므로, 로그에는 `Cause`의 메시지를 빼고 종류와 HResult, 호출 위치만 남깁니다.
 - 예상한 실패만 오류 객체로 바꿉니다. 파일이 잠겼거나 저장소가 거부한 것처럼 일어날 수 있는 실패가 대상이고, 예상하지 못한 예외는 바꾸지 않고 원본 그대로 둡니다. 어쩔 수 없이 모든 예외를 잡는 곳(근무표 저장, 직원 삭제)은 앱이 멈추지 않게 하려는 것이므로, 오류의 `Cause`에 원본 예외를 담습니다.
@@ -126,6 +128,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 - 빌드와 테스트: 위 명령. 빌드 경고 0을 유지합니다.
 - 솔버를 바꾸면: 역할 제한, 일별 인원, 희망 휴무 우선, 희망 휴무 전날 밤 근무 금지, 월 휴무 균등, 이월, 밤 근무 후 휴무, 근무 전환, 신규 직원 짝, 추가 밤 근무자, 시드 변화, 불가능 진단, 끝나는 이유, 결과 검사 테스트
+- 설정이나 색을 바꾸면: 기본값, 다시 시작 뒤 같은 값, 계산 중에 바꾼 값은 다음 만들기에만 적용, 읽을 수 없는 저장 값(기본값으로 읽고 고치지 않음), 소수점 쉼표 문화권에서도 같은 저장 값, 한꺼번에 되돌리다 실패하면 아무것도 바뀌지 않는지, 저장 실패, 화면과 엑셀의 같은 기본색, 바꾼 색이 남는지, 만들기 설정으로 전달되는지 테스트
 - 화면을 바꾸면: 격자 크기 규칙 시험(목업의 수치와 같은지), 자동 저장, 덮어쓰기 질문과 전월 근무표 없음 질문(취소·실패·멈춤 포함), 직원 삭제 질문, 저장 실패, 다시 열었을 때 저장된 근무표와 경고 테스트
 - 엑셀을 바꾸면: 값, 색상, 집계 행 왕복 테스트
 - 게시나 트리밍에 영향이 있으면: 해당 RID의 NativeAOT 게시. 확인하지 못한 AOT·플랫폼 가정은 따로 알립니다.

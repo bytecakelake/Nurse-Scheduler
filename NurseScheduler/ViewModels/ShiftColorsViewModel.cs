@@ -192,7 +192,7 @@ public partial class ShiftColorRowViewModel : ObservableObject
     /// <summary>입력을 마쳤을 때(포커스를 잃거나 Enter) 반영한다. 색으로 읽을 수 없으면 알리고 현재 색으로 되돌린다. 오류는 그 행을 바꾸거나 다시 입력할 때 지운다.</summary>
     public void CommitHexInput()
     {
-        var current = _owner.Palette.Screen(Code);
+        var current = _owner.Palette.Fill(Code);
         string text = HexInput;
         if (!RgbColor.TryParse(text, out var color))
         {
@@ -231,9 +231,9 @@ public partial class ShiftColorRowViewModel : ObservableObject
 
     internal void Refresh(ShiftPalette palette)
     {
-        var color = palette.Screen(Code);
+        var color = palette.Fill(Code);
         Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
-        UsesLightText = palette.ScreenPrefersLightText(Code);
+        UsesLightText = palette.PrefersLightText(Code);
         IsCustom = palette.IsCustom(Code);
         Show(color);
         foreach (var swatch in Swatches)

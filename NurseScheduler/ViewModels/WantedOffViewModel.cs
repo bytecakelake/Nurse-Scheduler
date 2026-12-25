@@ -109,10 +109,14 @@ public partial class WantedOffViewModel : ViewModelBase
     /// <summary>희망 휴무 격자가 그리는 내용.</summary>
     public WantedOffGridSource Grid { get; }
 
-    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors)
+    /// <summary>앱 설정. 격자의 칸 너비(표 밀도)를 따른다.</summary>
+    internal SettingsViewModel Settings { get; }
+
+    public WantedOffViewModel(DatabaseService databaseService, ShiftColorsViewModel colors, SettingsViewModel settings)
     {
         _databaseService = databaseService;
         Colors = colors;
+        Settings = settings;
         var today = DateTime.Today;
         _selectedYear = today.Year;
         _selectedMonth = today.Month;
@@ -158,9 +162,12 @@ public partial class WantedOffViewModel : ViewModelBase
 
     public void LoadMonth()
     {
-        StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetAllStaff());
+        // 그 달에 일하는 직원만 보인다. 퇴사한 직원의 희망 휴무는 지우지 않고 남겨 둔다.
+        StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetStaffWorkingIn(SelectedYear, SelectedMonth));
+        var shownIds = StaffList.Select(staff => staff.Id).ToHashSet();
         var selectedDays = _databaseService
             .GetWantedOffs(SelectedYear, SelectedMonth)
+            .Where(item => shownIds.Contains(item.StaffMemberId))
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
 
@@ -186,7 +193,8 @@ public partial class WantedOffViewModel : ViewModelBase
 
     private void UpdateSavedStatus()
     {
-        int count = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth).Count;
+        var shownIds = StaffList.Select(staff => staff.Id).ToHashSet();
+        int count = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth).Count(item => shownIds.Contains(item.StaffMemberId));
         StatusMessage = $"{SelectedYear}년 {SelectedMonth}월 희망 휴무 {count}건을 저장했습니다.";
     }
 }

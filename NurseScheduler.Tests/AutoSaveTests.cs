@@ -309,7 +309,7 @@ public class AutoSaveTests : IDisposable
         await TestRosters.WaitUntil(() => vm.IsGenerating);
         if (delete)
         {
-            _db.DeleteStaff(changed.Id); // 그 직원의 저장된 칸도 함께 지워진다.
+            _db.RemoveStaff(changed.Id); // 그 직원의 저장된 칸도 함께 지워진다.
         }
         else
         {
@@ -775,7 +775,7 @@ public class AutoSaveTests : IDisposable
 
         foreach (var member in _db.GetAllStaff().Skip(staffCount))
         {
-            _db.DeleteStaff(member.Id);
+            _db.RemoveStaff(member.Id);
         }
 
         var gen = new ControlledGenerator { Result = Infeasible() };
@@ -836,7 +836,7 @@ public class AutoSaveTests : IDisposable
         Assert.NotEmpty(vm.DiagnosticBottlenecks);
         foreach (var staff in vm.StaffList.Skip(5).ToList())
         {
-            _db.DeleteStaff(staff.Id);
+            _db.RemoveStaff(staff.Id);
         }
 
         vm.LoadStaffAndSetupMonth();
@@ -1281,7 +1281,7 @@ public class AutoSaveTests : IDisposable
         var (vm, _, old) = await WithSavedRosterAsync();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var removed = _db.GetAllStaff().Last(s => s.Role == NurseRole.General);
-        _db.DeleteStaff(removed.Id);
+        _db.RemoveStaff(removed.Id);
         vm.LoadStaffAndSetupMonth();
         Assert.Contains(vm.StaffList, s => s.Id == removed.Id); // 묻는 동안에는 화면을 바꾸지 않는다.
 
@@ -1539,7 +1539,7 @@ public class AutoSaveTests : IDisposable
         var removed = vm.NightDelegateList[1].Staff.Id;
         vm.NightDelegateList[0].IsSelected = false;
         vm.NightDelegateList[1].IsSelected = false;
-        _db.DeleteStaff(removed);
+        _db.RemoveStaff(removed);
         _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
 
         vm.LoadStaffAndSetupMonth();

@@ -35,7 +35,7 @@ public sealed class WantedOffGridSource : RosterGridSource
 
     public override string Code(int row, int day) => IsOn(row, day) ? ShiftCodes.WantedOff : string.Empty;
 
-    public override bool PrefersLightText(string code) => _wantedOff.Colors.Palette.ScreenPrefersLightText(code);
+    public override bool PrefersLightText(string code) => _wantedOff.Colors.Palette.PrefersLightText(code);
 
     public override string AccessibleName(int row, int day) =>
         $"{_wantedOff.WantedOffRows[row].Staff.Name} {day}일 희망 휴무 {(IsOn(row, day) ? "신청함" : "신청 안 함")}";

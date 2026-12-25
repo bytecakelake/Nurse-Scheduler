@@ -283,8 +283,8 @@ public class ExcelServiceTests : IDisposable
             .ToList();
 
         Assert.NotEmpty(cells);
-        // 색을 입혀도 원래 서식(테두리)은 서식 없는 D 칸과 같아야 한다.
-        string? plainBorder = rows[1][header.IndexOf("1일")].Style.Border;
+        // 색을 입혀도 원래 서식(테두리)은 색을 입히지 않은 일별 집계 칸과 같아야 한다.
+        string? plainBorder = rows[1 + Staff.Count][header.IndexOf("1일")].Style.Border;
         Assert.NotNull(plainBorder);
         Assert.All(cells, cell =>
         {
@@ -304,7 +304,7 @@ public class ExcelServiceTests : IDisposable
     }
 
     [Fact]
-    public void Export_HighlightsOffAndWantedOffDifferentlyAndLeavesDayPlain()
+    public void Export_FillsOffAndWantedOffAndDayEachWithTheirOwnColor()
     {
         var (rows, header) = ExportSampleStyled();
         XlsxTestFile.CellStyle Style(int row, int day) => rows[row][header.IndexOf($"{day}일")].Style;
@@ -317,12 +317,12 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(ShiftCodes.Off, rows[1][header.IndexOf("3일")].Text);
         Assert.Equal(ShiftCodes.WantedOff, rows[2][header.IndexOf("4일")].Text);
 
-        Assert.Null(day.FillArgb);
+        Assert.Equal("FF4ADE80", day.FillArgb);
         Assert.False(day.Bold);
-        Assert.NotNull(off.FillArgb);
-        Assert.NotNull(wanted.FillArgb);
-        Assert.NotEqual(off.FillArgb, wanted.FillArgb);
+        Assert.Equal("FFECEDF2", off.FillArgb);
+        Assert.Equal("FFFF7AA8", wanted.FillArgb);
         string[] shiftFills = ["FFFF9900", "FFFFFF00", "FF2F5597"];
+        Assert.DoesNotContain(day.FillArgb, shiftFills);
         Assert.DoesNotContain(off.FillArgb, shiftFills);
         Assert.DoesNotContain(wanted.FillArgb, shiftFills);
         Assert.Equal(day.Border, off.Border);

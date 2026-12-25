@@ -26,6 +26,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
+    public SettingsViewModel SettingsVm { get; }
     public UpdateViewModel UpdateVm { get; }
     public ShiftColorsViewModel ColorsVm => RosterVm.Colors;
 
@@ -60,8 +61,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _databaseService = databaseService;
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
-        RosterVm = new RosterViewModel(_databaseService, Prompt, log);
-        WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors);
+        SettingsVm = new SettingsViewModel(_databaseService, log);
+        RosterVm = new RosterViewModel(_databaseService, Prompt, log, SettingsVm);
+        WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
     }
 
     [RelayCommand]
