@@ -21,7 +21,7 @@ public class RosterInfoTests : IDisposable
     public RosterInfoTests()
     {
         Directory.CreateDirectory(_directory);
-        _db = new DatabaseService(Path.Combine(_directory, "info.db"));
+        _db = TestRosters.OpenWithStaff(Path.Combine(_directory, "info.db"));
     }
 
     public void Dispose()
