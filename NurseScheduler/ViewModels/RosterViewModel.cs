@@ -141,7 +141,7 @@ public partial class RosterViewModel : ViewModelBase
                 ReloadDeferred();
             }
         };
-        Colors = new ShiftColorsViewModel(databaseService);
+        Colors = new ShiftColorsViewModel(databaseService, _log);
         Grid = new ScheduleGridSource(this);
         _excelService = excelService ?? new RosterExcelService();
 

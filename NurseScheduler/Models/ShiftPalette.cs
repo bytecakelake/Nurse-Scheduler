@@ -28,8 +28,9 @@ public sealed class ShiftPalette
     /// <summary>설정 화면의 견본 색(#RRGGBB)과 한국어 색 이름. 어두운 색과 밝은 색을 고르게 둔다.</summary>
     public static readonly IReadOnlyList<(string Hex, string Name)> Swatches =
     [
-        ("#E53935", "빨강"), ("#FB8C00", "주황"), ("#FDD835", "노랑"), ("#43A047", "초록"), ("#00897B", "청록"), ("#1E88E5", "파랑"),
-        ("#3949AB", "남색"), ("#8E24AA", "보라"), ("#F8BBD0", "연분홍"), ("#C6E0B4", "연두"), ("#BBDEFB", "연파랑"), ("#D9D9D9", "회색"),
+        // 앞의 여섯은 기본색이라, 바꾼 색을 하나씩 되돌릴 수도 있다.
+        ("#4ADE80", "초록"), ("#FF9900", "주황"), ("#FFFF00", "노랑"), ("#2F5597", "남색"), ("#ECEDF2", "회색"), ("#FF7AA8", "분홍"),
+        ("#E53935", "빨강"), ("#00897B", "청록"), ("#1E88E5", "파랑"), ("#8E24AA", "보라"), ("#C6E0B4", "연두"), ("#BBDEFB", "연파랑"),
     ];
 
     public static ShiftPalette Default { get; } = new(new Dictionary<string, RgbColor>());

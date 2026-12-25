@@ -32,13 +32,13 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Classes="bar" Classes.current="{Binding IsRosterMenu}" Command="{Binding ShowRosterCommand}" AutomationProperties.Name="근무표">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarMonth}" Width="18" Height="18" />
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.CalendarBlankOutline}" Width="18" Height="18" />
                                 <TextBlock Text="근무표" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Classes="bar" Classes.current="{Binding IsStaffMenu}" Command="{Binding ShowStaffCommand}" AutomationProperties.Name="직원">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AccountGroup}" Width="18" Height="18" />
+                                <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.AccountMultipleOutline}" Width="18" Height="18" />
                                 <TextBlock Text="직원" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
@@ -55,11 +55,11 @@
             <v:UpdateBanner Grid.Row="1" DataContext="{Binding UpdateVm}" />
 
             <!-- 대화상자가 떠 있는 동안에는 화면 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
-            <Carousel Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
+            <Carousel x:Name="PageCarousel" Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
                 <v:RosterPage DataContext="{Binding RosterVm}" />
                 <v:WantedOffPage DataContext="{Binding WantedOffVm}" />
                 <v:StaffPage x:Name="StaffPageView" DataContext="{Binding StaffManagementVm}" />
-                <v:SettingsPage DataContext="{Binding ColorsVm}" />
+                <v:SettingsPage DataContext="{Binding SettingsPageVm}" />
             </Carousel>
 
             <v:PromptDialog x:Name="PromptDialogView" Grid.RowSpan="3" DataContext="{Binding Prompt}" />
