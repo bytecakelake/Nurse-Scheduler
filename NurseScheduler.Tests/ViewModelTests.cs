@@ -474,7 +474,7 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.IsStateNone);
         Assert.Equal("생성하기", vm.GenerateLabel);
         Assert.Equal("2026년 6월 근무표", vm.RosterTitle);
-        Assert.Contains("6월 근무표가 없습니다", vm.StatusMessage);
+        Assert.Equal("근무표 없음", vm.StateText);
         Assert.False(vm.HasError);
     }
 
@@ -579,7 +579,7 @@ public class ViewModelTests : IDisposable
         {
             // 내보낸 파일을 불러와 화면에 근무표를 채운다.
             new Services.Excel.RosterExcelService().ExportScheduleToExcel(source, 2026, 5, vm.StaffList, new Dictionary<uint, Dictionary<int, string>>());
-            await vm.ImportFromExcelCommand.ExecuteAsync(source);
+            await TestRosters.ImportAsync(vm, source, accept: true);
             Assert.NotEmpty(vm.RosterRows);
 
             // 폴더가 이미 있는 경로로는 저장할 수 없다.
