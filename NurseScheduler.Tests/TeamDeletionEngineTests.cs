@@ -207,6 +207,114 @@ public class TeamDeletionEngineTests
         Assert.Contains("지난 근무표는 그대로 남습니다", issue);
     }
 
+    // 같은 이름의 팀(소아과)이 둘: 하나는 지웠지만 직원 둘이 이번 달에도 일하고, 하나는 새로 만든 팀이다.
+    private static (ScheduleRequest Request, TeamEntity Deleted, TeamEntity Live) SameNamePair(int month = 2)
+    {
+        var staff = Staff(4, 5);
+        foreach (var member in staff.Where(s => s.TeamId == 3))
+        {
+            member.LastWorkMonth = member.Id <= 13 ? 202601 : 202602; // 셋은 1월에 그만두고 둘만 2월까지 일한다.
+        }
+
+        var deleted = Team(3, deleted: true);
+        var live = Team(4);
+        return (Request(2026, month, staff, Team(1), Team(2), deleted, live), deleted, live);
+    }
+
+    [Fact]
+    public void Label_AddsTheDeletedMarkOnlyWhenAnotherTeamOfTheListHasTheSameName()
+    {
+        var (request, deleted, live) = SameNamePair();
+        var monthTeams = request.MonthTeams;
+
+        Assert.Equal("소아과(삭제한 팀)", TeamRoster.Label(deleted, monthTeams));
+        Assert.Equal("소아과", TeamRoster.Label(live, monthTeams));
+        Assert.Equal("내과", TeamRoster.Label(Team(1), monthTeams));
+        Assert.Equal("소아과", TeamRoster.Label(deleted, [Team(1), deleted]));
+    }
+
+    [Fact]
+    public void PreCheck_TwoTeamsOfTheSameName_TellTheDeletedOneApart()
+    {
+        var (request, _, _) = SameNamePair();
+
+        var (isValid, issues) = InfeasibilityDiagnostics.PreValidate(request);
+
+        Assert.False(isValid);
+        Assert.Contains(issues, issue => issue.StartsWith("[소아과(삭제한 팀) 인력 부족] 소아과(삭제한 팀)에는") && issue.Contains("현재 2명"));
+        Assert.DoesNotContain(issues, issue => issue.Contains("[소아과 "));
+    }
+
+    [Fact]
+    public void Validator_TwoTeamsOfTheSameName_TellTheDeletedOneApart()
+    {
+        var staff = Staff(4, 5);
+        foreach (var member in staff.Where(s => s.TeamId == 3))
+        {
+            member.LastWorkMonth = 202602;
+        }
+
+        var teams = new[] { Team(1), Team(2), Team(3, deleted: true), Team(4) };
+        var assignments = staff.ToDictionary(s => s.Id, _ => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
+        assignments[staff.First(s => s.TeamId == 3).Id][1] = "D";
+        assignments[staff.First(s => s.TeamId == 4).Id][1] = "D";
+
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
+
+        var deletedTeamDay = warnings.Where(w => w.RuleName == "팀 일일 근무 인원" && w.Day == 1).Select(w => w.Message).ToList();
+        Assert.Contains(deletedTeamDay, m => m.Contains("1일 소아과(삭제한 팀) 근무 인원"));
+        Assert.Contains(deletedTeamDay, m => m.Contains("1일 소아과 근무 인원"));
+    }
+
+    // 지운 팀으로는 직원을 옮길 수 없으므로 "이 팀으로 옮기라"는 안내를 하지 않는다. 안내한 해결 방법은 저장소에서 실제로 되어야 한다(TeamDeletionRosterTests).
+    [Fact]
+    public void PreCheck_ADeletedTeamWithTooFewWorkingPeople_DoesNotSuggestMovingPeopleIntoIt()
+    {
+        var (request, _, _) = SameNamePair();
+
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(request).Issues, i => i.StartsWith("[소아과(삭제한 팀)"));
+
+        Assert.Contains("이 팀은 삭제했지만 이번 달에도 일하는 직원이 있습니다", issue);
+        Assert.Contains("다른 팀으로 옮기거나", issue);
+        Assert.Contains("마지막 근무 달을 이번 달보다 앞으로", issue);
+        Assert.Contains("퇴사를 취소해", issue);
+        Assert.DoesNotContain("이 팀으로 옮기거나", issue);
+        Assert.DoesNotContain("다른 팀에서 옮겨", issue);
+    }
+
+    // 매일 3명 근무에 못 미치지만 3명 이상인 지운 팀(연속 근무 제한으로 근무량이 모자람)도 같은 안내를 받는다.
+    [Fact]
+    public void PreCheck_ADeletedTeamWithoutEnoughCapacity_GetsTheSameAdvice()
+    {
+        var staff = Staff(3, 3);
+        foreach (var member in staff.Where(s => s.TeamId == 3))
+        {
+            member.LastWorkMonth = 202602;
+            member.MaxConsecutiveDays = 1;
+        }
+
+        var (_, issues) = InfeasibilityDiagnostics.PreValidate(Request(2026, 2, staff, Team(1), Team(2), Team(3, deleted: true)));
+
+        var issue = Assert.Single(issues, i => i.StartsWith("[소아과 근무 인원 부족]"));
+        Assert.Contains("이 팀은 삭제했지만 이번 달에도 일하는 직원이 있습니다", issue);
+        Assert.DoesNotContain("다른 팀에서 옮겨", issue);
+    }
+
+    // ── 공정성 허용치 ──────────────────────────────────────────────────────
+
+    // 일하는 직원이 없는 지운 팀을 세면 필요한 근무가 늘어 허용치가 31로 커지고, 일찍 멈춰도 공정성을 잃지 않는다는 약속이 깨진다.
+    [Fact]
+    public void FairnessSafeGap_UsesOnlyTheTeamsOfTheMonth()
+    {
+        var staff = Staff(3, 6, lastWorkOfThird: 202512);
+        var withDeleted = Request(2026, 1, staff, Team(1), Team(2), Team(3, deleted: true));
+        var without = Request(2026, 1, staff, Team(1), Team(2));
+
+        Assert.Equal(12, withDeleted.WorkingStaff.Count);
+        Assert.Equal(CpSatSchedulerEngine.FairnessSafeGap(without), CpSatSchedulerEngine.FairnessSafeGap(withDeleted));
+        Assert.Equal(19, CpSatSchedulerEngine.FairnessSafeGap(withDeleted));
+    }
+
     // ── 다음 달 미리 보기 ──────────────────────────────────────────────────
 
     private static (CpSolverStatus Status, RosterModel Model, CpSolver Solver) SolveWithLookahead(ScheduleRequest request)

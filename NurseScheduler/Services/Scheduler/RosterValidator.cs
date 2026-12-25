@@ -79,7 +79,7 @@ public static class RosterValidator
                     {
                         Day = day,
                         RuleName = "팀 일일 근무 인원",
-                        Message = $"{day}일 {team.Name} 근무 인원이 맞지 않습니다(낮 {d}명, 저녁 {e}명, 밤 {n}명). 각 1명이어야 합니다.",
+                        Message = $"{day}일 {TeamRoster.Label(team, teams)} 근무 인원이 맞지 않습니다(낮 {d}명, 저녁 {e}명, 밤 {n}명). 각 1명이어야 합니다.",
                         IsHardViolation = true
                     });
                 }
@@ -488,5 +488,5 @@ public static class RosterValidator
     }
 
     private static string TeamNameOf(IReadOnlyList<TeamEntity> teams, StaffMemberEntity staff) =>
-        teams.First(t => t.Id == staff.TeamId).Name;
+        TeamRoster.Label(teams.First(t => t.Id == staff.TeamId), teams);
 }

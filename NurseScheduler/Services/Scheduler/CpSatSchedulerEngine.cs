@@ -126,11 +126,7 @@ public class CpSatSchedulerEngine
         var built = fairness;
 
         var working = request.WorkingStaff;
-        int teamCount = request.MonthTeams.Count;
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, working.Count, teamCount);
-        int fairnessSafeGap = CpSatSolverSettings.ComputeFairnessSafeGap(
-            built.DaysInMonth, working.Count, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
-            minimumOffDays, maximumOffDays);
+        int fairnessSafeGap = FairnessSafeGap(request);
         var solver = new CpSolver
         {
             StringParameters = CpSatSolverSettings.BuildFairness(
@@ -176,6 +172,20 @@ public class CpSatSchedulerEngine
         result.IsOptimal = result.StopReason == ScheduleStopReason.ProvenFairest;
         result.StoppedByUser = result.StopReason == ScheduleStopReason.StoppedByUser;
         return Verify(result, request);
+    }
+
+    /// <summary>
+    /// 공정성 단계가 일찍 멈춰도 공정성을 잃지 않는 격차. 팀 수는 그 달의 팀이어야 한다:
+    /// 일하는 직원이 없는 지운 팀까지 세면 필요한 근무가 늘어 허용치가 커지고 공정성을 잃는다.
+    /// </summary>
+    internal static int FairnessSafeGap(ScheduleRequest request)
+    {
+        int teamCount = request.MonthTeams.Count;
+        int staffCount = request.WorkingStaff.Count;
+        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, staffCount, teamCount);
+        return CpSatSolverSettings.ComputeFairnessSafeGap(
+            DateTime.DaysInMonth(request.Year, request.Month), staffCount, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
+            minimumOffDays, maximumOffDays);
     }
 
     /// <summary>

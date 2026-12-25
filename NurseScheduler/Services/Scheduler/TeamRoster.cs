@@ -27,4 +27,11 @@ internal static class TeamRoster
 
         return result;
     }
+
+    /// <summary>
+    /// 사람이 읽는 글에 쓸 팀 이름. 지운 팀의 이름을 같은 목록의 다른 팀이 쓰고 있으면 `내과(삭제한 팀)`으로 구별하고, 그 밖에는 이름 그대로다.
+    /// <paramref name="teams"/>는 글이 다루는 범위의 팀이다(근무표는 그 달의 팀). 엑셀은 이 이름을 쓰지 않고 팀 이름 그대로 쓴다.
+    /// </summary>
+    public static string Label(TeamEntity team, IEnumerable<TeamEntity> teams) =>
+        team.IsDeleted && teams.Any(t => t.Id != team.Id && t.Name == team.Name) ? $"{team.Name}(삭제한 팀)" : team.Name;
 }
