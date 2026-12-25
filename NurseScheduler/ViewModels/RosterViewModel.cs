@@ -136,6 +136,9 @@ public partial class RosterViewModel : ViewModelBase
     private readonly RosterExcelService _excelService;
     private readonly DiagnosticLog _log;
 
+    // 시작할 때 읽은 설정. 설정 화면에서 바꾼 값은 앱을 다시 시작해야 적용된다.
+    private readonly AppSettings _settings;
+
     public RosterViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null)
         : this(databaseService, new CpSatSchedulerEngine().GenerateSchedule, prompt: prompt, log: log)
     {
@@ -154,6 +157,8 @@ public partial class RosterViewModel : ViewModelBase
     {
         _databaseService = databaseService;
         _log = log ?? DiagnosticLog.Off;
+        _settings = AppSettings.FromStored(databaseService.GetSettings(), Environment.ProcessorCount);
+        _fairnessEffort = _settings.DefaultFairness;
         _generate = generate;
         Prompt = prompt ?? new PromptViewModel();
         Prompt.PropertyChanged += (_, e) =>
@@ -226,6 +231,11 @@ public partial class RosterViewModel : ViewModelBase
         ? $"지금 보이는 근무표는 {ShownYear}년 {ShownMonth}월입니다. {SelectedYear}년 {SelectedMonth}월을 보려면 다시 불러오기, 새로 만들려면 '스케줄 만들기'를 누르세요."
         : string.Empty;
 
+    // 이번에 만들 때만 쓰는 공정성 단계. 저장된 기본값에서 시작하고 바꿔도 저장된 기본값은 바뀌지 않는다.
+    [ObservableProperty]
+    private FairnessEffort _fairnessEffort;
+
+    // 설정에 고정 시드가 있으면 그 값을 쓰고(CpSatSolverSettings.ResolveSeed), 없으면 만들 때마다 새로 정한다.
     [ObservableProperty]
     private int _randomSeed = CreateSeed();
 
@@ -543,7 +553,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         IsGenerating = true;
-        RandomSeed = CreateSeed();
+        RandomSeed = _settings.FixedSeed ?? CreateSeed();
         SetStatus("스케줄을 계산하는 중입니다...");
         ValidationWarnings.Clear();
 
@@ -556,7 +566,8 @@ public partial class RosterViewModel : ViewModelBase
             WantedRequests = GetWantedOffsWithNextMonth(year, month),
             LeaderNightDelegates = SelectedNightDelegateIds(),
             Carryover = _databaseService.GetCarryover(year, month, staff),
-            RandomSeed = RandomSeed
+            RandomSeed = RandomSeed,
+            Options = _settings.ToGenerationOptions(FairnessEffort)
         };
 
         using var cts = new CancellationTokenSource();

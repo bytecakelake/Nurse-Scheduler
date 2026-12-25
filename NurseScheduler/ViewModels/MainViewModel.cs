@@ -17,6 +17,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
     public WantedOffViewModel WantedOffVm { get; }
+    public SettingsViewModel SettingsVm { get; }
     public UpdateViewModel UpdateVm { get; }
     public ShiftColorsViewModel ColorsVm => RosterVm.Colors;
 
@@ -52,6 +53,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
         RosterVm = new RosterViewModel(_databaseService, Prompt, log);
         WantedOffVm = new WantedOffViewModel(_databaseService);
+        SettingsVm = new SettingsViewModel(_databaseService, log);
     }
 
     [RelayCommand]

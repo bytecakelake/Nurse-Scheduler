@@ -354,6 +354,22 @@ public class ValidationWarning
     public bool IsHardViolation { get; set; }
 }
 
+/// <summary>바꾼 앱 설정 하나. 이름과 글자 값만 담아 설정을 더해도 표를 바꾸지 않는다. 바꾸지 않은 설정은 행이 없다.</summary>
+public class AppSettingEntity
+{
+    [Key]
+    [AutoIncrement]
+    public uint Id { get; set; }
+
+    [Required]
+    [Indexed(IsUnique = true)]
+    public required string Name { get; set; }
+
+    /// <summary>글자로 저장한 값. 읽을 수 없는 값이 들어 있어도 앱은 그 설정만 기본값으로 연다.</summary>
+    [Required]
+    public required string Value { get; set; }
+}
+
 /// <summary>사용자가 바꾼 근무 코드 색. 바꾸지 않은 코드는 행이 없다.</summary>
 public class ShiftColorEntity
 {

@@ -75,6 +75,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
         _db.Schema.CreateTable<ShiftColorEntity>();
+        _db.Schema.CreateTable<AppSettingEntity>();
         _db.Schema.CreateTable<TeamEntity>();
 
         SeedInitialTeamsIfEmpty();
@@ -420,6 +421,69 @@ public class DatabaseService : IDisposable
         foreach (var item in _db.Table<ShiftColorEntity>().ToList())
         {
             _db.Table<ShiftColorEntity>().Remove(item);
+        }
+    }
+
+    /// <summary>바꾼 앱 설정(이름 → 저장된 글자). 값이 올바른지는 <see cref="AppSettings.FromStored"/>가 확인한다.</summary>
+    public Dictionary<string, string> GetSettings() =>
+        _db.Table<AppSettingEntity>().ToList().ToDictionary(s => s.Name, s => s.Value);
+
+    /// <summary>설정 하나를 저장한다. <paramref name="value"/>가 null이면 저장된 값을 지워 기본값으로 돌린다. 저장소가 거부하면 오류를 돌려준다.</summary>
+    public AppError? SetSetting(string name, string? value)
+    {
+        try
+        {
+            using var transaction = _db.BeginTransaction();
+            WriteSetting(name, value);
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return SettingsErrors.SaveFailed(name, e);
+        }
+    }
+
+    /// <summary>여러 설정을 지워 기본값으로 돌린다. 한 트랜잭션이라 도중에 실패하면 아무것도 바뀌지 않는다.</summary>
+    public AppError? ResetSettings(IEnumerable<string> names)
+    {
+        string current = string.Empty;
+        try
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (string name in names)
+            {
+                current = name;
+                WriteSetting(name, null);
+            }
+
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return SettingsErrors.SaveFailed(current, e);
+        }
+    }
+
+    private void WriteSetting(string name, string? value)
+    {
+        var existing = _db.Table<AppSettingEntity>().FirstOrDefault(s => s.Name == name);
+        if (value is null)
+        {
+            if (existing != null)
+            {
+                _db.Table<AppSettingEntity>().Remove(existing);
+            }
+        }
+        else if (existing != null)
+        {
+            existing.Value = value;
+            _db.Table<AppSettingEntity>().Update(existing);
+        }
+        else
+        {
+            _db.Table<AppSettingEntity>().Add(new AppSettingEntity { Name = name, Value = value });
         }
     }
 
