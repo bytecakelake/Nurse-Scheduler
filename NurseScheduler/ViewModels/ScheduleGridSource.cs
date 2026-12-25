@@ -22,7 +22,7 @@ public sealed class ScheduleGridSource : RosterGridSource
     {
         _roster = roster;
         Watch(roster, nameof(RosterViewModel.RosterRows), nameof(RosterViewModel.ShownYear), nameof(RosterViewModel.ShownMonth),
-            nameof(RosterViewModel.ValidationWarnings), nameof(RosterViewModel.Teams));
+            nameof(RosterViewModel.ValidationWarnings));
         roster.Colors.PaletteChanged += RaiseChanged;
     }
 

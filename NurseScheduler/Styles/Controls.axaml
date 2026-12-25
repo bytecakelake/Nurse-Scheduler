@@ -1,6 +1,7 @@
 <!--
   플랫 컨트롤 템플릿. Material 테마의 그림자와 물결 효과 없이 면의 색만 바꾼다.
   종류는 클래스로 고른다. 버튼: pri(주요) del(삭제) warn(주의) txt(글자만) sm(작게) st(상태).
+  선택 상자와 스크롤 막대는 모든 컨트롤에 적용하고, 입력칸은 TextBox.flat이다.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -189,43 +190,6 @@
         </Style>
     </ControlTheme>
 
-    <!-- 선택지 하나가 눌린 채로 있는 묶음(segmented choice). 묶음 상자는 Border.seg -->
-    <ControlTheme x:Key="SegmentOptionTheme" TargetType="RadioButton">
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
-        <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
-        <Setter Property="Padding" Value="16,0" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Template">
-            <ControlTemplate>
-                <Panel>
-                    <ContentPresenter x:Name="PART_ContentPresenter"
-                                      Background="{TemplateBinding Background}"
-                                      Foreground="{TemplateBinding Foreground}"
-                                      Padding="{TemplateBinding Padding}"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                      FontWeight="{TemplateBinding FontWeight}" />
-                    <Border x:Name="PART_Focus" BorderThickness="3" BorderBrush="Transparent" IsHitTestVisible="False" />
-                </Panel>
-            </ControlTemplate>
-        </Setter>
-        <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
-        </Style>
-        <Style Selector="^:checked /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}" />
-            <Setter Property="FontWeight" Value="Bold" />
-        </Style>
-        <Style Selector="^:focus-visible /template/ Border#PART_Focus">
-            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
-        </Style>
-    </ControlTheme>
-
     <!-- 입력칸: 면의 색만 있고 모서리가 4픽셀 둥글다. 포커스는 3픽셀 테두리로 보인다. -->
     <ControlTheme x:Key="FlatTextBoxTheme" TargetType="TextBox">
         <Setter Property="Background" Value="{DynamicResource FillBrush}" />
@@ -267,9 +231,74 @@
         <Style Selector="^:focus /template/ Border#PART_Focus">
             <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         </Style>
-        <Style Selector="^.invalid /template/ Border#PART_Focus">
-            <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
+    </ControlTheme>
+
+    <!-- 선택 상자: 입력칸과 같은 면의 색과 4픽셀 모서리이고, 목록은 1픽셀 선으로만 구분한다. -->
+    <ControlTheme x:Key="FlatComboBoxTheme" TargetType="ComboBox">
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+        <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+        <Setter Property="Padding" Value="12,0,0,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+        <Setter Property="MaxDropDownHeight" Value="320" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Panel>
+                    <Border x:Name="PART_Background" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <ContentPresenter x:Name="PART_SelectionBox" Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding ItemTemplate}" Padding="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="▾" Margin="8,0,12,0" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" />
+                    </Grid>
+                    <Border x:Name="PART_Focus" BorderThickness="3" BorderBrush="Transparent"
+                            CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+                    <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                           MaxHeight="{TemplateBinding MaxDropDownHeight}" PlacementTarget="{TemplateBinding}"
+                           Placement="BottomEdgeAlignedLeft" IsLightDismissEnabled="True" WindowManagerAddShadowHint="False">
+                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="1">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                            </ScrollViewer>
+                        </Border>
+                    </Popup>
+                </Panel>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#PART_Background">
+            <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+        </Style>
+        <Style Selector="^:disabled /template/ Border#PART_Background">
+            <Setter Property="Background" Value="{DynamicResource DisabledFillBrush}" />
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="FlatComboBoxItemTheme" TargetType="ComboBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+        <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter x:Name="PART_ContentPresenter" Background="Transparent" Foreground="{TemplateBinding Foreground}"
+                                  Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        </Style>
+        <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
         </Style>
     </ControlTheme>
 

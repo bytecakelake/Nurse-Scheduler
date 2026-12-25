@@ -3,18 +3,18 @@
              xmlns:vm="using:NurseScheduler.ViewModels"
              xmlns:m="using:NurseScheduler.Models"
              xmlns:v="using:NurseScheduler.Views"
-             xmlns:mi="using:Material.Icons.Avalonia"
-             xmlns:icons="using:Material.Icons"
              x:Class="NurseScheduler.Views.WantedOffPage"
              x:DataType="vm:WantedOffViewModel">
     <v:PageFrame>
         <v:PageFrame.ButtonRow>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,8" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*" Margin="12,8" VerticalAlignment="Center">
                 <Button Classes="sm" Content="← 이전으로" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowRosterCommand}" />
-                <v:MonthPicker Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}" />
-                <TextBlock Classes="title" Text="희망 휴무" Margin="8,0,0,0" VerticalAlignment="Center" />
-                <TextBlock Classes="sub" Text="{Binding StatusMessage}" TextWrapping="NoWrap" VerticalAlignment="Center" />
-            </StackPanel>
+                <v:MonthPicker Grid.Column="1" Margin="8,0,0,0" Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}" />
+                <TextBlock Grid.Column="2" Classes="title" Text="희망 휴무" Margin="16,0,0,0" VerticalAlignment="Center" />
+                <!-- 긴 안내는 자리가 모자라면 말줄임표로 줄이고, 마우스를 올리면 전부 보인다. -->
+                <TextBlock Grid.Column="3" Classes="sub" Text="{Binding StatusMessage}" Margin="8,0,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" ToolTip.Tip="{Binding StatusMessage}" />
+            </Grid>
         </v:PageFrame.ButtonRow>
 
         <v:RosterGrid Source="{Binding Grid}" ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}" AutomationProperties.Name="희망 휴무" />

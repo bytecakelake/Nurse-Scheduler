@@ -41,14 +41,14 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
-- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰과 `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 엑셀도 같은 팔레트를 씁니다.
+- 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰, `Styles/Controls.axaml`의 컨트롤 템플릿, `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 엑셀도 같은 팔레트를 씁니다.
 
 ## 화면
 
 - `MainWindow`는 위쪽 메뉴, 업데이트 알림, 쪽, 질문 대화상자를 묶을 뿐이고 쪽과 대화상자는 `Views/`의 UserControl 하나씩입니다. 쪽의 로직은 뷰모델에 두고, 화면 배치 계산은 Avalonia에 의존하지 않는 정적 클래스(`RosterGridLayout`, `WindowSizing`, `MonthStep`)에 두어 단위 테스트로 확인합니다.
 - 모든 쪽은 `PageFrame`(버튼 줄, 내용, 12칸 중 3칸의 옆 창)을 씁니다. 옆 창은 `IsSidePanelOpen`으로 켜고 끄며, 열어도 내용의 크기 규칙은 닫은 너비로 계산합니다.
 - 창 크기와 최소 크기는 `WindowSizing`이 정하고, 최소 창보다 작으면 `MinSizeScaler`가 배치는 최소 크기로 두고 내용만 같은 비율로 줄입니다.
-- 근무표와 희망 휴무는 `RosterGrid` 하나를 씁니다. 칸마다 컨트롤을 만들면 45명 × 31일에서 배치와 스크롤이 느려지므로 보이는 칸만 `Render`에서 직접 그리고, 이름·날짜·일별 인원은 스크롤 위치와 상관없이 같은 자리에 그립니다. 격자에 넣는 내용은 `RosterGridSource`를 상속한 `ScheduleGridSource`(근무표)와 `WantedOffGridSource`(희망 휴무)가 담고, 격자는 뷰모델과 저장소를 모릅니다. 칸 안의 글자, 줄, 강조는 `Styles/Tokens.axaml`의 토큰을 자원에서 읽습니다.
+- 근무표와 희망 휴무는 `RosterGrid` 하나를 씁니다. 칸마다 컨트롤을 만들면 45명 × 31일에서 배치와 스크롤이 느려지므로 보이는 칸만 `Render`에서 직접 그리고, 이름·날짜·일별 인원은 스크롤 위치와 상관없이 같은 자리에 그립니다. 격자에 넣는 내용은 `RosterGridSource`를 상속한 `ScheduleGridSource`(근무표)와 `WantedOffGridSource`(희망 휴무)가 담고, 격자는 뷰모델과 저장소를 모릅니다. 길이와 스크롤 위치는 장치 픽셀 정수로 다루고 그릴 때만 장치 독립 픽셀로 바꾸므로, 배율이 100%가 아니어도 칸과 줄이 장치 픽셀에 맞습니다(계산은 `RosterGridLayout`). 칸 안의 글자, 줄, 강조는 `Styles/Tokens.axaml`의 토큰을 자원에서 읽습니다.
 - 격자는 칸마다 접근성 노드를 만들지 않습니다. 대신 키보드로 옮긴 칸의 이름(직원, 날짜, 근무 뜻, 규칙 위반 여부)을 격자의 이름으로 알립니다.
 - 새 버튼은 `Styles/Controls.axaml`의 플랫 템플릿 종류(`pri`, `del`, `warn`, `txt`, `sm`, `st`, `icon`)로 고르고, Material 테마의 버튼 템플릿을 쓰지 않습니다.
 

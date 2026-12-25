@@ -20,8 +20,11 @@
     <Style Selector="ScrollBar">
         <Setter Property="Theme" Value="{StaticResource FlatScrollBarTheme}" />
     </Style>
-    <Style Selector="RadioButton.seg">
-        <Setter Property="Theme" Value="{StaticResource SegmentOptionTheme}" />
+    <Style Selector="ComboBox">
+        <Setter Property="Theme" Value="{StaticResource FlatComboBoxTheme}" />
+    </Style>
+    <Style Selector="ComboBoxItem">
+        <Setter Property="Theme" Value="{StaticResource FlatComboBoxItemTheme}" />
     </Style>
     <Style Selector="TextBox.flat">
         <Setter Property="Theme" Value="{StaticResource FlatTextBoxTheme}" />
@@ -52,13 +55,6 @@
         <Setter Property="Background" Value="{DynamicResource BarBrush}" />
         <Setter Property="Height" Value="{DynamicResource TopBarHeight}" />
         <Setter Property="TextElement.Foreground" Value="{DynamicResource OnBarBrush}" />
-    </Style>
-
-    <!-- 버튼 줄: 페이지 위쪽의 한 줄. 버튼 사이는 8이다. -->
-    <Style Selector="StackPanel.button-row">
-        <Setter Property="Orientation" Value="Horizontal" />
-        <Setter Property="Spacing" Value="8" />
-        <Setter Property="Margin" Value="12,8" />
     </Style>
 
     <!-- 달 이동 -->
@@ -144,9 +140,6 @@
     </Style>
     <Style Selector="Border.tag TextBlock">
         <Setter Property="FontSize" Value="12.5" />
-    </Style>
-    <Style Selector="Border.tag.leader">
-        <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
     </Style>
 
     <!-- 폼의 항목: 이름 줄 아래에 입력 -->

@@ -12,15 +12,17 @@
     <v:PageFrame>
         <v:PageFrame.ButtonRow>
             <Grid ColumnDefinitions="*,Auto" Margin="12,8" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <TextBlock Classes="title" Text="근무 색상" VerticalAlignment="Center" />
-                    <TextBlock Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
-                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding !HexError.Length}" />
+                <!-- 긴 안내는 자리가 모자라면 말줄임표로 줄이고, 마우스를 올리면 전부 보인다. -->
+                <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                    <TextBlock Classes="title" Text="근무 색상" Margin="0,0,12,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" x:Name="HintText" Classes="sub" Text="바꾼 색은 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 바꾸지 않은 근무는 화면과 엑셀이 각자의 기본색을 씁니다."
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding !HexError.Length}"
+                               ToolTip.Tip="{Binding Text, ElementName=HintText}" />
                     <!-- 설명 자리에 바꿔 보여 주어, 목록을 스크롤해도 보이고 줄이 밀리지 않는다. -->
-                    <TextBlock Classes="error" Text="{Binding HexError}" TextWrapping="NoWrap" VerticalAlignment="Center" IsVisible="{Binding HexError.Length}"
-                               AutomationProperties.LiveSetting="Assertive" />
-                </StackPanel>
-                <Button Grid.Column="1" Classes="sm" Content="모두 기본색으로" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}" />
+                    <TextBlock Grid.Column="1" Classes="error" Text="{Binding HexError}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               IsVisible="{Binding HexError.Length}" ToolTip.Tip="{Binding HexError}" AutomationProperties.LiveSetting="Assertive" />
+                </Grid>
+                <Button Grid.Column="1" Classes="sm" Margin="12,0,0,0" Content="모두 기본색으로" Command="{Binding ResetAllCommand}" IsEnabled="{Binding HasCustomColor}" />
             </Grid>
         </v:PageFrame.ButtonRow>
 
@@ -50,7 +52,7 @@
                                     <TextBlock Grid.Column="1" Text="{Binding Meaning}" VerticalAlignment="Center" />
                                     <Border Grid.Column="2" Classes="shift" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
                                             Background="{Binding Background}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Code}" />
+                                        <TextBlock Text="{Binding PreviewText}" />
                                     </Border>
                                     <TextBox Grid.Column="3" Classes="flat" Margin="0,0,8,0" VerticalAlignment="Center"
                                              Text="{Binding HexInput, Mode=TwoWay}" MaxLength="9" PlaceholderText="#RRGGBB"

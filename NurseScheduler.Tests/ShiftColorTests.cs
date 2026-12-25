@@ -529,37 +529,34 @@ public class ShiftColorTests : IDisposable
         Assert.False(vm.HasCustomColor);
     }
 
+    [Fact]
+    public void PreviewShowsOffAsASlashLikeTheGrid()
+    {
+        var vm = new ShiftColorsViewModel(_db);
+
+        Assert.Equal("/", vm.Rows.First(r => r.Code == ShiftCodes.Off).PreviewText);
+        Assert.All(vm.Rows.Where(r => r.Code != ShiftCodes.Off), r => Assert.Equal(r.Code, r.PreviewText));
+    }
+
     // 화면 ----------------------------------------------------------------
 
     [Fact]
-    public async Task ChangingAColor_RestylesTheRealRosterCells()
+    public async Task ChangingAColor_RedrawsTheGridWithTheNewTextColor()
     {
         var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(vm);
-        var cells = vm.RosterRows.SelectMany(row => row.Cells).ToList();
-        var evening = cells.Where(c => c.ShiftCode == ShiftCodes.Evening).ToList();
-        var others = cells.Except(evening).ToList();
-        Assert.NotEmpty(evening);
-        Assert.All(evening, c => Assert.False(c.UsesLightText));
+        Assert.Contains(vm.RosterRows.SelectMany(row => row.Cells), c => c.ShiftCode == ShiftCodes.Evening);
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Evening));
+        int redraws = 0;
+        vm.Grid.Changed += () => redraws++;
 
-        var changed = new HashSet<RosterCellViewModel>();
-        foreach (var cell in cells)
-        {
-            cell.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(RosterCellViewModel.UsesLightText))
-                {
-                    changed.Add(cell);
-                }
-            };
-        }
-
-        // 설정 화면의 뷰모델만 거친다. 칸에는 직접 손대지 않는다.
+        // 설정 화면의 뷰모델만 거친다. 격자에는 직접 손대지 않는다.
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Evening).ChooseSwatchCommand.Execute("#3949AB");
 
-        Assert.All(evening, c => Assert.True(c.UsesLightText));
-        Assert.All(evening, c => Assert.Contains(c, changed));
-        Assert.All(others.Where(c => c.ShiftCode is ShiftCodes.Day or ShiftCodes.Night), c => Assert.False(c.UsesLightText));
+        Assert.True(vm.Grid.PrefersLightText(ShiftCodes.Evening));
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Day));
+        Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Night));
+        Assert.True(redraws > 0);
     }
 
     [Fact]
