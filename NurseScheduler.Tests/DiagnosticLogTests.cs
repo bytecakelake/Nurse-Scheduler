@@ -813,10 +813,9 @@ public sealed class DiagnosticLogTests : IDisposable
             {
                 log.Info("queued", ("n", i));
             }
-
-            release.Set();
         }
 
+        release.Set(); // 파일을 놓은 뒤에 풀어야 한다. 먼저 풀면 기다림 없는 재시도가 파일을 놓기 전에 끝나 줄이 버려질 수 있다.
         Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
 
         var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
