@@ -129,4 +129,49 @@ public class CpSatSolverSettingsTests
     {
         Assert.Single(CpSatSolverSettings.Validate(new GenerationOptions { FairnessEffort = (FairnessEffort)9 }, processorCount: 8));
     }
+
+    // 고정 시드는 정수라면 무엇이든 받는다. 0과 음수를 포함해 실제 솔버가 받아들이는지 아주 작은 문제로 확인한다.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void CpSat_AcceptsAnyIntegerAsRandomSeed(int seed)
+    {
+        var model = new Google.OrTools.Sat.CpModel();
+        var x = model.NewIntVar(0, 5, "x");
+        model.Add(x >= 3);
+        var solver = new Google.OrTools.Sat.CpSolver { StringParameters = CpSatSolverSettings.BuildFeasibility(seed, 1) };
+
+        var status = solver.Solve(model);
+
+        Assert.Equal(Google.OrTools.Sat.CpSolverStatus.Optimal, status);
+        Assert.InRange(solver.Value(x), 3, 5);
+    }
+
+    [Fact]
+    public void Build_NegativeSeed_UsesAPlainMinusSignInEveryCulture()
+    {
+        // 스웨덴어 등은 음수 부호가 U+2212라 CP-SAT가 읽지 못하고 앱을 강제 종료한다.
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+            culture.NumberFormat.NegativeSign = "\u2212";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+
+            Assert.All(
+                [
+                    CpSatSolverSettings.BuildFeasibility(-1, 2),
+                    CpSatSolverSettings.BuildLookahead(-1, 2, 1),
+                    CpSatSolverSettings.BuildFairness(-1, 2, 0, 1),
+                    CpSatSolverSettings.BuildConflictSearch(-1, 1),
+                ],
+                text => Assert.StartsWith("random_seed:-1 ", text));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
 }

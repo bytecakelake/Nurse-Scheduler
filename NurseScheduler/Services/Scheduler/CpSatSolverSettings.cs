@@ -130,7 +130,9 @@ public static class CpSatSolverSettings
 
     /// <summary>첫 근무표를 찾는 단계: 목적함수 없이, 한도 없이 푼다(멈춤 버튼으로만 멈춘다).</summary>
     public static string BuildFeasibility(int randomSeed, int workers) =>
-        $"random_seed:{randomSeed} num_workers:{workers}";
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"random_seed:{randomSeed} num_workers:{workers}");
 
     /// <summary>다음 달 첫 며칠까지 이어 갈 수 있는 첫 근무표를 찾는 단계: 계산량을 다 쓰면 끝나고, 그러면 그 조건 없이 다시 찾는다.</summary>
     public static string BuildLookahead(int randomSeed, int workers, double deterministicBudget) =>

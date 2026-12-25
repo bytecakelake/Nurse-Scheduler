@@ -31,6 +31,10 @@ public class ErrorObjectTests
             "근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 저장된 근무표도 읽지 못해 화면을 비웠습니다. (원인: 원본 예외)" },
         { "storage.delete-staff-failed", StorageErrors.DeleteStaffFailed(7, "김수간", Cause),
             "'김수간'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 원본 예외)" },
+        { "settings.save-failed", SettingsErrors.SaveFailed(AppSettings.TableDensityName, Cause),
+            "표 밀도 설정을 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요. 화면의 값은 바꾸지 않았습니다. (원인: 원본 예외)" },
+        { "settings.invalid-value", SettingsErrors.InvalidValue(AppSettings.WorkersName, ["CPU 작업 수는 1~4 사이여야 합니다(지금 9)."]),
+            "CPU 코어 설정을 저장하지 않았습니다. CPU 작업 수는 1~4 사이여야 합니다(지금 9)." },
         { "file.export-empty", FileErrors.ExportEmpty(), "내보낼 스케줄이 없습니다." },
         { "file.export-write-failed", FileErrors.ExportWriteFailed(@"C:\근무표\5월.xlsx", Cause),
             @"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: C:\근무표\5월.xlsx" },
@@ -115,7 +119,7 @@ public class ErrorObjectTests
     [Fact]
     public void EveryDefinedCode_IsInTheTableAndUnique()
     {
-        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(StaffErrors), typeof(TeamErrors) }
+        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(SettingsErrors), typeof(StaffErrors), typeof(TeamErrors) }
             .SelectMany(t => t.GetFields())
             .Where(f => f.IsLiteral && f.Name.EndsWith("Code"))
             .Select(f => (string)f.GetRawConstantValue()!)

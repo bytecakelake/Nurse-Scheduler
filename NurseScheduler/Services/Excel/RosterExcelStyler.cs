@@ -23,14 +23,12 @@ internal static class RosterExcelStyler
 
     /// <param name="xlsx">스타일을 입힐 xlsx 데이터. 읽고 쓸 수 있어야 하며, 열린 채로 둔다.</param>
     /// <param name="dayColumnHeaders">근무 코드가 들어 있는 날짜 열의 머리글(예: "1일").</param>
-    /// <param name="palette">근무 코드별 색. 바꾸지 않은 코드는 엑셀 기본색을 쓴다.</param>
+    /// <param name="palette">근무 코드별 색. 바꾸지 않은 코드는 기본색을 쓴다.</param>
     public static void Apply(Stream xlsx, IReadOnlyCollection<string> dayColumnHeaders, ShiftPalette palette)
     {
-        var shiftLooks = ShiftPalette.Codes
-            .Where(code => palette.ExcelFill(code) is not null)
-            .ToDictionary(
-                code => code,
-                code => new CellLook(palette.ExcelFill(code)!.Value.Argb, Bold: code == ShiftCodes.Mid, palette.ExcelFont(code)?.Argb));
+        var shiftLooks = ShiftPalette.Codes.ToDictionary(
+            code => code,
+            code => new CellLook(palette.Fill(code).Argb, Bold: code == ShiftCodes.Mid, palette.TextColor(code).Argb));
 
         using var archive = new ZipArchive(xlsx, ZipArchiveMode.Update, leaveOpen: true);
 

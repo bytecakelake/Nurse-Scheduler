@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Media;
 using NurseScheduler.Models;
@@ -17,13 +19,20 @@ internal static class ShiftBrushes
         (ShiftCodes.WantedOff, "ShiftWantedOffBrush"),
     ];
 
+    /// <summary>팔레트의 코드별 배경 브러시(자원 이름, 브러시).</summary>
+    public static IEnumerable<(string Key, SolidColorBrush Brush)> Create(ShiftPalette palette) =>
+        Keys.Select(item =>
+        {
+            var color = palette.Fill(item.Code);
+            return (item.Key, new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)));
+        });
+
     public static void Apply(ShiftPalette palette)
     {
         var resources = Application.Current!.Resources;
-        foreach (var (code, key) in Keys)
+        foreach (var (key, brush) in Create(palette))
         {
-            var color = palette.Screen(code);
-            resources[key] = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+            resources[key] = brush;
         }
     }
 }
