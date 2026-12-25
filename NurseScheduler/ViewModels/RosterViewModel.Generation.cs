@@ -480,7 +480,7 @@ public partial class RosterViewModel
     {
         try
         {
-            return _databaseService.HasSavedSchedule(year, month) ? StorageErrors.ShownAfterSaveFailure.PreviousRoster : StorageErrors.ShownAfterSaveFailure.Nothing;
+            return _databaseService.GetSavedSchedule(year, month).Count > 0 ? StorageErrors.ShownAfterSaveFailure.PreviousRoster : StorageErrors.ShownAfterSaveFailure.Nothing;
         }
         catch (Exception)
         {

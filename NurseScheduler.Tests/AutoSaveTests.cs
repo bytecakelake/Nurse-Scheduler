@@ -1020,6 +1020,497 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(may.ValidationWarnings);
     }
 
+    // ---- 대화상자 흐름으로 옮긴 옛 시험 ------------------------------------------------------------------------
+
+    /// <summary>저장이나 읽기를 정한 대로 실패시킨다.</summary>
+    internal sealed class FailingDatabase(string path) : DatabaseService(path)
+    {
+        public Exception? SaveFailure { get; set; }
+        public bool FailReadingTargetMonth { get; set; }
+
+        public override void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
+        {
+            if (SaveFailure is not null)
+            {
+                throw SaveFailure;
+            }
+
+            base.ReplaceSavedSchedule(year, month, assignments, info);
+        }
+
+        public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>
+            FailReadingTargetMonth && month == Month ? throw new InvalidOperationException("읽기 실패 시험") : base.GetSavedSchedule(year, month);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveFailureOfAnyKind_IsReportedInKoreanAndNeverEscapesTheCommand(bool readingFailsToo)
+    {
+        using var db = TestRosters.OpenFailing(Path.Combine(_directory, "failing.db"), out var failing);
+        var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        failing.SaveFailure = new InvalidOperationException("disk quota exceeded");
+        failing.FailReadingTargetMonth = readingFailsToo;
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        var dialog = (SaveFailedDialogViewModel)vm.Dialog.Current!;
+
+        Assert.Equal(
+            "근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요."
+            + (readingFailsToo ? " 저장된 근무표도 읽지 못해 화면을 비웠습니다." : string.Empty)
+            + " (원인: disk quota exceeded)",
+            dialog.Cause);
+        Assert.False(vm.IsGenerating);
+        Assert.False(db.HasSavedSchedule(Year, Month)); // 저장은 일어나지 않았다.
+        Assert.Empty(vm.RosterRows); // 저장되지 않은 근무표를 저장됨으로 보이지 않는다.
+        dialog.Buttons[0].Invoke(); // 결과 버리기
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+        Assert.False(vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task ImportSaveFailureOfAnyKind_NeverEscapesTheCommand()
+    {
+        using var db = TestRosters.OpenFailing(Path.Combine(_directory, "failing_import.db"), out var failing);
+        var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        string file = Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
+        new RosterExcelService().ExportScheduleToExcel(file, Year, Month, db.GetAllStaff(), Alternative().Assignments);
+        failing.SaveFailure = new UnauthorizedAccessException("denied");
+
+        await Within(TestRosters.ImportAsync(vm, file, accept: true), vm);
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("근무표를 저장하지 못했습니다. ", vm.StatusMessage);
+        Assert.DoesNotContain("불러와 저장했습니다", vm.Toast.Text);
+        Assert.False(db.HasSavedSchedule(Year, Month));
+    }
+
+    [Fact]
+    public async Task Generate_JanuaryNamesDecemberOfThePreviousYear()
+    {
+        var vm = NewVm(new ControlledGenerator(), month: 1);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        Assert.Contains(setup.Checks, c => c.IsWarning && c.Title == "전월 근무표 없음" && c.Detail.StartsWith("12월 말"));
+        setup.Cancel();
+        await Within(generation, vm);
+    }
+
+    [Fact]
+    public async Task Generate_DialogWarnsAboutReplacingOnlyForAMonthThatHasARoster()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        vm.StepMonthCommand.Execute(1);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        Assert.False(setup.Replaces); // 다른 달에 근무표가 있어도 이 달에는 없다.
+        Assert.Equal("생성 시작", setup.Buttons.Last().Text);
+        setup.Cancel();
+        await Within(generation, vm);
+    }
+
+    [Fact]
+    public async Task Generate_WhenNextMonthIsNotGuaranteed_SavesAndTellsTheUser()
+    {
+        var gen = new ControlledGenerator { Result = TestRosters.Solved(Month) };
+        gen.Result.NextMonthNotGuaranteed = true;
+        var vm = NewVm(gen);
+
+        await Within(TestRosters.GenerateAsync(vm), vm);
+
+        Assert.False(vm.HasError);
+        Assert.NotEmpty(Saved());
+        Assert.Contains("6월 1~5일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다.", vm.Toast.Text);
+    }
+
+    [Fact]
+    public async Task Generate_ErrorObjectFromTheEngine_ShowsItsTextAndKeepsTheCausesAndTheSavedRoster()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = new ScheduleResult
+        {
+            Year = Year,
+            Month = Month,
+            Error = GenerationErrors.ModelFailed("ModelInvalid", "first", Year, Month),
+            DiagnosticBottlenecks = ["- 원인"],
+        };
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
+        var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
+
+        Assert.StartsWith("근무표 모델을 만들지 못했습니다(솔버 상태: ModelInvalid). 개발자에게 알려 주세요.", failed.Message);
+        Assert.Equal(["- 원인"], failed.Causes);
+        failed.Cancel();
+        await Within(generation, vm);
+        Assert.Equal(old, Saved());
+
+        // 다른 탭에 다녀와도 같은 문장과 원인이 남는다.
+        vm.LoadStaffAndSetupMonth();
+        Assert.StartsWith("근무표 모델을 만들지 못했습니다", vm.Panel.FailureMessage);
+        Assert.Equal(["- 원인"], vm.Panel.FailureCauses);
+    }
+
+    [Fact]
+    public async Task Generate_EverythingChangedWhileRunning_NamesEachChange()
+    {
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
+        var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day);
+        vm.SetNightChoice(vm.StaffList.First(s => s.Role == NurseRole.General).Id, false);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        AssertDiscarded(vm, old, "희망 휴무, 추가 밤 근무자 선택이 바뀌어");
+    }
+
+    [Fact]
+    public async Task Generate_ChangeWhileRunning_WithoutASavedRoster_SavesNothingAndDoesNotMentionOne()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.True(vm.HasError);
+        Assert.Contains("희망 휴무가 바뀌어", vm.StatusMessage);
+        Assert.DoesNotContain("저장된 근무표", vm.StatusMessage);
+        Assert.Empty(Saved());
+        Assert.Empty(vm.RosterRows);
+    }
+
+    [Fact]
+    public async Task Generate_ChangeWhileRunning_ForgetsAnEarlierFailure()
+    {
+        var gen = new ControlledGenerator { Result = Infeasible() };
+        var vm = NewVm(gen);
+        await Within(TestRosters.GenerateAsync(vm), vm);
+        Assert.True(vm.Panel.HasFailure);
+
+        gen.Result = Alternative();
+        gen.Hold();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.False(vm.Panel.HasFailure); // 이전 실패의 이유가 새 만들기의 안내와 섞이지 않는다.
+        Assert.True(vm.HasError);
+    }
+
+    [Fact]
+    public async Task Generate_TeamRenamedAndWantedOffChangedWhileRunning_DiscardsForTheWantedOffAndShowsTheNewName()
+    {
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
+        var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day);
+        Assert.Null(_db.RenameTeam(1, "내과"));
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
+        Assert.DoesNotContain("팀이 바뀌어", vm.StatusMessage); // 이름만 바뀐 것은 바뀐 입력이 아니다.
+        Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
+        Assert.Contains(vm.StaffList, s => s.TeamId == 1 && s.TeamDisplayName == "내과");
+    }
+
+    [Fact]
+    public async Task Generate_WantedOffOfAnotherMonthChangedWhileRunning_StillSaves()
+    {
+        var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month + 1, 3);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.False(vm.HasError);
+        Assert.Equal(Cells(Alternative()), Saved());
+    }
+
+    [Fact]
+    public async Task Generate_ResultBreakingAHardRule_WithoutASavedRoster_SavesNothing()
+    {
+        var broken = Alternative();
+        var gen = new ControlledGenerator { Result = broken };
+        var vm = NewVm(gen);
+        var leader = _db.GetAllStaff().First(s => s.Role == NurseRole.Leader);
+        broken.Assignments[leader.Id][1] = ShiftCodes.Evening; // 리더에게 저녁 근무
+
+        await Within(TestRosters.GenerateAsync(vm), vm);
+
+        Assert.Empty(Saved());
+        Assert.Empty(vm.RosterRows);
+        Assert.True(vm.HasError);
+        Assert.Contains("저장하지 않았습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_ResultThatWorksAWantedOffDay_IsNotSaved()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = Alternative();
+        var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day); // 시작하기 전에 정한 희망 휴무를 솔버가 어긴 경우
+
+        await Within(TestRosters.GenerateAsync(vm), vm);
+
+        Assert.Equal(old, Saved());
+        Assert.True(vm.HasError);
+        Assert.Contains("저장하지 않았습니다", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_ResultWithNightsForSomeoneNotChosen_IsNotSaved()
+    {
+        var gen = new ControlledGenerator { Result = Alternative() };
+        var vm = NewVm(gen);
+        var nightWorker = Cells(Alternative()).First(c => c.Code == ShiftCodes.Night && vm.StaffList.First(s => s.Id == c.Staff).Role != NurseRole.Leader).Staff;
+        vm.SetNightChoice(nightWorker, false);
+
+        await Within(TestRosters.GenerateAsync(vm), vm);
+
+        Assert.Empty(Saved());
+        Assert.True(vm.HasError);
+        Assert.Contains("추가 밤 근무자로 선택하지 않은", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Generate_TeamAddedWhileTheDialogIsOpen_SaysTheInputChangedAndDoesNotStart()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        int calls = gen.Calls;
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Null(_db.AddTeam("셋째팀"));
+
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.Equal(calls, gen.Calls);
+        Assert.True(vm.HasError);
+        Assert.StartsWith("묻는 동안 달이나 직원 정보, 팀이 바뀌어", vm.StatusMessage);
+        Assert.Equal(old, Saved());
+        Assert.Contains(vm.Teams, t => t.Name == "셋째팀");
+    }
+
+    [Fact]
+    public async Task Generate_StaffChangedWhileTheDialogIsOpen_DoesNotMentionTeams()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(0, gen.Calls);
+    }
+
+    [Fact]
+    public async Task Generate_TeamRenamedWhileTheDialogIsOpen_ShowsTheNewName()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Null(_db.RenameTeam(2, "외과"));
+
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(["1팀", "외과"], vm.Teams.Select(t => t.Name));
+        Assert.Contains(vm.StaffList, s => s.TeamId == 2 && s.TeamDisplayName == "외과");
+    }
+
+    [Fact]
+    public async Task ReloadRequestedWhileADialogIsOpen_IsDoneWhenItIsAnswered()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        var question = new PromptViewModel(vm.Dialog).AskAsync("직원 삭제", "삭제할까요?", "삭제");
+        var removed = _db.GetAllStaff().Last(s => s.Role == NurseRole.General);
+        _db.RemoveStaff(removed.Id);
+        Assert.Null(_db.RenameTeam(1, "내과"));
+        vm.LoadStaffAndSetupMonth();
+        Assert.Contains(vm.StaffList, s => s.Id == removed.Id); // 묻는 동안에는 화면을 바꾸지 않는다.
+        Assert.Equal(["1팀", "2팀"], vm.Teams.Select(t => t.Name));
+
+        vm.Dialog.Current!.Cancel();
+        Assert.False(await question);
+
+        Assert.DoesNotContain(vm.StaffList, s => s.Id == removed.Id);
+        Assert.DoesNotContain(vm.RosterRows, r => r.Staff.Id == removed.Id);
+        Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
+        Assert.NotEqual(old, Saved()); // 지운 직원의 칸은 저장소에서도 사라졌다.
+    }
+
+    [Fact]
+    public async Task Import_FinishedWhileAnotherDialogIsOpen_TellsTheUserAndKeepsTheRoster()
+    {
+        var (saved, _, old) = await WithSavedRosterAsync();
+        string path = ExportedAlternative();
+        var excel = new HeldExcelService();
+        var vm = new RosterViewModel(_db, new ControlledGenerator().Generate, excel) { SelectedYear = Year, SelectedMonth = Month };
+        var import = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        var question = new PromptViewModel(vm.Dialog).AskAsync("직원 삭제", "삭제할까요?", "삭제");
+
+        excel.Let();
+        await Within(import);
+
+        Assert.True(vm.HasError);
+        Assert.Contains("질문에 답한 뒤 다시 불러와 주세요", vm.StatusMessage);
+        Assert.IsType<PromptViewModel>(vm.Dialog.Current);
+        Assert.Equal(old, Saved());
+        vm.Dialog.Current!.Cancel();
+        await question;
+    }
+
+    [Fact]
+    public async Task Import_Dialog_NamesWhatTheFileWillNotBring()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        var first = vm.StaffList[0];
+        string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D", "X"]), ("999", "아무개", ["D"]));
+
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
+
+        Assert.Equal($"직원 {1}명의 근무를 읽었습니다", dialog.ReadText);
+        Assert.Contains(dialog.Notes, n => n.StartsWith("일치하는 직원이 없어 건너뛴 행: "));
+        Assert.Contains(dialog.Notes, n => n.StartsWith("파일에 없어 휴무로 채운 직원: ") && n.Contains(" 외 "));
+        Assert.Contains(dialog.Notes, n => n.StartsWith("알 수 없는 근무 코드라 휴무로 읽은 칸"));
+        Assert.True(dialog.Replaces);
+        dialog.Cancel();
+        await Within(importing, vm);
+    }
+
+    [Fact]
+    public async Task Import_Dialog_HasNoNotesWhenTheFileIsReadAsIs()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
+
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
+
+        Assert.False(dialog.HasNotes);
+        Assert.Equal($"직원 {vm.StaffList.Count}명의 근무를 읽었습니다", dialog.ReadText);
+        dialog.Cancel();
+        await Within(importing, vm);
+    }
+
+    private string WriteRosterFile(int days, params (string Id, string Name, string[] Shifts)[] rows)
+    {
+        string path = Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
+        List<string?> header = ["ID", "이름", .. Enumerable.Range(1, days).Select(d => $"{d}일")];
+        var lines = new List<IReadOnlyList<string?>> { header };
+        lines.AddRange(rows.Select(row => (IReadOnlyList<string?>)(List<string?>)
+            [row.Id, row.Name, .. Enumerable.Range(1, days).Select(d => d <= row.Shifts.Length ? row.Shifts[d - 1] : ShiftCodes.Off)]));
+        XlsxTestFile.WriteSimpleSheet(path, lines);
+        return path;
+    }
+
+    [Fact]
+    public async Task Import_TeamAddedWhileTheDialogIsOpen_DoesNotImport()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        Assert.Null(_db.AddTeam("셋째팀"));
+
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await Within(importing, vm);
+        TestRosters.CloseNotice(vm);
+
+        Assert.Equal(old, Saved());
+        Assert.True(vm.HasError);
+    }
+
+    [Fact]
+    public async Task Import_TeamRenamedWhileTheDialogIsOpen_StillImportsAndShowsTheNewName()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        Assert.Null(_db.RenameTeam(1, "내과"));
+
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await Within(importing, vm);
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(Cells(Alternative()), Saved());
+        Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task ImportedRoster_IsCheckedWithEveryNonLeaderAllowedToWorkNights()
+    {
+        var vm = NewVm(new ControlledGenerator());
+        string path = ExportedAlternative();
+        foreach (var member in vm.StaffList.Where(s => s.Role != NurseRole.Leader))
+        {
+            vm.SetNightChoice(member.Id, false);
+        }
+
+        await Within(TestRosters.ImportAsync(vm, path, accept: true), vm);
+
+        Assert.True(vm.HasRoster);
+        Assert.Empty(vm.ValidationWarnings);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "추가 밤 근무자 외 밤 근무 금지");
+    }
+
+    [Fact]
+    public async Task Failure_IsStillShownAfterReturningFromAnotherPage()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        gen.Result = Infeasible();
+        await Within(TestRosters.GenerateAsync(vm), vm);
+        Assert.True(vm.Panel.HasFailure);
+
+        var main = new MainViewModel(() => { }, _db);
+        main.RosterVm.SelectedYear = Year;
+        main.RosterVm.SelectedMonth = Month;
+        main.RosterVm.LoadSavedSchedule();
+        Assert.False(main.RosterVm.Panel.HasFailure); // 다른 창에서는 이유가 없다.
+        vm.LoadStaffAndSetupMonth(); // 다른 쪽에 다녀온 뒤 같은 화면
+        Assert.True(vm.Panel.HasFailure);
+        Assert.Equal("모든 규칙을 지키는 근무표가 없습니다.", vm.Panel.FailureMessage);
+    }
+
+    [Fact]
+    public void ExtraNightStaffNeeded_FollowsTheDaysAndTheLeaders()
+    {
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 15 올림
+        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 15 올림
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(28, 1)); // 24 / 15 올림
+        Assert.Equal(0, RosterMath.AdditionalNightStaffNeeded(28, 7)); // 리더가 모두 맡는다
+    }
+
+    [Fact]
+    public void Solved_RostersWithDifferentSeedsDiffer()
+    {
+        Assert.NotEqual(Cells(TestRosters.Solved(Month, seed: 7)), Cells(TestRosters.Solved(Month, seed: 42)));
+    }
+
     [Fact]
     public void ThereIsNoConfirmStepOrCellEditingLeft()
     {

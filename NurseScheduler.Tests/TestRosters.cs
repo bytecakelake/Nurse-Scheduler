@@ -188,6 +188,14 @@ internal static class TestRosters
         await task;
     }
 
+    /// <summary>저장이나 읽기를 정한 대로 실패시키는 데이터베이스를 열고 직원을 채운다.</summary>
+    public static DatabaseService OpenFailing(string path, out AutoSaveTests.FailingDatabase failing)
+    {
+        failing = new AutoSaveTests.FailingDatabase(path);
+        AddStaffTo(failing);
+        return failing;
+    }
+
     public static async Task WaitUntil(Func<bool> condition)
     {
         var timer = Stopwatch.StartNew();
