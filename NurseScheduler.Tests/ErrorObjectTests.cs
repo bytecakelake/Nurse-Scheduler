@@ -69,6 +69,8 @@ public class ErrorObjectTests
         { "generation.too-few-staff", GenerationErrors.TooFewStaff(5, 6), "최소 6명 이상의 간호사가 필요합니다." },
         { "generation.input-changed-while-asking", GenerationErrors.InputChangedWhileAsking(),
             "묻는 동안 달이나 직원 정보가 바뀌어 만들지 않았습니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-asking", GenerationErrors.InputChangedWhileAsking(teamsChanged: true),
+            "묻는 동안 달이나 직원 정보, 팀이 바뀌어 만들지 않았습니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff, savedRosterKept: false),
             "스케줄을 계산하는 동안 직원 정보가 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.WantedOffs, savedRosterKept: true),
@@ -82,7 +84,20 @@ public class ErrorObjectTests
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.WantedOffs | GenerationErrors.ChangedInput.NightDelegates, savedRosterKept: false),
             "스케줄을 계산하는 동안 직원 정보, 희망 휴무, 추가 밤 근무자 선택이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "staff.name-missing", StaffErrors.NameMissing(), "간호사 이름을 입력해 주세요." },
+        { "generation.input-changed-while-calculating",
+            GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Teams, savedRosterKept: true),
+            "스케줄을 계산하는 동안 팀이 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating",
+            GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams, savedRosterKept: false),
+            "스케줄을 계산하는 동안 직원 정보, 팀이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "staff.max-consecutive-days-out-of-range", StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4), "최대 연속 근무일은 1~4일 사이여야 합니다." },
+        { "team.name-missing", TeamErrors.NameMissing(), "팀 이름을 입력해 주세요." },
+        { "team.name-too-long", TeamErrors.NameTooLong(31, 30), "팀 이름은 30자 이하여야 합니다." },
+        { "team.name-invalid", TeamErrors.NameInvalid(), "팀 이름에는 줄바꿈 같은 제어 문자를 쓸 수 없습니다." },
+        { "team.name-taken", TeamErrors.NameTaken("내과", 3), "같은 이름의 팀이 이미 있습니다: 내과" },
+        { "team.not-found", TeamErrors.NotFound(9), "팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요." },
+        { "team.has-staff", TeamErrors.HasStaff(3, "내과", 4), "'내과'에 간호사 4명이 있어 삭제할 수 없습니다. 간호사를 다른 팀으로 옮긴 뒤 삭제해 주세요." },
+        { "team.last-team", TeamErrors.LastTeam(3, "내과"), "마지막 남은 팀('내과')은 삭제할 수 없습니다. 근무표에는 팀이 하나 이상 있어야 합니다." },
     };
 
     [Theory]
@@ -97,7 +112,7 @@ public class ErrorObjectTests
     [Fact]
     public void EveryDefinedCode_IsInTheTableAndUnique()
     {
-        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(StaffErrors) }
+        var defined = new[] { typeof(StorageErrors), typeof(FileErrors), typeof(GenerationErrors), typeof(StaffErrors), typeof(TeamErrors) }
             .SelectMany(t => t.GetFields())
             .Where(f => f.IsLiteral && f.Name.EndsWith("Code"))
             .Select(f => (string)f.GetRawConstantValue()!)
@@ -170,6 +185,23 @@ public class ErrorObjectTests
             GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.NightDelegates, true).Log["changed"]);
         Assert.Equal(9, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["entered"]);
         Assert.Equal(4, StaffErrors.MaxConsecutiveDaysOutOfRange(9, 4).Log["limit"]);
+    }
+
+    [Fact]
+    public void TeamErrors_LogTeamIdsAndCountsButNeverATeamName()
+    {
+        var errors = new[]
+        {
+            TeamErrors.NameTaken("내과", 3), TeamErrors.NotFound(9), TeamErrors.HasStaff(3, "내과", 4), TeamErrors.LastTeam(3, "내과"),
+            TeamErrors.NameTooLong(31, 30), TeamErrors.NameInvalid(), TeamErrors.NameMissing(),
+        };
+
+        Assert.All(errors, error => Assert.DoesNotContain(error.Log.Values, v => v.ToString()!.Contains("내과")));
+        Assert.Equal(3, TeamErrors.NameTaken("내과", 3).Log["existingTeamId"]);
+        Assert.Equal(3, TeamErrors.HasStaff(3, "내과", 4).Log["teamId"]);
+        Assert.Equal(4, TeamErrors.HasStaff(3, "내과", 4).Log["staffCount"]);
+        Assert.Equal(3, TeamErrors.LastTeam(3, "내과").Log["teamId"]);
+        Assert.Equal(9, TeamErrors.NotFound(9).Log["teamId"]);
     }
 
     [Fact]

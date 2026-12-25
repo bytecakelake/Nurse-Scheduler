@@ -20,9 +20,9 @@ public class ExcelServiceTests : IDisposable
 
     private static readonly List<StaffMemberEntity> Staff =
     [
-        new() { Id = 1, Name = "김수간", Role = NurseRole.Leader, Team = NurseTeam.Team1 },
-        new() { Id = 2, Name = "이간호", Role = NurseRole.General, Team = NurseTeam.Team1 },
-        new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, Team = NurseTeam.Team2 },
+        new() { Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, TeamDisplayName = "1팀" },
+        new() { Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀" },
+        new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" },
     ];
 
     public ExcelServiceTests() => Directory.CreateDirectory(_directory);
@@ -77,7 +77,7 @@ public class ExcelServiceTests : IDisposable
         string path = NewPath();
         var assignments = SampleAssignments();
         _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
-        var renamed = Staff.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, Team = s.Team }).ToList();
+        var renamed = Staff.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, TeamId = s.TeamId, TeamDisplayName = s.TeamDisplayName }).ToList();
 
         var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed).Assignments;
 
@@ -115,6 +115,80 @@ public class ExcelServiceTests : IDisposable
         Assert.Equal(ShiftCodes.Night, imported.Assignments[1][2]);
         Assert.Empty(imported.UnmatchedRows);
         Assert.Empty(imported.ConflictRows);
+    }
+
+    private static StaffMemberEntity Member(uint id, string name, int teamId, string teamName) =>
+        new() { Id = id, Name = name, Role = NurseRole.General, TeamId = teamId, TeamDisplayName = teamName };
+
+    [Fact]
+    public void Export_WritesTheStoredTeamNameAndImportStillReadsTheFileAfterTheTeamsAreRenamed()
+    {
+        string path = NewPath();
+        var staff = new List<StaffMemberEntity> { Member(1, "김수간", 1, "내과"), Member(2, "이간호", 2, "소아 병동"), Member(3, "박신입", 3, "응급실") };
+        _service.ExportScheduleToExcel(path, Year, Month, staff, SampleAssignments());
+
+        var rows = XlsxTestFile.ReadFirstSheet(path);
+        int teamColumn = rows[0].IndexOf("팀");
+        Assert.Equal(["내과", "소아 병동", "응급실"], rows.Skip(1).Take(3).Select(row => row[teamColumn]));
+
+        // 팀 이름을 바꾸고 팀이 하나 늘어도 가져오기는 팀 열을 읽지 않으므로 ID와 이름으로 직원을 맞춘다.
+        var renamed = new List<StaffMemberEntity> { Member(1, "김수간", 1, "순환기내과"), Member(2, "이간호", 4, "새 팀"), Member(3, "박신입", 3, "119") };
+        var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed);
+
+        Assert.Empty(imported.UnmatchedRows);
+        Assert.Empty(imported.ConflictRows);
+        Assert.Equal(SampleAssignments()[1][4], imported.Assignments[1][4]);
+        Assert.Equal(ShiftCodes.Night, imported.Assignments[3][1]);
+    }
+
+    [Theory]
+    [InlineData("=1+1")]
+    [InlineData("+1")]
+    [InlineData("-1")]
+    [InlineData("@SUM(1)")]
+    [InlineData("=HYPERLINK(\"http://example.invalid\",\"x\")")]
+    [InlineData("=cmd|' /C calc'!A0")]
+    public void Export_WritesATeamNameThatLooksLikeAFormulaAsPlainText(string teamName)
+    {
+        string path = NewPath();
+        var staff = new List<StaffMemberEntity> { Member(1, "김수간", 1, teamName), Member(2, "이간호", 2, new string('가', TeamEntity.MaxNameLength)) };
+
+        _service.ExportScheduleToExcel(path, Year, Month, staff, SampleAssignments());
+
+        // 글자 그대로 돌아오고, 칸은 문자열 형식이며 수식 요소가 하나도 없다.
+        var rows = XlsxTestFile.ReadFirstSheet(path);
+        int teamColumn = rows[0].IndexOf("팀");
+        Assert.Equal(teamName, rows[1][teamColumn]);
+        Assert.Equal(TeamEntity.MaxNameLength, rows[2][teamColumn].Length);
+        using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        string sheet = reader.ReadToEnd();
+        Assert.DoesNotContain("<x:f>", sheet);
+        Assert.DoesNotContain("<x:f ", sheet);
+        Assert.Matches(@"<x:c r=""C2"" t=""str""", sheet);
+        Assert.Empty(XlsxTestFile.FindStyleCountMismatches(path));
+
+        // 같은 파일을 직원 목록으로 다시 읽어도 직원을 맞춘다.
+        Assert.Empty(_service.ImportScheduleFromExcel(path, Year, Month, staff).UnmatchedRows);
+    }
+
+    [Fact]
+    public void Export_ListsStaffInTheOrderTheyAreGiven_SoTheTeamsComeInCreationOrderEvenAfterRenames()
+    {
+        string dbPath = Path.Combine(_directory, "teams.db");
+        using var db = new NurseScheduler.Services.DatabaseService(dbPath);
+        Assert.Null(db.AddTeam("가나다"));
+        Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 3 }));
+        Assert.Null(db.RenameTeam(1, "하하")); // 이름이 뒤로 가도 순서는 만든 순서다.
+
+        string path = NewPath();
+        var staff = db.GetAllStaff();
+        _service.ExportScheduleToExcel(path, 2026, 5, staff, new Dictionary<uint, Dictionary<int, string>>());
+
+        var rows = XlsxTestFile.ReadFirstSheet(path);
+        int teamColumn = rows[0].IndexOf("팀");
+        var teams = rows.Skip(1).Take(staff.Count).Select(row => row[teamColumn]).ToList();
+        Assert.Equal(["하하", "하하", "하하", "하하", "하하", "2팀", "2팀", "2팀", "2팀", "2팀", "가나다"], teams);
     }
 
     [Fact]
@@ -261,8 +335,8 @@ public class ExcelServiceTests : IDisposable
         // 이름이 근무 코드와 같은 직원: 날짜 열이 아닌 이름 칸에는 색을 입히면 안 된다.
         List<StaffMemberEntity> staff =
         [
-            new() { Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, Team = NurseTeam.Team1 },
-            new() { Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, Team = NurseTeam.Team1 },
+            new() { Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, TeamId = 1 },
+            new() { Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, TeamId = 1 },
         ];
         string path = NewPath();
         _service.ExportScheduleToExcel(path, Year, Month, staff, new Dictionary<uint, Dictionary<int, string>>
@@ -530,9 +604,9 @@ public class ExcelServiceTests : IDisposable
     {
         StaffMemberEntity[] twins =
         [
-            new() { Id = 1, Name = "김간호", Role = NurseRole.General, Team = NurseTeam.Team1 },
-            new() { Id = 2, Name = "김간호", Role = NurseRole.General, Team = NurseTeam.Team2 },
-            new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, Team = NurseTeam.Team2 },
+            new() { Id = 1, Name = "김간호", Role = NurseRole.General, TeamId = 1 },
+            new() { Id = 2, Name = "김간호", Role = NurseRole.General, TeamId = 2 },
+            new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2 },
         ];
         string path = NewPath();
         XlsxTestFile.WriteSimpleSheet(path,
@@ -845,10 +919,10 @@ public class ExcelServiceTests : IDisposable
     [Fact]
     public void Import_DoesNotChangeStaffList()
     {
-        var before = Staff.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)).ToList();
+        var before = Staff.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays)).ToList();
 
         ImportRows(Days, StaffRow("1", "김수간", Days, "D"), StaffRow("99", "모르는사람", Days, "N"));
 
-        Assert.Equal(before, Staff.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)));
+        Assert.Equal(before, Staff.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays)));
     }
 }

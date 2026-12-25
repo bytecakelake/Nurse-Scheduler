@@ -14,66 +14,54 @@ public static class RosterValidator
         IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
         IReadOnlyList<WantedOffEntity>? wantedRequests = null,
         IReadOnlySet<uint>? leaderNightDelegates = null,
-        IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null)
+        IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null,
+        IReadOnlyList<TeamEntity>? teamList = null)
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);
         var staffMap = staffMembers.ToDictionary(s => s.Id);
 
-        // 1. Daily staffing per team & M shifts
+        // 1. 팀별 일일 인원과 M 근무
+        var teams = TeamRoster.Resolve(teamList, staffMembers);
+        int totalWorkingShiftsNeeded = RosterMath.TotalWorkingShifts(year, month, teams.Count);
         for (int day = 1; day <= daysInMonth; day++)
         {
             var date = new DateTime(year, month, day);
             bool isMonOrFri = date.DayOfWeek == DayOfWeek.Monday || date.DayOfWeek == DayOfWeek.Friday;
 
-            var t1Shifts = new List<(StaffMemberEntity Staff, string Shift)>();
-            var t2Shifts = new List<(StaffMemberEntity Staff, string Shift)>();
+            var shiftsByTeam = teams.ToDictionary(t => t.Id, _ => new List<(StaffMemberEntity Staff, string Shift)>());
             int mCount = 0;
 
             foreach (var staff in staffMembers)
             {
                 if (assignments.TryGetValue(staff.Id, out var dayMap) && dayMap.TryGetValue(day, out var shift))
                 {
-                    if (staff.Team == NurseTeam.Team1)
-                        t1Shifts.Add((staff, shift));
-                    else
-                        t2Shifts.Add((staff, shift));
+                    shiftsByTeam[staff.TeamId].Add((staff, shift));
 
                     if (shift == ShiftCodes.Mid)
                         mCount++;
                 }
             }
 
-            // Check Team 1 counts for D, E, N
-            int t1D = t1Shifts.Count(x => x.Shift == ShiftCodes.Day);
-            int t1E = t1Shifts.Count(x => x.Shift == ShiftCodes.Evening);
-            int t1N = t1Shifts.Count(x => x.Shift == ShiftCodes.Night);
-
-            if (t1D != 1 || t1E != 1 || t1N != 1)
+            // 팀마다 D, E, N이 1명씩이어야 한다. 직원이 없는 팀은 0명이라 위반이다.
+            foreach (var team in teams)
             {
-                warnings.Add(new ValidationWarning
-                {
-                    Day = day,
-                    RuleName = "1팀 일일 근무 인원",
-                    Message = $"{day}일 1팀 근무 인원이 맞지 않습니다(낮 {t1D}명, 저녁 {t1E}명, 밤 {t1N}명). 각 1명이어야 합니다.",
-                    IsHardViolation = true
-                });
-            }
+                var teamShifts = shiftsByTeam[team.Id];
+                int d = teamShifts.Count(x => x.Shift == ShiftCodes.Day);
+                int e = teamShifts.Count(x => x.Shift == ShiftCodes.Evening);
+                int n = teamShifts.Count(x => x.Shift == ShiftCodes.Night);
 
-            // Check Team 2 counts for D, E, N
-            int t2D = t2Shifts.Count(x => x.Shift == ShiftCodes.Day);
-            int t2E = t2Shifts.Count(x => x.Shift == ShiftCodes.Evening);
-            int t2N = t2Shifts.Count(x => x.Shift == ShiftCodes.Night);
-
-            if (t2D != 1 || t2E != 1 || t2N != 1)
-            {
-                warnings.Add(new ValidationWarning
+                if (d != 1 || e != 1 || n != 1)
                 {
-                    Day = day,
-                    RuleName = "2팀 일일 근무 인원",
-                    Message = $"{day}일 2팀 근무 인원이 맞지 않습니다(낮 {t2D}명, 저녁 {t2E}명, 밤 {t2N}명). 각 1명이어야 합니다.",
-                    IsHardViolation = true
-                });
+                    // 규칙 이름은 로그에 남을 수 있으므로 사용자가 정한 팀 이름을 넣지 않는다.
+                    warnings.Add(new ValidationWarning
+                    {
+                        Day = day,
+                        RuleName = "팀 일일 근무 인원",
+                        Message = $"{day}일 {team.Name} 근무 인원이 맞지 않습니다(낮 {d}명, 저녁 {e}명, 밤 {n}명). 각 1명이어야 합니다.",
+                        IsHardViolation = true
+                    });
+                }
             }
 
             // Check M shift requirement
@@ -98,23 +86,25 @@ public static class RosterValidator
                 });
             }
 
-            // Check Newbie pairing on same shift across teams
-            var t1Newbies = t1Shifts.Where(x => x.Staff.Role == NurseRole.Newbie && ShiftCodes.IsWorking(x.Shift)).ToList();
-            var t2Newbies = t2Shifts.Where(x => x.Staff.Role == NurseRole.Newbie && ShiftCodes.IsWorking(x.Shift)).ToList();
-
-            foreach (var t1Nwb in t1Newbies)
+            // 서로 다른 팀의 신규 간호사는 같은 날 같은 근무를 하지 않는다. 모든 팀 사이에 적용한다.
+            var workingNewbies = shiftsByTeam.Values.SelectMany(list => list)
+                .Where(x => x.Staff.Role == NurseRole.Newbie && ShiftCodes.IsWorking(x.Shift))
+                .ToList();
+            for (int i = 0; i < workingNewbies.Count; i++)
             {
-                foreach (var t2Nwb in t2Newbies)
+                for (int j = i + 1; j < workingNewbies.Count; j++)
                 {
-                    if (t1Nwb.Shift == t2Nwb.Shift)
+                    var first = workingNewbies[i];
+                    var second = workingNewbies[j];
+                    if (first.Staff.TeamId != second.Staff.TeamId && first.Shift == second.Shift)
                     {
                         warnings.Add(new ValidationWarning
                         {
                             Day = day,
-                            StaffMemberId = t1Nwb.Staff.Id,
-                            StaffName = $"{t1Nwb.Staff.Name}, {t2Nwb.Staff.Name}",
-                            RuleName = "1팀·2팀 신규 간호사 같은 근무 금지",
-                            Message = $"{day}일 {t1Nwb.Shift} 근무에 두 팀 신규 간호사가 함께 배정되었습니다(1팀 '{t1Nwb.Staff.Name}', 2팀 '{t2Nwb.Staff.Name}').",
+                            StaffMemberId = first.Staff.Id,
+                            StaffName = $"{first.Staff.Name}, {second.Staff.Name}",
+                            RuleName = "서로 다른 팀 신규 간호사 같은 근무 금지",
+                            Message = $"{day}일 {first.Shift} 근무에 서로 다른 팀의 신규 간호사가 함께 배정되었습니다({TeamNameOf(teams, first.Staff)} '{first.Staff.Name}', {TeamNameOf(teams, second.Staff)} '{second.Staff.Name}').",
                             IsHardViolation = true
                         });
                     }
@@ -457,11 +447,6 @@ public static class RosterValidator
                 }
             }
 
-            int totalWorkingShiftsNeeded = 6 * daysInMonth + Enumerable.Range(1, daysInMonth).Count(day =>
-            {
-                var date = new DateTime(year, month, day);
-                return date.DayOfWeek == DayOfWeek.Monday || date.DayOfWeek == DayOfWeek.Friday;
-            });
             int totalOffDaysRequired = staffMembers.Count * daysInMonth - totalWorkingShiftsNeeded;
             int minimumOffDays = totalOffDaysRequired / Math.Max(1, staffMembers.Count);
             int maximumOffDays = (totalOffDaysRequired + Math.Max(1, staffMembers.Count) - 1) / Math.Max(1, staffMembers.Count);
@@ -480,4 +465,7 @@ public static class RosterValidator
 
         return warnings;
     }
+
+    private static string TeamNameOf(IReadOnlyList<TeamEntity> teams, StaffMemberEntity staff) =>
+        teams.First(t => t.Id == staff.TeamId).Name;
 }

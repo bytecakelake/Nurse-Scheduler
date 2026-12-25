@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
@@ -50,16 +52,54 @@ public class DatabaseService : IDisposable
         }
     }
 
+    // 다른 연결이 쓰는 동안 기다리는 시간. 쓰기 하나는 밀리초 단위라 넉넉하다. 연결에 남아 연 뒤의 읽기와 쓰기에도 적용된다.
+    private const int BusyTimeoutMilliseconds = 10_000;
+
+    private const string FirstTeamName = "1팀";
+    private const string SecondTeamName = "2팀";
+
+    /// <summary>
+    /// 표를 만들고 팀과 첫 직원을 채우는 일을 한 트랜잭션으로 한다. 도중에 실패하면 이 열기에서 한 일이 모두 취소되고,
+    /// 이미 채워진 파일은 다시 열어도 아무것도 바뀌지 않는다.
+    /// </summary>
     private void Initialize()
     {
         _db.OpenConnection();
+
+        // 앱을 두 번 실행하면 같은 파일을 같은 순간에 열 수 있다. 쓰기 잠금을 처음부터 잡으면(BEGIN IMMEDIATE) 나중에 온 쪽은
+        // 제한 시간까지 기다린다. 읽다가 쓰기로 올리려는 연결은 서로 기다리다 멈추지 않도록 기다리지 않고 바로 "database is locked"로 실패하기 때문이다.
+        _db.Pragmas.BusyTimeout = BusyTimeoutMilliseconds;
+        _db.Execute("BEGIN IMMEDIATE");
+
         _db.Schema.CreateTable<StaffMemberEntity>();
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
         _db.Schema.CreateTable<ShiftColorEntity>();
+        _db.Schema.CreateTable<TeamEntity>();
 
+        SeedInitialTeamsIfEmpty();
         SeedInitialStaffIfEmpty();
+
+        // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
+        _db.Execute("COMMIT");
     }
+
+    // 새 파일에는 기본 직원이 속할 1팀과 2팀을 번호 1, 2로 만든다.
+    private void SeedInitialTeamsIfEmpty()
+    {
+        if (!_db.Table<TeamEntity>().Any())
+        {
+            InsertTeam(1, FirstTeamName);
+            InsertTeam(2, SecondTeamName);
+        }
+    }
+
+    // 번호를 정해 넣는다. 기본 직원이 가리키는 번호와 같은 팀이어야 하기 때문이다.
+    private void InsertTeam(int id, string name) =>
+        _db.Execute(
+            "INSERT INTO TeamEntity (Id, Name) VALUES (@id, @name)",
+            new SQLiteParameter { Name = "@id", Value = id },
+            new SQLiteParameter { Name = "@name", Value = name });
 
     private void SeedInitialStaffIfEmpty()
     {
@@ -67,21 +107,21 @@ public class DatabaseService : IDisposable
         if (!staffTable.Any())
         {
             // Seed a realistic default roster
-            // Team 1: 1 Leader, 3 Generals, 1 Newbie
-            // Team 2: 1 Leader, 3 Generals, 1 Newbie
+            // 1팀(번호 1): 리더 1, 일반 3, 신규 1
+            // 2팀(번호 2): 리더 1, 일반 3, 신규 1
             var initialStaff = new List<StaffMemberEntity>
             {
-                new() { Name = "김수간 (L1)", Role = NurseRole.Leader, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-                new() { Name = "이간호 (G1)", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-                new() { Name = "박간호 (G2)", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-                new() { Name = "최간호 (G3)", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-                new() { Name = "정신규 (N1)", Role = NurseRole.Newbie, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
+                new() { Name = "김수간 (L1)", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = 4 },
+                new() { Name = "이간호 (G1)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+                new() { Name = "박간호 (G2)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+                new() { Name = "최간호 (G3)", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+                new() { Name = "정신규 (N1)", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = 4 },
 
-                new() { Name = "한수간 (L2)", Role = NurseRole.Leader, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-                new() { Name = "윤간호 (G4)", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-                new() { Name = "장간호 (G5)", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-                new() { Name = "임간호 (G6)", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-                new() { Name = "강신규 (N2)", Role = NurseRole.Newbie, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
+                new() { Name = "한수간 (L2)", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = 4 },
+                new() { Name = "윤간호 (G4)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+                new() { Name = "장간호 (G5)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+                new() { Name = "임간호 (G6)", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+                new() { Name = "강신규 (N2)", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = 4 },
             };
 
             foreach (var staff in initialStaff)
@@ -91,19 +131,147 @@ public class DatabaseService : IDisposable
         }
     }
 
+    /// <summary>모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
     public List<StaffMemberEntity> GetAllStaff()
     {
-        return _db.Table<StaffMemberEntity>().OrderBy(s => s.Team).ThenBy(s => s.Role).ThenBy(s => s.Id).ToList();
+        var teams = GetTeams();
+        var names = teams.ToDictionary(t => t.Id, t => t.Name);
+        var staff = _db.Table<StaffMemberEntity>().ToList();
+        foreach (var member in staff)
+        {
+            member.TeamDisplayName = names.GetValueOrDefault(member.TeamId, string.Empty);
+        }
+
+        return staff
+            .OrderBy(s => s.TeamId)
+            .ThenBy(s => s.Role)
+            .ThenBy(s => s.Id)
+            .ToList();
     }
 
-    public void AddStaff(StaffMemberEntity staff)
+    /// <summary>직원을 등록한다. 팀이 없으면 등록하지 않고 오류를 돌려준다.</summary>
+    public AppError? AddStaff(StaffMemberEntity staff)
     {
+        if (!TeamExists(staff.TeamId))
+        {
+            return TeamErrors.NotFound(staff.TeamId);
+        }
+
         _db.Table<StaffMemberEntity>().Add(staff);
+        return null;
     }
 
-    public void UpdateStaff(StaffMemberEntity staff)
+    /// <summary>직원을 고친다. 팀이 없으면 고치지 않고 오류를 돌려준다.</summary>
+    public AppError? UpdateStaff(StaffMemberEntity staff)
     {
+        if (!TeamExists(staff.TeamId))
+        {
+            return TeamErrors.NotFound(staff.TeamId);
+        }
+
         _db.Table<StaffMemberEntity>().Update(staff);
+        return null;
+    }
+
+    private bool TeamExists(int teamId) => _db.Table<TeamEntity>().Any(t => t.Id == teamId);
+
+    /// <summary>팀을 번호 순서(만든 순서)로 돌려준다.</summary>
+    public List<TeamEntity> GetTeams() =>
+        _db.Table<TeamEntity>().OrderBy(t => t.Id).ToList();
+
+    /// <summary>새 팀을 만든다. 이름이 올바르지 않거나 겹치면 만들지 않고 오류를 돌려준다.</summary>
+    public AppError? AddTeam(string name)
+    {
+        using var transaction = _db.BeginTransaction();
+
+        if (ValidateTeamName(name, GetTeams(), exceptTeamId: null) is { } error)
+        {
+            return error;
+        }
+
+        _db.Table<TeamEntity>().Add(new TeamEntity { Name = name.Trim() });
+        transaction.Commit();
+        return null;
+    }
+
+    /// <summary>팀 이름을 바꾼다. 직원은 팀 번호로 팀을 가리키므로 따라서 바뀐다.</summary>
+    public AppError? RenameTeam(int teamId, string name)
+    {
+        using var transaction = _db.BeginTransaction();
+
+        var teams = GetTeams();
+        var team = teams.FirstOrDefault(t => t.Id == teamId);
+        if (team is null)
+        {
+            return TeamErrors.NotFound(teamId);
+        }
+
+        if (ValidateTeamName(name, teams, exceptTeamId: teamId) is { } error)
+        {
+            return error;
+        }
+
+        team.Name = name.Trim();
+        _db.Table<TeamEntity>().Update(team);
+        transaction.Commit();
+        return null;
+    }
+
+    /// <summary>
+    /// 팀을 지운다. 직원이 남은 팀과 마지막 팀은 지우지 않고 오류를 돌려준다. 직원은 지우지도 옮기지도 않으므로
+    /// 부르는 쪽이 먼저 직원을 다른 팀으로 옮겨야 한다.
+    /// </summary>
+    public AppError? DeleteTeam(int teamId)
+    {
+        using var transaction = _db.BeginTransaction();
+
+        var teams = GetTeams();
+        var team = teams.FirstOrDefault(t => t.Id == teamId);
+        if (team is null)
+        {
+            return TeamErrors.NotFound(teamId);
+        }
+
+        if (teams.Count == 1)
+        {
+            return TeamErrors.LastTeam(teamId, team.Name);
+        }
+
+        int staffCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == teamId);
+        if (staffCount > 0)
+        {
+            return TeamErrors.HasStaff(teamId, team.Name, staffCount);
+        }
+
+        _db.Table<TeamEntity>().Where(t => t.Id == teamId).ExecuteDelete();
+        transaction.Commit();
+        return null;
+    }
+
+    // 엑셀(XML)에 쓸 수 없는 글자: 제어 문자(줄바꿈 포함), 짝이 없는 대리 글자(읽으면 U+FFFD), 문자가 아닌 U+FFFE·U+FFFF.
+    private static bool HasUnwritableCharacter(string text) =>
+        text.EnumerateRunes().Any(rune => Rune.IsControl(rune) || rune.Value is 0xFFFD or 0xFFFE or 0xFFFF);
+
+    private static AppError? ValidateTeamName(string name, IReadOnlyList<TeamEntity> teams, int? exceptTeamId)
+    {
+        string trimmed = name.Trim();
+        if (trimmed.Length == 0)
+        {
+            return TeamErrors.NameMissing();
+        }
+
+        if (trimmed.Length > TeamEntity.MaxNameLength)
+        {
+            return TeamErrors.NameTooLong(trimmed.Length, TeamEntity.MaxNameLength);
+        }
+
+        if (HasUnwritableCharacter(trimmed))
+        {
+            return TeamErrors.NameInvalid();
+        }
+
+        var same = teams.FirstOrDefault(t => t.Id != exceptTeamId && string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        return same is null ? null : TeamErrors.NameTaken(trimmed, same.Id);
     }
 
     /// <summary>

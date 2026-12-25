@@ -48,7 +48,7 @@ public partial class StaffManagementViewModel : ViewModelBase
     private NurseRole _selectedRole = NurseRole.General;
 
     [ObservableProperty]
-    private NurseTeam _selectedTeam = NurseTeam.Team1;
+    private TeamEntity? _selectedTeam;
 
     [ObservableProperty]
     private int _maxConsecutiveDaysInput = 4;
@@ -60,12 +60,20 @@ public partial class StaffManagementViewModel : ViewModelBase
     private string _statusMessage = string.Empty;
 
     public NurseRole[] AvailableRoles { get; } = [NurseRole.Leader, NurseRole.General, NurseRole.Newbie];
-    public NurseTeam[] AvailableTeams { get; } = [NurseTeam.Team1, NurseTeam.Team2];
+
+    /// <summary>직원이 속할 수 있는 팀(저장된 팀을 만든 순서대로).</summary>
+    [ObservableProperty]
+    private ObservableCollection<TeamEntity> _availableTeams = [];
 
     public void LoadStaffList()
     {
         var list = _databaseService.GetAllStaff();
         StaffList = new ObservableCollection<StaffMemberEntity>(list);
+
+        // 선택한 팀이 사라졌으면(다른 화면에서 지움) 첫 팀으로 돌아간다. 같은 번호의 팀은 바뀐 이름으로 다시 고른다.
+        var teams = _databaseService.GetTeams();
+        AvailableTeams = new ObservableCollection<TeamEntity>(teams);
+        SelectedTeam = teams.FirstOrDefault(t => t.Id == SelectedTeam?.Id) ?? teams.FirstOrDefault();
     }
 
     [RelayCommand]
@@ -87,10 +95,16 @@ public partial class StaffManagementViewModel : ViewModelBase
         {
             SelectedStaff.Name = NameInput.Trim();
             SelectedStaff.Role = SelectedRole;
-            SelectedStaff.Team = SelectedTeam;
+            SelectedStaff.TeamId = SelectedTeam?.Id ?? 0;
             SelectedStaff.MaxConsecutiveDays = MaxConsecutiveDaysInput;
 
-            _databaseService.UpdateStaff(SelectedStaff);
+            if (_databaseService.UpdateStaff(SelectedStaff) is { } updateError)
+            {
+                ShowError(updateError);
+                LoadStaffList();
+                return;
+            }
+
             StatusMessage = $"'{SelectedStaff.Name}' 정보가 수정되었습니다.";
         }
         else
@@ -99,11 +113,17 @@ public partial class StaffManagementViewModel : ViewModelBase
             {
                 Name = NameInput.Trim(),
                 Role = SelectedRole,
-                Team = SelectedTeam,
+                TeamId = SelectedTeam?.Id ?? 0,
                 MaxConsecutiveDays = MaxConsecutiveDaysInput
             };
 
-            _databaseService.AddStaff(newStaff);
+            if (_databaseService.AddStaff(newStaff) is { } addError)
+            {
+                ShowError(addError);
+                LoadStaffList();
+                return;
+            }
+
             StatusMessage = $"새 간호사 '{newStaff.Name}'이(가) 등록되었습니다.";
         }
 
@@ -119,7 +139,7 @@ public partial class StaffManagementViewModel : ViewModelBase
         SelectedStaff = staff;
         NameInput = staff.Name;
         SelectedRole = staff.Role;
-        SelectedTeam = staff.Team;
+        SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == staff.TeamId);
         MaxConsecutiveDaysInput = staff.MaxConsecutiveDays;
         IsEditing = true;
         StatusMessage = $"'{staff.Name}' 정보 수정 모드";
@@ -165,7 +185,7 @@ public partial class StaffManagementViewModel : ViewModelBase
         SelectedStaff = null;
         NameInput = string.Empty;
         SelectedRole = NurseRole.General;
-        SelectedTeam = NurseTeam.Team1;
+        SelectedTeam = AvailableTeams.FirstOrDefault();
         MaxConsecutiveDaysInput = 4;
         IsEditing = false;
     }

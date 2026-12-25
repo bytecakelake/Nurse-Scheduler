@@ -566,12 +566,13 @@ public sealed class DiagnosticLogTests : IDisposable
 
     private static ScheduleRequest Request(int staff = 10, int wantedOffThisMonth = 2, int extraNight = 3, int? seed = 77, int? workers = 2)
     {
-        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General }).ToList();
+        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General, TeamId = 1 + id % 2 }).ToList();
         return new ScheduleRequest
         {
             Year = 2026,
             Month = 5,
             StaffMembers = members,
+            Teams = [new TeamEntity { Id = 1, Name = "팀이름가" }, new TeamEntity { Id = 2, Name = "팀이름나" }],
             WantedRequests =
             [
                 .. Enumerable.Range(1, wantedOffThisMonth).Select(day => new WantedOffEntity { StaffMemberId = 1, Year = 2026, Month = 5, Day = day }),
@@ -602,8 +603,21 @@ public sealed class DiagnosticLogTests : IDisposable
         string line = GenerationLine(result);
 
         Assert.Matches(
-            @" INFO generation\.done pid=\d+ outcome=created year=2026 month=5 staff=10 wantedOff=2 extraNight=3 fairness=Thorough workers=2 seed=77 durationMs=2345 stop=Balanced nextMonthNotGuaranteed=true fairnessSkipped=false warnings=2$",
+            @" INFO generation\.done pid=\d+ outcome=created year=2026 month=5 staff=10 teams=2 wantedOff=2 extraNight=3 fairness=Thorough workers=2 seed=77 durationMs=2345 stop=Balanced nextMonthNotGuaranteed=true fairnessSkipped=false warnings=2$",
             line);
+    }
+
+    [Fact]
+    public void Generation_RecordsTheNumberOfTeamsAndNeverTheirNames()
+    {
+        var request = Request();
+        request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다" });
+        request.StaffMembers[0].TeamId = 3;
+
+        string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
+
+        Assert.Contains(" staff=10 teams=3 ", line);
+        Assert.DoesNotContain("팀이름", AllText());
     }
 
     [Theory]
@@ -643,7 +657,7 @@ public sealed class DiagnosticLogTests : IDisposable
 
         Assert.Equal(outcome == "created" ? "EffortLimit" : "None", Regex.Match(lines[0], @" stop=(\w+)").Groups[1].Value);
         Assert.Equal(outcome == "created" ? "true" : "false", Regex.Match(lines[0], @" fairnessSkipped=(\w+)").Groups[1].Value);
-        foreach (string secret in new[] { "김수간", "이간호", "직원이름" })
+        foreach (string secret in new[] { "김수간", "이간호", "직원이름", "팀이름" })
         {
             Assert.DoesNotContain(secret, AllText());
         }

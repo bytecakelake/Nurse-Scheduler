@@ -20,12 +20,12 @@ public class MonthEndTests
     {
         var staff = new List<StaffMemberEntity>();
         uint id = 1;
-        foreach (var team in new[] { NurseTeam.Team1, NurseTeam.Team2 })
+        foreach (int team in new[] { 1, 2 })
         {
             for (int k = 0; k < perTeam; k++)
             {
                 var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
-                staff.Add(new StaffMemberEntity { Id = id++, Name = $"{(int)team}팀-{k}", Role = role, Team = team, MaxConsecutiveDays = 4 });
+                staff.Add(new StaffMemberEntity { Id = id++, Name = $"{team}팀-{k}", Role = role, TeamId = team, MaxConsecutiveDays = 4 });
             }
         }
 

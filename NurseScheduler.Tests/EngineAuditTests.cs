@@ -15,16 +15,16 @@ public class EngineAuditTests
 {
     private static List<StaffMemberEntity> StandardStaff(int maxRun = 4) =>
     [
-        new() { Id = 1, Name = "김리더", Role = NurseRole.Leader, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
-        new() { Id = 2, Name = "이일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
-        new() { Id = 3, Name = "박일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
-        new() { Id = 4, Name = "최일반", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
-        new() { Id = 5, Name = "정신규", Role = NurseRole.Newbie, Team = NurseTeam.Team1, MaxConsecutiveDays = maxRun },
-        new() { Id = 6, Name = "한리더", Role = NurseRole.Leader, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
-        new() { Id = 7, Name = "윤일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
-        new() { Id = 8, Name = "장일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
-        new() { Id = 9, Name = "임일반", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
-        new() { Id = 10, Name = "강신규", Role = NurseRole.Newbie, Team = NurseTeam.Team2, MaxConsecutiveDays = maxRun },
+        new() { Id = 1, Name = "김리더", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { Id = 2, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { Id = 3, Name = "박일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { Id = 4, Name = "최일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { Id = 6, Name = "한리더", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { Id = 7, Name = "윤일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { Id = 8, Name = "장일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { Id = 9, Name = "임일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = maxRun },
     ];
 
     private static readonly HashSet<uint> AllNonLeaders = [2, 3, 4, 5, 7, 8, 9, 10];
@@ -176,8 +176,8 @@ public class EngineAuditTests
     {
         // 1팀 4명, 2팀 7명: 휴무를 전원 고르게 나누면 1팀은 매일 3명을 채울 수 없다(인원 이탈 상황).
         var staff = StandardStaff().Where(s => s.Id != 5).ToList();
-        staff.Add(new() { Id = 11, Name = "추가1", Role = NurseRole.General, Team = NurseTeam.Team2 });
-        staff.Add(new() { Id = 12, Name = "추가2", Role = NurseRole.General, Team = NurseTeam.Team2 });
+        staff.Add(new() { Id = 11, Name = "추가1", Role = NurseRole.General, TeamId = 2 });
+        staff.Add(new() { Id = 12, Name = "추가2", Role = NurseRole.General, TeamId = 2 });
 
         var issues = PreIssues(new ScheduleRequest
         {
