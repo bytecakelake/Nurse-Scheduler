@@ -57,7 +57,7 @@ public partial class MainWindow : Window
             page.KeyDown += (_, e) => e.Handled |= e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
         }
 
-        // 근무 색는 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
+        // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
         DataContextChanged += (_, _) =>
         {
             _colors?.PaletteChanged -= ApplyShiftColors;
