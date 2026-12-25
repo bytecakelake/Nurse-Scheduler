@@ -664,7 +664,8 @@ public class SettingsPageTests : IDisposable
         Assert.Equal(question, update.Message);
         Assert.True(update.IsVisible);
         update.CancelInstallCommand.Execute(null);
-        Assert.Contains("v2.0.0", update.Message);
+        Assert.Contains("v3.0.0", update.Message); // 질문을 취소하면 낡은 2.0.0 안내가 아니라 직접 확인이 찾은 3.0.0을 보인다.
+        Assert.True(update.CanOfferInstall);
     }
 
     [Fact]
