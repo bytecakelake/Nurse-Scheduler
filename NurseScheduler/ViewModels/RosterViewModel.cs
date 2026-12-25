@@ -60,6 +60,9 @@ public partial class RosterRowViewModel : ObservableObject
 {
     public StaffMemberEntity Staff { get; }
 
+    /// <summary>줄 이름 칸에 보일 팀 이름. 그 달에 같은 이름의 팀이 또 있는 지운 팀은 `(삭제한 팀)`이 붙는다.</summary>
+    public string TeamLabel { get; init; }
+
     [ObservableProperty]
     private ObservableCollection<RosterCellViewModel> _cells = [];
 
@@ -84,6 +87,7 @@ public partial class RosterRowViewModel : ObservableObject
     public RosterRowViewModel(StaffMemberEntity staff, IEnumerable<RosterCellViewModel> cells)
     {
         Staff = staff;
+        TeamLabel = staff.TeamDisplayName;
         _cells = new ObservableCollection<RosterCellViewModel>(cells);
         RecalculateCounts();
     }
@@ -251,6 +255,9 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RosterTitle))]
     private int _shownMonth;
+
+    /// <summary>보이는 근무표의 달에 있는 팀 수. 일별 인원의 기준(팀 수 × 3명)이 된다. 지운 팀은 그 팀 직원이 일하는 달에만 센다.</summary>
+    public int ShownTeamCount { get; private set; }
 
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
 
@@ -827,6 +834,8 @@ public partial class RosterViewModel : ViewModelBase
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var rows = new List<RosterRowViewModel>();
+        var monthTeams = MonthTeams(year, month);
+        ShownTeamCount = monthTeams.Count;
 
         // 그 달에 일하는 직원과, 퇴사를 나중에 입력했는데도 저장된 근무표에 줄이 있는 직원을 모두 보인다. 줄을 조용히 빼지 않는다.
         foreach (var staff in StaffRoster.InRoster(StaffList, year, month, assignments.Keys))
@@ -848,7 +857,8 @@ public partial class RosterViewModel : ViewModelBase
                 cells.Add(new RosterCellViewModel(staff.Id, staff.Name, d, shift));
             }
 
-            rows.Add(new RosterRowViewModel(staff, cells));
+            var team = monthTeams.FirstOrDefault(t => t.Id == staff.TeamId);
+            rows.Add(new RosterRowViewModel(staff, cells) { TeamLabel = team is null ? staff.TeamDisplayName : TeamRoster.Label(team, monthTeams) });
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);

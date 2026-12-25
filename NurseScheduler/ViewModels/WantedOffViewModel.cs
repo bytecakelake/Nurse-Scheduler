@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Scheduler;
 
 namespace NurseScheduler.ViewModels;
 
@@ -58,6 +59,10 @@ public partial class WantedOffCellViewModel : ObservableObject
 public sealed class WantedOffRowViewModel
 {
     public StaffMemberEntity Staff { get; }
+
+    /// <summary>줄 이름 칸에 보일 팀 이름. 그 달에 같은 이름의 팀이 또 있는 지운 팀은 `(삭제한 팀)`이 붙는다.</summary>
+    public string TeamLabel { get; init; }
+
     public ObservableCollection<WantedOffCellViewModel> Cells { get; }
 
     public WantedOffRowViewModel(
@@ -68,6 +73,7 @@ public sealed class WantedOffRowViewModel
         System.Collections.Generic.IReadOnlySet<(uint StaffId, int Day)> selectedDays)
     {
         Staff = staff;
+        TeamLabel = staff.TeamDisplayName;
         int daysInMonth = DateTime.DaysInMonth(year, month);
         Cells = new ObservableCollection<WantedOffCellViewModel>(
             Enumerable.Range(1, daysInMonth).Select(day =>
@@ -171,12 +177,16 @@ public partial class WantedOffViewModel : ViewModelBase
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
 
+        var monthTeams = TeamRoster.Resolve(_databaseService.GetTeams(), StaffList, SelectedYear, SelectedMonth);
         var rows = StaffList.Select(staff => new WantedOffRowViewModel(
             staff,
             _databaseService,
             SelectedYear,
             SelectedMonth,
-            selectedDays)).ToList();
+            selectedDays)
+        {
+            TeamLabel = monthTeams.FirstOrDefault(t => t.Id == staff.TeamId) is { } team ? TeamRoster.Label(team, monthTeams) : staff.TeamDisplayName,
+        }).ToList();
 
         foreach (var cell in rows.SelectMany(row => row.Cells))
         {

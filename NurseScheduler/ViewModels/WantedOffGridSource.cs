@@ -30,7 +30,7 @@ public sealed class WantedOffGridSource : RosterGridSource
     public override GridRowLabel Row(int row)
     {
         var staff = _wantedOff.WantedOffRows[row].Staff;
-        return new GridRowLabel(staff.TeamDisplayName, staff.Name, RoleTag(staff));
+        return new GridRowLabel(staff.TeamId, _wantedOff.WantedOffRows[row].TeamLabel, staff.Name, RoleTag(staff));
     }
 
     public override string Code(int row, int day) => IsOn(row, day) ? ShiftCodes.WantedOff : string.Empty;

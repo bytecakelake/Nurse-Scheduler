@@ -8,6 +8,7 @@ using NurseScheduler.Services;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
+using NurseScheduler.Views;
 using Xunit;
 
 namespace NurseScheduler.Tests;
@@ -354,5 +355,204 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Null(_db.RenameTeam(other.Id, "외과"));
         Assert.True(vm.ReinstateStaff(member));
         Assert.Contains(vm.AvailableTeams, t => t.Id == team.Id);
+    }
+
+    // ── 지운 팀이 빠진 달의 근무표 화면 ───────────────────────────────────────
+    // 3월에는 지운 팀(내과)이 없다. 화면은 그 달의 팀과 비교해야 하고, 지운 팀까지 모든 팀과 비교하면 늘 달라졌다고 본다.
+
+    [Fact]
+    public async Task Generate_InAMonthWithoutTheDeletedTeam_IsSaved()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        TestRosters.SavePreviousMonthAllOff(_db, Year, March);
+        var vm = NewVm(new ControlledGenerator(), March);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.True(_db.HasSavedSchedule(Year, March));
+        Assert.Equal(10, vm.RosterRows.Count);
+    }
+
+    [Fact]
+    public async Task Generate_FailingInAMonthWithoutTheDeletedTeam_ShowsTheReasonAndNotThatTeamsChanged()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        TestRosters.SavePreviousMonthAllOff(_db, Year, March);
+        var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = March, ErrorMessage = "만들 수 없습니다. 이유는 이렇습니다." } };
+        var vm = NewVm(gen, March);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.True(vm.HasError);
+        Assert.Contains("이유는 이렇습니다", vm.StatusMessage);
+        Assert.DoesNotContain("바뀌어", vm.StatusMessage);
+        Assert.False(_db.HasSavedSchedule(Year, March));
+    }
+
+    [Fact]
+    public async Task Import_InAMonthWithoutTheDeletedTeam_IsSaved()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        TestRosters.SavePreviousMonthAllOff(_db, Year, March);
+        var source = NewVm(new ControlledGenerator(), March);
+        await Within(TestRosters.GenerateAsync(source));
+        string path = NewPath();
+        source.ExportScheduleToExcel(path);
+        int cells = _db.GetSavedSchedule(Year, March).Count;
+        var vm = NewVm(new ControlledGenerator(), March);
+
+        await Within(TestRosters.ImportAsync(vm, path, accept: true));
+
+        Assert.False(vm.HasError, vm.StatusMessage);
+        Assert.Equal(cells, _db.GetSavedSchedule(Year, March).Count);
+        Assert.Equal(10, vm.RosterRows.Count);
+    }
+
+    // 전월 근무표가 없어 만들기 전에 묻는다. 묻는 동안 그 달의 팀이 바뀌면 팀이 바뀌었다고 알린다.
+    [Fact]
+    public async Task Generate_TeamAddedWhileAskingInAMonthWithoutTheDeletedTeam_SaysTheTeamsChanged()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen, March);
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.Prompt.IsOpen);
+
+        Assert.Null(_db.AddTeam("셋째팀"));
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(running);
+
+        Assert.StartsWith("묻는 동안 달이나 직원 정보, 팀이 바뀌어", vm.StatusMessage);
+        Assert.Equal(0, gen.Calls);
+    }
+
+    // 지운 팀의 기록이 사라져 모든 팀의 목록은 달라져도 그 달의 팀은 그대로이면, 직원이 바뀐 것만 알린다.
+    [Fact]
+    public async Task Generate_StaffChangedWhileAskingAndOnlyTheDeletedTeamRecordVanished_DoesNotMentionTeams()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen, March);
+        Assert.Contains(vm.Teams, t => t.IsDeleted);
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.True(vm.Prompt.IsOpen);
+
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == 3))
+        {
+            Assert.Null(_db.DeleteStaff(member.Id)); // 마지막 직원이 떠나면 지운 팀의 기록도 사라진다.
+        }
+
+        Assert.Equal(2, _db.GetTeams().Count);
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(running);
+
+        Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
+        Assert.Equal(0, gen.Calls);
+    }
+
+    // ── 일별 인원과 팀 칸 ──────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ScheduleGrid_DailyHeadcountRowIsNotLowInAMonthWithoutTheDeletedTeam()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        TestRosters.SavePreviousMonthAllOff(_db, Year, March);
+        var vm = NewVm(new ControlledGenerator(), March);
+
+        await Within(TestRosters.GenerateAsync(vm));
+
+        Assert.Equal(2, vm.ShownTeamCount);
+        Assert.All(Enumerable.Range(1, 31), day => Assert.False(vm.Grid.FooterLow(day), $"{day}일"));
+        Assert.Equal(7, vm.Grid.Footer(2)); // 3월 2일은 월요일: 두 팀 × 3명 + M 1명
+    }
+
+    [Fact]
+    public void ScheduleGrid_DailyHeadcountRowStillCountsTheDeletedTeamInTheMonthItWorks()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        SaveFebruaryRoster();
+        var vm = NewVm(new ControlledGenerator(), February);
+
+        vm.LoadSavedSchedule();
+
+        Assert.Equal(3, vm.ShownTeamCount);
+        Assert.All(Enumerable.Range(1, 28), day => Assert.False(vm.Grid.FooterLow(day), $"{day}일"));
+
+        var saved = _db.GetSavedSchedule(Year, February);
+        var dayOnThird = saved.First(c => c.Day == 3 && c.ShiftCode == ShiftCodes.Day);
+        var roster = saved.GroupBy(c => c.StaffMemberId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c == dayOnThird ? ShiftCodes.Off : c.ShiftCode));
+        _db.ReplaceSavedSchedule(Year, February, roster);
+        vm.LoadSavedSchedule();
+        Assert.True(vm.Grid.FooterLow(3)); // 세 팀 × 3명이 필요한데 한 명이 모자란다.
+        Assert.False(vm.Grid.FooterLow(4));
+    }
+
+    // 지운 팀의 이름을 새 팀이 다시 쓰면 같은 이름의 팀 둘이 이웃한 줄에 놓인다.
+    private void SaveFebruaryWithTwoTeamsOfTheSameName()
+    {
+        RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
+        AddThirdTeam(); // 새 팀 4 "내과"
+        Assert.Equal(["내과", "내과"], _db.GetTeams().Skip(2).Select(t => t.Name));
+        SaveFebruaryRoster();
+    }
+
+    [Fact]
+    public void ScheduleGrid_TwoTeamsOfTheSameName_AreGroupedByTeamAndTellTheDeletedOneApart()
+    {
+        SaveFebruaryWithTwoTeamsOfTheSameName();
+        var vm = NewVm(new ControlledGenerator(), February);
+
+        vm.LoadSavedSchedule();
+
+        var grid = vm.Grid;
+        Assert.Equal(20, grid.RowCount);
+        var deletedRows = Enumerable.Range(0, grid.RowCount).Where(i => grid.Row(i).TeamId == 3).ToList();
+        var liveRows = Enumerable.Range(0, grid.RowCount).Where(i => grid.Row(i).TeamId == 4).ToList();
+        Assert.All(deletedRows, i => Assert.Equal("내과(삭제한 팀)", grid.Row(i).Team));
+        Assert.All(liveRows, i => Assert.Equal("내과", grid.Row(i).Team));
+        Func<int, int> teamIdOf = i => grid.Row(i).TeamId;
+        Assert.Equal((deletedRows[0], deletedRows[^1]), RosterGridLayout.TeamGroup(teamIdOf, grid.RowCount, deletedRows[2]));
+        Assert.Equal((liveRows[0], liveRows[^1]), RosterGridLayout.TeamGroup(teamIdOf, grid.RowCount, liveRows[0]));
+        Assert.Equal(5, deletedRows.Count);
+        Assert.Equal(5, liveRows.Count);
+    }
+
+    [Fact]
+    public void WantedOffGrid_TwoTeamsOfTheSameName_AreGroupedByTeamAndTellTheDeletedOneApart()
+    {
+        SaveFebruaryWithTwoTeamsOfTheSameName();
+        var vm = new WantedOffViewModel(_db, new ShiftColorsViewModel(_db), new SettingsViewModel(_db));
+        vm.ShowMonth(Year, February);
+
+        var grid = vm.Grid;
+
+        Assert.Equal(20, grid.RowCount);
+        Assert.Equal(5, Enumerable.Range(0, grid.RowCount).Count(i => grid.Row(i).TeamId == 3 && grid.Row(i).Team == "내과(삭제한 팀)"));
+        Assert.Equal(5, Enumerable.Range(0, grid.RowCount).Count(i => grid.Row(i).TeamId == 4 && grid.Row(i).Team == "내과"));
+        Func<int, int> teamIdOf = i => grid.Row(i).TeamId;
+        int firstLive = Enumerable.Range(0, grid.RowCount).First(i => grid.Row(i).TeamId == 4);
+        Assert.Equal(firstLive, RosterGridLayout.TeamGroup(teamIdOf, grid.RowCount, firstLive).Start);
+        Assert.Equal(firstLive - 1, RosterGridLayout.TeamGroup(teamIdOf, grid.RowCount, firstLive - 1).End);
+    }
+
+    [Fact]
+    public void StaffPage_TwoTeamsOfTheSameName_TellTheDeletedOneApart_AndExcelKeepsThePlainName()
+    {
+        SaveFebruaryWithTwoTeamsOfTheSameName();
+        var staffPage = new StaffManagementViewModel(_db, new PromptViewModel()) { ShowRetired = true };
+
+        Assert.Equal(5, staffPage.StaffList.Count(s => s.TeamId == 3 && s.TeamLabel == "내과(삭제한 팀)"));
+        Assert.Equal(5, staffPage.StaffList.Count(s => s.TeamId == 4 && s.TeamLabel == "내과"));
+        Assert.All(staffPage.StaffList.Where(s => s.TeamId <= 2), s => Assert.Equal(s.TeamDisplayName, s.TeamLabel));
+
+        var vm = NewVm(new ControlledGenerator(), February);
+        vm.LoadSavedSchedule();
+        string path = NewPath();
+        vm.ExportScheduleToExcel(path);
+        Assert.Equal(10, XlsxTestFile.ReadFirstSheet(path).Count(r => r.Count > 2 && r[2] == "내과"));
+        Assert.DoesNotContain(XlsxTestFile.ReadFirstSheet(path).SelectMany(r => r), cell => cell.Contains("삭제한 팀"));
     }
 }

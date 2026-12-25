@@ -137,11 +137,13 @@ public class DatabaseService : IDisposable
     public List<StaffMemberEntity> GetAllStaff()
     {
         var teams = GetTeams();
-        var names = teams.ToDictionary(t => t.Id, t => t.Name);
+        var byId = teams.ToDictionary(t => t.Id);
         var staff = _db.Table<StaffMemberEntity>().ToList();
         foreach (var member in staff)
         {
-            member.TeamDisplayName = names.GetValueOrDefault(member.TeamId, string.Empty);
+            bool known = byId.TryGetValue(member.TeamId, out var team);
+            member.TeamDisplayName = known ? team!.Name : string.Empty;
+            member.TeamLabel = known ? TeamRoster.Label(team!, teams) : string.Empty;
         }
 
         return staff

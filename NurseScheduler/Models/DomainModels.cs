@@ -152,6 +152,13 @@ public class StaffMemberEntity
     [NotMapped]
     public string TeamDisplayName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 직원 목록에 보일 팀 이름. 지운 팀의 이름을 지우지 않은 팀이 쓰고 있으면 `내과(삭제한 팀)`이다.
+    /// 저장하지 않고 <see cref="TeamDisplayName"/>과 함께 채운다. 엑셀은 이 이름이 아니라 <see cref="TeamDisplayName"/>을 쓴다.
+    /// </summary>
+    [NotMapped]
+    public string TeamLabel { get; set; } = string.Empty;
+
     /// <summary>모든 직원에게 적용되는 연속 근무 상한(일).</summary>
     public const int ConsecutiveDaysLimit = 4;
 
