@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Scheduler;
 using SQLite.Framework.Attributes;
 
 namespace NurseScheduler.Models;
@@ -110,6 +111,8 @@ public class RoleEntity
 /// <summary>
 /// 팀. 직원이 가리키는 <see cref="Id"/>는 만든 뒤 바뀌지 않고 지운 팀의 번호를 다시 쓰지 않으므로, 이름을 바꿔도 직원은 그대로 따라간다.
 /// 팀의 순서는 번호 순서, 곧 만든 순서다.
+/// 퇴사한 직원이 속했던 팀은 지워도 기록이 남아 <see cref="IsDeleted"/>만 켠다. 지난 근무표가 그 팀의 이름과 직원을 그대로 보여 주기 위해서다.
+/// 어느 달에 어느 팀이 있는지는 <see cref="StaffRoster.TeamsIn"/>이 정한다.
 /// </summary>
 public class TeamEntity
 {
@@ -120,9 +123,12 @@ public class TeamEntity
     [AutoIncrement]
     public int Id { get; set; }
 
+    /// <summary>이름은 지워지지 않은 팀 사이에서만 겹칠 수 없다. 지운 팀의 이름은 새 팀이 다시 쓸 수 있어 겹칠 수 있다.</summary>
     [Required]
-    [Indexed(IsUnique = true)]
     public required string Name { get; set; }
+
+    /// <summary>지운 팀인지. 새 근무표와 직원의 팀 선택에는 나오지 않고, 그 팀 직원이 일하는 달의 근무표에만 남는다.</summary>
+    public bool IsDeleted { get; set; }
 }
 
 public class StaffMemberEntity
@@ -280,9 +286,12 @@ public class ScheduleRequest
     /// <summary>이 요청의 달에 일하는 직원. 만들기, 사전 점검, 진단, 규칙 검사, 로그가 모두 이 목록을 쓴다.</summary>
     public List<StaffMemberEntity> WorkingStaff => StaffRoster.WorkingIn(StaffMembers, Year, Month);
 
+    /// <summary>이 요청의 달에 있는 팀. 만들기, 사전 점검, 진단, 규칙 검사, 로그가 모두 이 목록을 쓴다.</summary>
+    public List<TeamEntity> MonthTeams => TeamRoster.Resolve(Teams, StaffMembers, Year, Month);
+
     /// <summary>
-    /// 팀 목록(앞에 있는 팀이 먼저). 직원이 없는 팀도 담아야 사전 점검과 규칙 검사가 그 팀에 근무자가 없다고 알린다.
-    /// 직원이 가리키는데 여기에 없는 팀은 직원의 팀 번호와 이름으로 덧붙여 쓴다.
+    /// 팀 목록(앞에 있는 팀이 먼저). 지운 팀과 직원이 없는 팀도 담아야 한다. 그 달에 어느 팀이 있는지는 <see cref="MonthTeams"/>가 정하고,
+    /// 직원이 없는 팀은 사전 점검과 규칙 검사가 근무자가 없다고 알린다. 직원이 가리키는데 여기에 없는 팀은 직원의 팀 번호와 이름으로 덧붙여 쓴다.
     /// </summary>
     public List<TeamEntity> Teams { get; set; } = [];
     public List<WantedOffEntity> WantedRequests { get; set; } = [];

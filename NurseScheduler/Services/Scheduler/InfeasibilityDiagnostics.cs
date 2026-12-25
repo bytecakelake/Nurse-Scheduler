@@ -17,7 +17,7 @@ public static class InfeasibilityDiagnostics
         var issues = new List<string>();
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         var staff = request.WorkingStaff;
-        var teams = TeamRoster.Resolve(request.Teams, staff);
+        var teams = request.MonthTeams;
         var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
 
         var wantedByStaff = request.WantedRequests

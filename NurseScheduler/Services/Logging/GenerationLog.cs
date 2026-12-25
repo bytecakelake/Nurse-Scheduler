@@ -34,7 +34,7 @@ public static class GenerationLog
             ("year", request.Year),
             ("month", request.Month),
             ("staff", working.Count),
-            ("teams", TeamRoster.Resolve(request.Teams, working).Count),
+            ("teams", request.MonthTeams.Count),
             ("wantedOff", request.WantedRequests.Count(w => w.Year == request.Year && w.Month == request.Month && workingIds.Contains(w.StaffMemberId))),
             ("extraNight", request.LeaderNightDelegates.Count(workingIds.Contains)),
             ("fairness", request.Options.FairnessEffort),
