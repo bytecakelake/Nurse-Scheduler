@@ -54,7 +54,7 @@ public class DatabaseService : IDisposable
         }
     }
 
-    // 예전 버전이 직원에게 저장한 팀 값(열거형 1과 2)이 가리키는 팀의 이름.
+    // 기본 팀의 이름.
     // 다른 연결이 쓰는 동안 기다리는 시간. 열기에 걸리는 시간은 밀리초 단위라 넉넉하다.
     private const int BusyTimeoutMilliseconds = 10_000;
 
@@ -81,7 +81,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<ShiftColorEntity>();
         _db.Schema.CreateTable<TeamEntity>();
 
-        EnsureTeams();
+        SeedInitialTeamsIfEmpty();
         SeedInitialStaffIfEmpty();
 
         // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
@@ -89,36 +89,17 @@ public class DatabaseService : IDisposable
         _db.Execute("COMMIT");
     }
 
-    /// <summary>
-    /// 팀이 하나도 없으면(새 파일이거나 팀 표가 없던 예전 파일) 1팀과 2팀을 번호 1, 2로 만든다. 예전 버전이 직원에게 저장한 값이
-    /// 1과 2였으므로 직원의 팀 값은 바꾸지 않아도 같은 팀을 가리킨다. 직원이 가리키는데 팀 표에 없는 번호는 "{번호}팀"으로 채워 직원을 잃지 않는다.
-    /// </summary>
-    private void EnsureTeams()
+    // 새 파일에는 기본 직원이 속할 1팀과 2팀을 번호 1, 2로 만든다.
+    private void SeedInitialTeamsIfEmpty()
     {
-        var teams = _db.Table<TeamEntity>().ToList();
-        if (teams.Count == 0)
+        if (!_db.Table<TeamEntity>().Any())
         {
             InsertTeam(1, FirstTeamName);
             InsertTeam(2, SecondTeamName);
-            teams = _db.Table<TeamEntity>().ToList();
-        }
-
-        var known = teams.Select(t => t.Id).ToHashSet();
-        var names = teams.Select(t => t.Name).ToHashSet();
-        var used = _db.Table<StaffMemberEntity>().Select(s => s.TeamId).Distinct().ToList();
-        foreach (int teamId in used.Where(id => !known.Contains(id)).Order())
-        {
-            string name = $"{teamId}팀";
-            while (!names.Add(name))
-            {
-                name += "'";
-            }
-
-            InsertTeam(teamId, name);
         }
     }
 
-    // 번호를 정해 넣는다. 직원이 이미 가리키는 번호와 같은 팀이어야 하기 때문이다.
+    // 번호를 정해 넣는다. 기본 직원이 가리키는 번호와 같은 팀이어야 하기 때문이다.
     private void InsertTeam(int id, string name) =>
         _db.Execute(
             "INSERT INTO TeamEntity (Id, Name) VALUES (@id, @name)",

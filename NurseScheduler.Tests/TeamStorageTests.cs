@@ -11,23 +11,10 @@ using Xunit;
 
 namespace NurseScheduler.Tests;
 
-/// <summary>팀의 저장(예전 파일 열기 포함)과 추가·이름 바꾸기·삭제 규칙.</summary>
+/// <summary>팀의 저장(새 파일 열기 포함)과 추가·이름 바꾸기·삭제 규칙.</summary>
 public class TeamStorageTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"test_teams_{Guid.NewGuid():N}.db");
-
-    // v1.1.0-beta.2 태그의 코드가 새 파일에 만든 표 정의 그대로다(같은 코드로 만든 파일의 sqlite_master 값). 팀은 열거형 값이 직원의 Team 열에 정수로 들어 있다.
-    private const string OldStaffTable =
-        "CREATE TABLE \"StaffMemberEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Name\" TEXT NOT NULL, \"Role\" INTEGER NOT NULL, \"Team\" INTEGER NOT NULL, \"MaxConsecutiveDays\" INTEGER NOT NULL)";
-
-    private const string OldWantedTable =
-        "CREATE TABLE \"WantedOffEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"StaffMemberId\" INTEGER NOT NULL, \"Year\" INTEGER NOT NULL, \"Month\" INTEGER NOT NULL, \"Day\" INTEGER NOT NULL, \"ShiftCode\" TEXT NOT NULL)";
-
-    private const string OldConfirmedTable =
-        "CREATE TABLE \"ConfirmedScheduleEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Year\" INTEGER NOT NULL, \"Month\" INTEGER NOT NULL, \"StaffMemberId\" INTEGER NOT NULL, \"Day\" INTEGER NOT NULL, \"ShiftCode\" TEXT NOT NULL, \"IsManualEdit\" INTEGER NOT NULL, \"Note\" TEXT NULL)";
-
-    private const string OldShiftColorTable =
-        "CREATE TABLE \"ShiftColorEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Code\" TEXT NOT NULL, \"Color\" TEXT NOT NULL)";
 
     public void Dispose()
     {
@@ -54,109 +41,57 @@ public class TeamStorageTests : IDisposable
         return db.Query<T>(sql);
     }
 
-    // 예전 버전이 만든 파일: 직원 10명(1팀 5, 2팀 5), 희망 휴무와 저장된 근무표가 있고 팀 표는 없다.
-    private void CreateOldDatabase(bool withShiftColors = true)
-    {
-        var statements = new List<string>
-        {
-            OldStaffTable,
-            OldWantedTable,
-            "CREATE INDEX \"Idx_WantedOff_Staff\" ON \"WantedOffEntity\" (\"StaffMemberId\")",
-            OldConfirmedTable,
-            "CREATE INDEX \"Idx_Schedule_YearMonthStaff\" ON \"ConfirmedScheduleEntity\" (\"Year\")",
-        };
-        if (withShiftColors)
-        {
-            statements.Add(OldShiftColorTable);
-            statements.Add("CREATE UNIQUE INDEX \"idx_ShiftColorEntity_Code\" ON \"ShiftColorEntity\" (\"Code\")");
-        }
-
-        for (int i = 0; i < 10; i++)
-        {
-            int role = i % 5 == 0 ? 1 : i % 5 == 4 ? 3 : 2;
-            statements.Add($"INSERT INTO StaffMemberEntity (Name, Role, Team, MaxConsecutiveDays) VALUES ('직원{i + 1}', {role}, {i / 5 + 1}, 4)");
-        }
-
-        statements.Add("INSERT INTO WantedOffEntity (StaffMemberId, Year, Month, Day, ShiftCode) VALUES (2, 2026, 5, 7, 'OFF')");
-        statements.Add("INSERT INTO ConfirmedScheduleEntity (Year, Month, StaffMemberId, Day, ShiftCode, IsManualEdit) VALUES (2026, 4, 1, 30, 'N', 0)");
-        Raw([.. statements]);
-    }
-
     private static List<(int Id, string Name)> Summary(IEnumerable<TeamEntity> teams) =>
         [.. teams.Select(t => (t.Id, t.Name))];
 
     [Fact]
-    public void DatabaseFromTheOldSchema_OpensWithTeams1And2AndNothingLost()
+    public void ReopeningADatabase_ChangesNothingAndKeepsRenames()
     {
-        CreateOldDatabase();
-        var staffBefore = Query<string>("SELECT Id || '|' || Name || '|' || Role || '|' || Team || '|' || MaxConsecutiveDays FROM StaffMemberEntity ORDER BY Id");
-
-        using (var db = new DatabaseService(_path))
-        {
-            Assert.Equal([(1, "1팀"), (2, "2팀")], Summary(db.GetTeams()));
-
-            var staff = db.GetAllStaff();
-            Assert.Equal(10, staff.Count);
-            Assert.Equal(["1팀", "2팀"], staff.Select(s => s.TeamDisplayName).Distinct());
-            Assert.All(staff, s => Assert.Equal(s.Id <= 5 ? 1 : 2, s.TeamId));
-            Assert.Equal(7, db.GetWantedOffs(2026, 5).Single().Day);
-            Assert.True(db.HasSavedSchedule(2026, 4));
-        }
-
-        // 직원 표는 열 이름과 값 모두 그대로라 이전 버전도 같은 파일을 연다.
-        Assert.Equal(staffBefore, Query<string>("SELECT Id || '|' || Name || '|' || Role || '|' || Team || '|' || MaxConsecutiveDays FROM StaffMemberEntity ORDER BY Id"));
-        Assert.Equal(OldStaffTable, Query<string>("SELECT sql FROM sqlite_master WHERE name = 'StaffMemberEntity'").Single());
-    }
-
-    [Fact]
-    public void ReopeningAMigratedDatabase_ChangesNothingAndKeepsRenames()
-    {
-        CreateOldDatabase();
         using (var first = new DatabaseService(_path))
         {
             Assert.Null(first.RenameTeam(1, "내과"));
             Assert.Null(first.AddTeam("외과"));
         }
 
-        var afterFirst = Query<string>("SELECT Id || '|' || Name FROM TeamEntity ORDER BY Id");
+        var teamsAfterFirst = Query<string>("SELECT Id || '|' || Name FROM TeamEntity ORDER BY Id");
+        var staffAfterFirst = Query<string>("SELECT Id || '|' || Name || '|' || TeamId FROM StaffMemberEntity ORDER BY Id");
         using (var second = new DatabaseService(_path))
         {
             Assert.Equal([(1, "내과"), (2, "2팀"), (3, "외과")], Summary(second.GetTeams()));
             Assert.Equal(10, second.GetAllStaff().Count);
         }
 
-        Assert.Equal(afterFirst, Query<string>("SELECT Id || '|' || Name FROM TeamEntity ORDER BY Id"));
+        Assert.Equal(teamsAfterFirst, Query<string>("SELECT Id || '|' || Name FROM TeamEntity ORDER BY Id"));
+        Assert.Equal(staffAfterFirst, Query<string>("SELECT Id || '|' || Name || '|' || TeamId FROM StaffMemberEntity ORDER BY Id"));
         Assert.Equal(0, Query<int>("SELECT COUNT(*) FROM TeamEntity WHERE Name = '1팀'").Single()); // 이름을 바꾼 팀을 다시 1팀으로 만들지 않는다.
     }
 
     [Fact]
     public void OpeningFailsHalfway_NothingFromThatOpenStays_AndTheNextOpenSucceeds()
     {
-        CreateOldDatabase(withShiftColors: false);
         // 팀 1은 들어가고 팀 2에서 실패하게 해서, 표를 만들고 팀을 넣던 도중에 실패한 상태를 만든다.
         Raw("CREATE TABLE \"TeamEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Name\" TEXT NOT NULL, CHECK (\"Id\" < 2))");
 
         Assert.ThrowsAny<Exception>(() => new DatabaseService(_path));
 
-        Assert.Empty(Query<string>("SELECT name FROM sqlite_master WHERE name = 'ShiftColorEntity'")); // 같은 열기에서 만든 표도 취소됐다.
+        Assert.Empty(Query<string>("SELECT name FROM sqlite_master WHERE name <> 'TeamEntity' AND name <> 'sqlite_sequence'")); // 같은 열기에서 만든 표도 취소됐다.
         Assert.Equal(0, Query<int>("SELECT COUNT(*) FROM TeamEntity").Single());
-        Assert.Equal(10, Query<int>("SELECT COUNT(*) FROM StaffMemberEntity").Single());
 
-        // 파일을 놓았으므로 지우고 다시 열 수 있고, 고친 뒤에는 열린다.
+        // 파일을 놓았으므로 고친 뒤에는 열린다.
         Raw("DROP TABLE TeamEntity");
         using var db = new DatabaseService(_path);
         Assert.Equal([(1, "1팀"), (2, "2팀")], Summary(db.GetTeams()));
+        Assert.Equal(10, db.GetAllStaff().Count);
     }
 
-    // 앱을 두 번 실행하면 예전 파일을 같은 순간에 열 수 있다. 나중에 온 쪽은 먼저 온 쪽이 끝나기를 기다려 열려야 하고,
+    // 앱을 두 번 실행하면 새 파일을 같은 순간에 열 수 있다. 나중에 온 쪽은 먼저 온 쪽이 끝나기를 기다려 열려야 하고,
     // 'database is locked'로 실패하면 안 된다. 열기가 끝난 뒤의 내용만 보므로 실행 순서나 속도에 기대지 않는다.
     [Fact]
-    public void OpeningAnOldFileFromSeveralProcessesAtTheSameMoment_NeverFailsAndMigratesOnce()
+    public void OpeningANewFileFromSeveralConnectionsAtTheSameMoment_NeverFailsAndSeedsOnce()
     {
         const int Openers = 6;
         for (int round = 0; round < 5; round++)
         {
-            CreateOldDatabase();
             using var barrier = new Barrier(Openers);
             var results = new (Exception? Error, int Teams, int Staff)[Openers];
             var threads = Enumerable.Range(0, Openers).Select(i => new Thread(() =>
@@ -178,42 +113,8 @@ public class TeamStorageTests : IDisposable
 
             Assert.All(results, r => Assert.True(r.Error is null, r.Error?.ToString()));
             Assert.All(results, r => Assert.Equal((2, 10), (r.Teams, r.Staff)));
-            Raw("DROP TABLE TeamEntity");
-            Dispose();
+            Dispose(); // 다음 판은 새 파일에서 시작한다.
         }
-    }
-
-    [Fact]
-    public void StaffPointingToAnUnknownTeam_GetsATeamSoNobodyIsLost()
-    {
-        CreateOldDatabase();
-        Raw("INSERT INTO StaffMemberEntity (Name, Role, Team, MaxConsecutiveDays) VALUES ('셋째팀직원', 2, 3, 4)");
-
-        using var db = new DatabaseService(_path);
-
-        Assert.Equal([(1, "1팀"), (2, "2팀"), (3, "3팀")], Summary(db.GetTeams()));
-        Assert.Equal("3팀", db.GetAllStaff().Single(s => s.Name == "셋째팀직원").TeamDisplayName);
-        Assert.Equal(11, db.GetAllStaff().Count);
-    }
-
-    [Fact]
-    public void UnknownTeamWhoseNameIsAlreadyTaken_GetsADifferentName()
-    {
-        CreateOldDatabase();
-        Raw(
-            "CREATE TABLE \"TeamEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Name\" TEXT NOT NULL)",
-            "CREATE UNIQUE INDEX \"idx_TeamEntity_Name\" ON \"TeamEntity\" (\"Name\")",
-            "INSERT INTO TeamEntity (Id, Name) VALUES (1, '1팀')",
-            "INSERT INTO TeamEntity (Id, Name) VALUES (2, '3팀')",
-            "INSERT INTO StaffMemberEntity (Name, Role, Team, MaxConsecutiveDays) VALUES ('셋째팀직원', 2, 3, 4)");
-
-        using var db = new DatabaseService(_path);
-
-        var teams = db.GetTeams();
-        Assert.Equal(3, teams.Count);
-        Assert.Equal(3, teams.Select(t => t.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        Assert.Contains(teams, t => t.Id == 3);
-        Assert.Contains(db.GetAllStaff(), s => s.Name == "셋째팀직원" && s.TeamDisplayName.Length > 0);
     }
 
     [Fact]

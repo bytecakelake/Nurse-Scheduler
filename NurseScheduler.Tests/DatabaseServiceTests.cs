@@ -221,8 +221,8 @@ public class DatabaseServiceTests : IDisposable
         _dbService.Dispose();
         File.Delete(_testDbPath);
         Raw(
-            "CREATE TABLE \"StaffMemberEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Name\" TEXT NOT NULL, \"Role\" INTEGER NOT NULL, \"Team\" INTEGER NOT NULL, \"MaxConsecutiveDays\" INTEGER NOT NULL)",
-            "INSERT INTO StaffMemberEntity (Name, Role, Team, MaxConsecutiveDays) VALUES ('김수간', 0, 0, 4)",
+            "CREATE TABLE \"StaffMemberEntity\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"Name\" TEXT NOT NULL, \"Role\" INTEGER NOT NULL, \"TeamId\" INTEGER NOT NULL, \"MaxConsecutiveDays\" INTEGER NOT NULL)",
+            "INSERT INTO StaffMemberEntity (Name, Role, TeamId, MaxConsecutiveDays) VALUES ('김수간', 0, 0, 4)",
             OldConfirmedTable,
             "CREATE INDEX \"Idx_Schedule_YearMonthStaff\" ON \"ConfirmedScheduleEntity\" (\"Year\")",
             "INSERT INTO ConfirmedScheduleEntity (Year, Month, StaffMemberId, Day, ShiftCode, IsManualEdit) VALUES (2026, 4, 1, 29, 'N', 0)",

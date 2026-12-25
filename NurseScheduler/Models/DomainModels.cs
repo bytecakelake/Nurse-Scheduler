@@ -110,7 +110,6 @@ public class RoleEntity
 /// <summary>
 /// 팀. 직원이 가리키는 <see cref="Id"/>는 만든 뒤 바뀌지 않고 지운 팀의 번호를 다시 쓰지 않으므로, 이름을 바꿔도 직원은 그대로 따라간다.
 /// 팀의 순서는 번호 순서, 곧 만든 순서다.
-/// 예전 버전이 직원에게 저장한 팀 값 1과 2가 각각 1팀과 2팀의 번호다.
 /// </summary>
 public class TeamEntity
 {
@@ -138,11 +137,7 @@ public class StaffMemberEntity
     [Required]
     public NurseRole Role { get; set; } = NurseRole.General;
 
-    /// <summary>
-    /// 소속 팀의 <see cref="TeamEntity.Id"/>. 열 이름은 예전 버전이 열거형 값을 저장하던 <c>Team</c>을 그대로 둬서
-    /// 예전 파일의 직원이 같은 번호의 팀에 속한다.
-    /// </summary>
-    [Column("Team")]
+    /// <summary>소속 팀의 <see cref="TeamEntity.Id"/>.</summary>
     public int TeamId { get; set; }
 
     /// <summary>
