@@ -231,7 +231,7 @@ public class DatabaseService : IDisposable
 
         if (lastWorkMonth is null && _db.Table<TeamEntity>().FirstOrDefault(t => t.Id == staff.TeamId && t.IsDeleted) is { } team)
         {
-            var same = FindSameName(GetTeams(), team.Name, exceptTeamId: team.Id);
+            var same = FindSameName(GetSelectableTeams(), team.Name, exceptTeamId: null);
             if (same is not null)
             {
                 return TeamErrors.RestoreNameTaken(team.Id, team.Name, same.Id, staff.Id, staff.Name);
@@ -379,9 +379,9 @@ public class DatabaseService : IDisposable
         return same is null ? null : TeamErrors.NameTaken(trimmed, same.Id);
     }
 
-    // 지우지 않은 팀 사이에서 같은 이름(대소문자 무시)의 팀을 찾는다. 지운 팀의 이름은 다시 쓸 수 있으므로 건너뛴다.
+    // 같은 이름(대소문자 무시)의 팀을 찾는다. 지운 팀의 이름은 다시 쓸 수 있으므로 부르는 쪽이 지우지 않은 팀만 넘긴다.
     private static TeamEntity? FindSameName(IEnumerable<TeamEntity> teams, string name, int? exceptTeamId) =>
-        teams.FirstOrDefault(t => !t.IsDeleted && t.Id != exceptTeamId && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+        teams.FirstOrDefault(t => t.Id != exceptTeamId && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// 퇴사 처리한 직원과 그 직원의 희망 휴무, 저장된 모든 달의 근무 기록을 한 트랜잭션으로 지운다. 재직 중인 직원은 지우지 않고 오류를 돌려준다.

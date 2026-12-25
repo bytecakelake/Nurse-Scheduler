@@ -229,6 +229,24 @@ public class TeamDeletionStorageTests : IDisposable
         Assert.Null(_db.GetAllStaff().Single(s => s.Id == member.Id).LastWorkMonth);
     }
 
+    // 같은 이름의 지운 팀이 둘이면 서로 막지 않는다. 지우지 않은 팀만 이름을 차지한다.
+    [Fact]
+    public void Reinstating_IsNotBlockedByAnotherDeletedTeamOfTheSameName()
+    {
+        var first = AddTeamWithStaff();
+        RetireAll(first.Id);
+        Assert.Null(_db.DeleteTeam(first.Id));
+        var second = AddTeamWithStaff();
+        RetireAll(second.Id);
+        Assert.Null(_db.DeleteTeam(second.Id));
+
+        Assert.Null(_db.ReinstateStaff(_db.GetAllStaff().First(s => s.TeamId == first.Id).Id));
+
+        Assert.False(Team(first.Id).IsDeleted);
+        Assert.True(Team(second.Id).IsDeleted);
+        Assert.Equal(TeamErrors.RestoreNameTakenCode, _db.ReinstateStaff(_db.GetAllStaff().First(s => s.TeamId == second.Id).Id)!.Code);
+    }
+
     [Fact]
     public void Reinstating_AnActivePerson_ChangesNothingAboutTeams()
     {
