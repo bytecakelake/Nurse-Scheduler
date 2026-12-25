@@ -37,7 +37,7 @@ public static class InfeasibilityDiagnostics
             if (members.Count < 3)
             {
                 issues.Add($"[{teamName} 인력 부족] {teamName}에는 간호사가 3명 이상 있어야 합니다(현재 {members.Count}명). 매일 낮(D), 저녁(E), 밤(N)에 1명씩 배정해야 하기 때문입니다." +
-                           (members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요." : string.Empty));
+                           (members.Count == 0 ? " 간호사가 없는 팀은 간호사를 이 팀으로 옮기거나, 쓰지 않는 팀이면 삭제해 주세요(지난 근무표는 그대로 남습니다)." : string.Empty));
                 continue;
             }
 
