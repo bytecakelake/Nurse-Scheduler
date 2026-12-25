@@ -342,10 +342,11 @@ jobs:
                      extra=(--bundleId io.github.bytecakelake.NurseScheduler --signAppIdentity -) ;;
             linux)   exe=NurseScheduler; icon=installer/app-icon.png ;;
           esac
-          # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 데이터베이스 폴더
-          # %LOCALAPPDATA%\NurseScheduler와 같게 만들면 제거할 때 사용자 데이터가 지워지므로 바꾸지 않는다.
+          # packId는 설치 폴더 이름이 된다(Windows: %LOCALAPPDATA%\<packId>). 제거하거나 덮어쓸 때 그 폴더가 통째로
+          # 지워지므로 앱의 데이터 폴더(AppFolders.Data)와 같게 만들지 않는다. 바꾸면 이미 설치한 PC는
+          # 예전 이름의 폴더에서 계속 업데이트된다.
           vpk pack "${extra[@]}" \
-            --packId bytecakelake.NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
+            --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
             --packVersion "$VERSION" --packDir "publish/$RID" --mainExe "$exe" \
             --icon "$icon" --runtime "$RID" --channel "$CHANNEL" \
             --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \
@@ -426,7 +427,10 @@ jobs:
           exclude=()
           [ "$PRERELEASE" = true ] || exclude=(--exclude 'v*-*')
           prev=$(git describe --tags --abbrev=0 --match 'v*' "${exclude[@]}" "$GITHUB_SHA^" 2>/dev/null || true)
+          # 사용자에게 꼭 알릴 내용은 공개되는 순간부터 보여야 하므로 .github/release-notes/<태그>.md에 미리 적어 둔다.
+          intro=".github/release-notes/$TAG.md"
           {
+            [ ! -f "$intro" ] || { cat "$intro"; echo; }
             echo "## 변경 사항"
             echo
             git log --no-merges --format='- %s (%h)' "${prev:+$prev..}$GITHUB_SHA"

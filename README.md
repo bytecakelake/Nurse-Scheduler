@@ -51,21 +51,26 @@ macOS 앱은 ad-hoc 서명만 했고 `.pkg`는 서명이 없으며, 둘 다 공�
 
 ### 데이터
 
-직원 정보, 저장된 근무표, 바꾼 근무 색상은 데이터 폴더의 `nurse_scheduler.db`에 저장됩니다. 앱과 다른 폴더에 있어서 업데이트하거나 앱을 제거해도 남습니다. 엑셀 파일에는 월간 근무표만 담기고 직원 정보는 들어가지 않습니다.
+직원 정보, 저장된 근무표, 바꾼 근무 색상은 데이터 폴더의 `roster.db`에 저장됩니다. 앱과 다른 폴더에 있어서 업데이트하거나 앱을 제거해도 남습니다. 엑셀 파일에는 월간 근무표만 담기고 직원 정보는 들어가지 않습니다.
 
 | 플랫폼 | 데이터 폴더 | 앱 설치 위치 |
 |---|---|---|
-| Windows | `%LOCALAPPDATA%\NurseScheduler` | `%LOCALAPPDATA%\bytecakelake.NurseScheduler` |
+| Windows | `%APPDATA%\NurseScheduler` | `%LOCALAPPDATA%\NurseScheduler` |
 | macOS | `~/Library/Application Support/NurseScheduler` | `/Applications/NurseScheduler.app`(또는 `~/Applications`) |
 | Linux | `~/.local/share/NurseScheduler`(`$XDG_DATA_HOME`이 있으면 `$XDG_DATA_HOME/NurseScheduler`) | 내려받은 `.AppImage` 파일 자체 |
 
-### v1.0.0에서 옮기기
+### 1.1.0-beta.2까지의 버전에서 옮기기
 
-v1.0.0은 이전 설치 방식(Inno Setup, 압축 파일)으로 배포해서 자동 업데이트를 받지 못합니다. 새 버전을 한 번 직접 설치하세요. 데이터는 그대로 이어집니다.
+> [!WARNING]
+> 새 버전은 1.1.0-beta.2까지의 직원 정보와 근무표를 이어받지 않습니다. 새로 설치하거나 앱의 업데이트 알림을 누르기 **전에** 필요한 달의 근무표를 엑셀로 내보내세요.
 
-- Windows: 새 `Setup.exe`로 설치한 뒤, 이전 버전은 "설정 > 앱 > 설치된 앱"(Windows 10은 "앱 및 기능")에서 제거합니다.
-- macOS: 이전 `NurseScheduler.app`을 지우고 새 `Setup.pkg`로 설치합니다.
-- Linux: 압축을 풀었던 이전 폴더를 지우고 새 `.AppImage`를 씁니다.
+1. 이전 버전에서 필요한 달의 근무표를 엑셀로 내보내고, 직원의 이름, 팀, 역할을 적어 둡니다.
+2. 이전 버전을 제거합니다. Windows는 "설정 > 앱 > 설치된 앱"(Windows 10은 "앱 및 기능")에서 제거하고, macOS는 `NurseScheduler.app`을, Linux는 압축을 풀었던 폴더나 `.AppImage`를 지웁니다.
+3. 새 버전을 설치합니다. Windows에서 "이미 설치되어 있습니다"라는 창이 뜨면 이전 데이터 폴더가 남아 있는 것입니다. **[복구]를 누르면 이전 데이터가 지워지고**, 취소하면 설치하지 않습니다. 이전 데이터를 보관하려면 취소하고 `%LOCALAPPDATA%\NurseScheduler` 폴더의 이름을 바꾼 뒤 다시 설치합니다. 명령줄에서 `--silent`로 설치하면 묻지 않고 지웁니다.
+4. 처음부터 들어 있는 예시 직원을 삭제하고, 직원을 이전과 같은 이름으로 등록합니다.
+5. 내보낸 엑셀 파일에서 `ID` 열을 지운 뒤 불러옵니다. 직원 번호가 새로 정해지므로, 이름으로만 맞춰야 합니다.
+
+macOS와 Linux에서는 이전 데이터가 데이터 폴더의 `nurse_scheduler.db`에 남아 있지만 새 버전은 사용하지 않습니다.
 
 ## 개발
 

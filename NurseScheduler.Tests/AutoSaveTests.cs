@@ -691,6 +691,35 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_TeamRenamedWhileAsking_SendsTheNewNameToTheEngine()
+    {
+        // 만들지 못한 이유는 엔진이 받은 팀 이름으로 쓰인다.
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        Assert.Null(_db.RenameTeam(2, "외과"));
+
+        vm.Prompt.AcceptCommand.Execute(null);
+        await Within(generation);
+
+        Assert.Equal(["1팀", "외과"], gen.LastRequest!.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task Generate_TeamRenamedWhileRunningAndNoRosterFound_DoesNotShowReasonsWithTheOldName()
+    {
+        var (vm, gen, old, generation) = await RunningOverSavedRosterAsync();
+        gen.Result = new ScheduleResult { IsFeasible = false, ErrorMessage = "만들 수 없음", DiagnosticBottlenecks = ["[2팀 인력 부족]"] };
+        Assert.Null(_db.RenameTeam(2, "외과"));
+
+        gen.Let();
+        await Within(generation);
+
+        AssertDiscarded(vm, old, "팀이 바뀌어");
+        Assert.DoesNotContain(vm.DiagnosticBottlenecks, b => b.Contains("2팀"));
+        Assert.Equal(["1팀", "외과"], vm.Teams.Select(t => t.Name));
+    }
+
+    [Fact]
     public async Task Import_TeamRenamedWhileAsking_StillImportsAndShowsTheNewName()
     {
         var (vm, _, _) = await WithSavedRosterAsync();

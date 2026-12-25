@@ -21,10 +21,8 @@ public class DatabaseService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(customPath))
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var appDir = Path.Combine(appData, "NurseScheduler");
-            Directory.CreateDirectory(appDir);
-            _dbPath = Path.Combine(appDir, "nurse_scheduler.db");
+            Directory.CreateDirectory(AppFolders.Data);
+            _dbPath = Path.Combine(AppFolders.Data, "roster.db");
         }
         else
         {
@@ -54,8 +52,7 @@ public class DatabaseService : IDisposable
         }
     }
 
-    // 기본 팀의 이름.
-    // 다른 연결이 쓰는 동안 기다리는 시간. 열기에 걸리는 시간은 밀리초 단위라 넉넉하다.
+    // 다른 연결이 쓰는 동안 기다리는 시간. 쓰기 하나는 밀리초 단위라 넉넉하다. 연결에 남아 연 뒤의 읽기와 쓰기에도 적용된다.
     private const int BusyTimeoutMilliseconds = 10_000;
 
     private const string FirstTeamName = "1팀";
@@ -69,11 +66,10 @@ public class DatabaseService : IDisposable
     {
         _db.OpenConnection();
 
-        // 앱을 두 번 실행하면 예전 파일을 같은 순간에 열 수 있다. 쓰기 잠금을 처음부터 잡으면(BEGIN IMMEDIATE) 나중에 온 쪽은
+        // 앱을 두 번 실행하면 같은 파일을 같은 순간에 열 수 있다. 쓰기 잠금을 처음부터 잡으면(BEGIN IMMEDIATE) 나중에 온 쪽은
         // 제한 시간까지 기다린다. 읽다가 쓰기로 올리려는 연결은 서로 기다리다 멈추지 않도록 기다리지 않고 바로 "database is locked"로 실패하기 때문이다.
         _db.Pragmas.BusyTimeout = BusyTimeoutMilliseconds;
         _db.Execute("BEGIN IMMEDIATE");
-        using var transaction = _db.BeginTransaction();
 
         _db.Schema.CreateTable<StaffMemberEntity>();
         _db.Schema.CreateTable<WantedOffEntity>();
@@ -85,7 +81,6 @@ public class DatabaseService : IDisposable
         SeedInitialStaffIfEmpty();
 
         // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
-        transaction.Commit();
         _db.Execute("COMMIT");
     }
 

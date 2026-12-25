@@ -37,7 +37,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
 - 만든 근무표는 규칙 검사기를 통과한 것만 저장하고, 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않습니다. 솔버의 중간 결과는 화면에만 보이고 저장하지 않습니다. 근무표 교체는 한 트랜잭션으로 처리합니다.
 - 직원은 팀을 번호(`StaffMemberEntity.TeamId`)로 가리킵니다. 팀 표(`TeamEntity`)는 `DatabaseService`가 처음 열 때 1팀과 2팀으로 채웁니다. 열기는 `BEGIN IMMEDIATE`로 쓰기 잠금을 먼저 잡고 제한 시간까지 기다립니다. 읽다가 쓰기로 올리는 방식은 기다리지 않고 바로 `database is locked`로 실패하므로 바꾸지 않습니다. 팀의 순서는 번호(만든 순서)이고, 팀 번호만으로 입력이 같은지 비교합니다. 이름은 결과와 무관합니다. 팀 이름은 사용자 글자라 로그에 남기지 않고, 엑셀에는 수식이 아닌 문자열 칸으로 씁니다.
-- 저장된 근무표 테이블은 이전 버전 파일과 호환되도록 `ConfirmedScheduleEntity`라는 이름과 `IsManualEdit` 열을 그대로 둡니다. 이름이나 열을 바꾸거나 지우면 기존 근무표가 사라지고 이전 버전이 파일을 열지 못합니다.
+- 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
 - 화면의 색과 모양은 `Styles/Tokens.axaml`의 토큰과 `Styles/AppStyles.axaml`의 스타일 클래스로만 정합니다. XAML에 색 값을 직접 쓰지 않고, 값에 따라 달라지는 모양은 뷰모델의 bool 속성을 스타일 클래스에 묶어 고릅니다. 사용자가 바꿀 수 있는 근무 코드 배경색은 예외로, `Models/ShiftPalette.cs`가 기본값과 글자색 판단을 갖고 `Views/ShiftBrushes.cs`가 앱 자원으로 채웁니다. 엑셀도 같은 팔레트를 씁니다.
@@ -91,7 +91,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 버그를 추적하려고 일정량만 보관하는 로그입니다(`Services/Logging/`). 사용자에게 보이는 기능이 아니므로 화면은 건드리지 않습니다.
 
-- 위치와 한도: `DatabaseService`가 데이터베이스를 두는 폴더(`LocalApplicationData/NurseScheduler`) 아래 `logs`의 `diagnostic.log`입니다. 한 파일이 512KB를 넘기 전에 `diagnostic-시각-프로세스-번호.log`로 이름을 바꾸고, 파일 전체가 3MB를 넘지 않게 오래된 파일부터 지웁니다. 값은 `DiagnosticLog`의 상수이고 사용자가 바꿀 수 없습니다.
+- 위치와 한도: `DatabaseService`가 데이터베이스를 두는 폴더(`AppFolders.Data`) 아래 `logs`의 `diagnostic.log`입니다. 한 파일이 512KB를 넘기 전에 `diagnostic-시각-프로세스-번호.log`로 이름을 바꾸고, 파일 전체가 3MB를 넘지 않게 오래된 파일부터 지웁니다. 값은 `DiagnosticLog`의 상수이고 사용자가 바꿀 수 없습니다.
 - 한 사건은 한 줄입니다: `2026-12-24T10:15:30.123+09:00 ERROR storage.save-roster-failed pid=1234 severity=Error year=2026 ...`(현지 시각과 오프셋, 수준, 사건 이름이나 오류 코드, `pid`, `키=값`). 값에 공백, 따옴표, 줄바꿈, 제어 문자가 있으면 따옴표로 묶고 이스케이프하며 너무 긴 값은 자릅니다. 사건 이름과 키는 영문, 숫자, `.`, `-`, `_`만 남깁니다.
 - 남기는 것: 시작(버전, 운영체제, 아키텍처, 프로세서 수)과 정상 종료, 화면에 보인 모든 `AppError`(코드, 심각도, `Log` 값, `Cause`와 그 안쪽 예외의 종류, HResult, 호출 위치, `SQLiteException`이면 결과 코드 이름 `exN.sqlite`), 앱을 끝내거나 잃어버릴 처리하지 않은 예외(`AppDomain`, 관찰되지 않은 작업, Avalonia 화면 스레드), 근무표 만들기마다 한 줄 요약(`generation.done`: 달, 직원 수, 팀 수, 희망 휴무 수, 추가 밤 근무자 수, 공정성 단계, 작업 수, 시드, 걸린 시간, 끝난 모양과 이유), 엑셀 불러오기 성공(`roster.imported`: 달, 맞춘 직원 수, 건너뛴 행 수. 파일 이름은 없음), 업데이트 확인·설치 실패.
 - 남기지 않는 것: 직원 이름과 팀 이름(ID만), 파일 경로, 예외 메시지, 화면 문구, 근무표 내용. 호출 위치는 소스 경로를 빼고 파일 이름과 줄 번호만 남깁니다. 새 오류의 `Log` 값에도 이름과 경로를 담지 않습니다.

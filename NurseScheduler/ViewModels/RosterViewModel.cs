@@ -552,7 +552,7 @@ public partial class RosterViewModel : ViewModelBase
             Year = year,
             Month = month,
             StaffMembers = staff,
-            Teams = teams,
+            Teams = _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
             WantedRequests = GetWantedOffsWithNextMonth(year, month),
             LeaderNightDelegates = SelectedNightDelegateIds(),
             Carryover = _databaseService.GetCarryover(year, month, staff),
@@ -597,8 +597,11 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         // 팀이 늘거나 줄었으면 결과를 쓰지 않는다. 새 팀에는 근무자가 없어 결과가 지금 규칙을 어긴다. 이름만 바뀐 것은 규칙과 무관하므로 결과를 쓰고 이름만 새로 불러온다.
-        bool sameTeams = IsSameTeams(request.Teams, _databaseService.GetTeams());
-        if (!sameTeams)
+        // 다만 만들지 못한 이유에는 계산을 시작할 때의 팀 이름이 들어 있으므로, 이때는 이름만 바뀌어도 쓰지 않는다.
+        var currentTeams = _databaseService.GetTeams();
+        bool sameTeams = IsSameTeams(request.Teams, currentTeams);
+        bool sameTeamNames = request.Teams.Select(t => t.Name).SequenceEqual(currentTeams.Select(t => t.Name));
+        if (!sameTeams || (!result.IsFeasible && !sameTeamNames))
         {
             changed |= GenerationErrors.ChangedInput.Teams;
         }
