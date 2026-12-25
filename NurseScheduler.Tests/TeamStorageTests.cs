@@ -84,14 +84,23 @@ public class TeamStorageTests : IDisposable
         Assert.Equal(10, db.GetAllStaff().Count);
     }
 
-    // 앱을 두 번 실행하면 새 파일을 같은 순간에 열 수 있다. 나중에 온 쪽은 먼저 온 쪽이 끝나기를 기다려 열려야 하고,
+    // 앱을 두 번 실행하면 파일을 같은 순간에 열 수 있다. 나중에 온 쪽은 먼저 온 쪽이 끝나기를 기다려 열려야 하고,
     // 'database is locked'로 실패하면 안 된다. 열기가 끝난 뒤의 내용만 보므로 실행 순서나 속도에 기대지 않는다.
-    [Fact]
-    public void OpeningANewFileFromSeveralConnectionsAtTheSameMoment_NeverFailsAndSeedsOnce()
+    // 표는 있는데 팀이 비어 있는 파일은 읽다가 쓰기로 올라가야 해서, 쓰기 잠금을 처음부터 잡지 않으면 기다리지 못하고 실패한다.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpeningAFileFromSeveralConnectionsAtTheSameMoment_NeverFailsAndSeedsOnce(bool tablesExistButTeamsAreEmpty)
     {
         const int Openers = 6;
         for (int round = 0; round < 5; round++)
         {
+            if (tablesExistButTeamsAreEmpty)
+            {
+                new DatabaseService(_path).Dispose();
+                Raw("DELETE FROM TeamEntity");
+            }
+
             using var barrier = new Barrier(Openers);
             var results = new (Exception? Error, int Teams, int Staff)[Openers];
             var threads = Enumerable.Range(0, Openers).Select(i => new Thread(() =>
