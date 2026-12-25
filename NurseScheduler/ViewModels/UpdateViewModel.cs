@@ -95,18 +95,19 @@ public partial class UpdateViewModel : ViewModelBase
             return;
         }
 
+        UpdateInfo? found = null;
         try
         {
-            _update = await FetchAsync(cancellationToken);
+            found = await FetchAsync(cancellationToken);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             _log.Warn("update.check-failed", e);
-            _update = null;
         }
 
-        if (_update is not null)
+        if (found is not null && !IsBusy && !IsConfirming)
         {
+            _update = found;
             Offer();
         }
     }
@@ -122,9 +123,10 @@ public partial class UpdateViewModel : ViewModelBase
             return new UpdateCheckResult(UpdateCheckOutcome.NotInstalled);
         }
 
+        UpdateInfo? found;
         try
         {
-            _update = await FetchAsync(cancellationToken);
+            found = await FetchAsync(cancellationToken);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
@@ -133,8 +135,20 @@ public partial class UpdateViewModel : ViewModelBase
             return new UpdateCheckResult(UpdateCheckOutcome.Failed, Error: error);
         }
 
+        // 확인하는 동안 사용자가 이미 업데이트를 시작했으면 종료 확인 질문, 내려받는 중 메시지, 받을 파일을 건드리지 않는다.
+        if (IsBusy || IsConfirming)
+        {
+            return found is null
+                ? new UpdateCheckResult(UpdateCheckOutcome.Latest)
+                : new UpdateCheckResult(UpdateCheckOutcome.Available, found.TargetFullRelease.Version.ToString());
+        }
+
+        _update = found;
         if (_update is null)
         {
+            // 앞서 보여 준 새 버전 알림이 남아 있으면 거두고, 낡은 "지금 업데이트"가 남지 않게 알린다.
+            IsVisible = false;
+            NotifyOfferChanged();
             return new UpdateCheckResult(UpdateCheckOutcome.Latest);
         }
 
@@ -155,6 +169,11 @@ public partial class UpdateViewModel : ViewModelBase
         ReleaseUrl = $"{VelopackAppUpdater.RepositoryUrl}/releases/tag/v{NewVersion}";
         Message = OfferMessage;
         IsVisible = true;
+        NotifyOfferChanged();
+    }
+
+    private void NotifyOfferChanged()
+    {
         OnPropertyChanged(nameof(CanOfferInstall));
         RequestInstallCommand.NotifyCanExecuteChanged();
         ConfirmInstallCommand.NotifyCanExecuteChanged();
