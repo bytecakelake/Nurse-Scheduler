@@ -281,7 +281,7 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
-    public void ColorsStoredWithTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
+    public void StoredColorsEqualToTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
     {
         // 이전 버전에서 사용자가 D와 W를 예전 기본색과 같은 값으로 저장해 둔 경우도 사용자가 정한 색이다.
         _db.SetShiftColor(ShiftCodes.Day, Rgb("#E6F4EA"));

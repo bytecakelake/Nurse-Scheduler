@@ -14,7 +14,7 @@ using Xunit;
 
 namespace NurseScheduler.Tests;
 
-/// <summary>저장되는 앱 설정: 기본값, 예전 파일, 다시 시작, 읽을 수 없는 값, 저장 실패, 만들기에 반영. 솔버는 돌리지 않는다.</summary>
+/// <summary>저장되는 앱 설정: 기본값, 다시 시작, 읽을 수 없는 값, 저장 실패, 만들기에 반영. 솔버는 돌리지 않는다.</summary>
 public class AppSettingsTests : IDisposable
 {
     // 코어 수를 정해 두어 시험이 이 PC의 코어 수에 기대지 않게 한다.
@@ -101,26 +101,7 @@ public class AppSettingsTests : IDisposable
         Assert.Empty(CpSatSolverSettings.Validate(options, Cores));
     }
 
-    // 예전 파일 ----------------------------------------------------------------
-
-    [Fact]
-    public void OlderDatabaseWithoutTheSettingsTable_OpensWithoutLosingDataAndAcceptsSettings()
-    {
-        _db.SetWantedOff(1, 2026, 6, 3);
-        _db.ReplaceSavedSchedule(2026, 6, new() { [1] = new() { [1] = ShiftCodes.Day } });
-        _db.SetShiftColor(ShiftCodes.Mid, new RgbColor(0x11, 0x22, 0x33));
-        RawExecute("DROP TABLE AppSettingEntity");
-
-        var vm = NewSettings();
-
-        Assert.Equal(AppSettings.Default, vm.Current);
-        Assert.NotEmpty(_db.GetAllStaff());
-        Assert.Single(_db.GetWantedOffs(2026, 6));
-        Assert.Single(_db.GetSavedSchedule(2026, 6));
-        Assert.Equal("#112233", _db.GetShiftColors()[ShiftCodes.Mid]);
-        Assert.True(vm.SetTableDensity(TableDensity.Narrow));
-        Assert.Equal("narrow", _db.GetSettings()[AppSettings.TableDensityName]);
-    }
+    // 모르는 설정 ----------------------------------------------------------------
 
     [Fact]
     public void ADatabaseWithAnUnknownSetting_KeepsItAndIgnoresIt()

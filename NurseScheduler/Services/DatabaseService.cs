@@ -8,6 +8,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Scheduler;
 using SQLite.Framework;
 using SQLite.Framework.Enums;
+using SQLite.Framework.Exceptions;
 using SQLite.Framework.Extensions;
 
 namespace NurseScheduler.Services;
