@@ -21,6 +21,8 @@ namespace NurseScheduler.Views;
 /// 근무표와 희망 휴무 화면이 함께 쓰는 격자. 칸은 정사각형이고 크기는 <see cref="RosterGridLayout"/>이 정한다.
 /// 이름, 날짜 머리글, 일별 인원은 스크롤해도 고정하고, 합계는 오른쪽 끝에 붙는다.
 /// 칸마다 컨트롤을 만들지 않고 보이는 칸만 직접 그려 45명 × 31일도 가볍게 스크롤한다.
+/// 길이와 스크롤 위치는 장치 픽셀 정수로 다루고 그릴 때만 장치 독립 픽셀로 바꾼다. 그래서 화면 배율이 125%여도
+/// 칸은 정사각형이고 간격은 모두 같으며 줄은 한 픽셀이다.
 /// </summary>
 internal sealed class RosterGrid : Decorator
 {
@@ -35,7 +37,6 @@ internal sealed class RosterGrid : Decorator
         AvaloniaProperty.Register<RosterGrid, GridDensity>(nameof(Density));
 
     private const double WheelStep = 48;
-    private const double ScrollBarThickness = 10;
 
     // 스크롤 막대와 안내 버튼은 격자 위에 얹는 층에 둔다. 격자 자신은 직접 그린다.
     private readonly Canvas _overlay = new();
@@ -49,15 +50,23 @@ internal sealed class RosterGrid : Decorator
     private readonly Dictionary<(string Name, string Role), FormattedText> _names = [];
 
     private RosterGridSource? _attachedSource;
+    private TopLevel? _attachedTopLevel;
     private GridMetrics _metrics;
     private GridBrushes? _brushes;
-    private double _offsetX;
-    private double _offsetY;
+    private int _offsetX;
+    private int _offsetY;
     private int _currentRow;
     private int _currentDay = 1;
     private bool _focusRing;
     private bool _syncingBars;
-    private Region _hover;
+    private GridRegion _hover;
+    private Point? _pointer;
+
+    // 장치 독립 픽셀 하나가 차지하는 장치 픽셀 수와, 격자의 왼쪽 위가 장치 픽셀 경계에서 벗어난 만큼.
+    // 전체를 줄여 보일 때(MinSizeScaler)는 격자의 위치가 장치 픽셀에 맞지 않아 이만큼 옮겨 그려야 줄이 선명하다.
+    private double _scale = 1;
+    private double _phaseX;
+    private double _phaseY;
 
     public RosterGrid()
     {
@@ -105,22 +114,16 @@ internal sealed class RosterGrid : Decorator
         set => SetValue(DensityProperty, value);
     }
 
-    /// <summary>지금 크기 계산 결과. 시험과 화면 검사가 칸의 위치를 확인하는 데 쓴다.</summary>
-    internal GridMetrics Metrics => _metrics;
+    // 장치 픽셀 길이를 장치 독립 픽셀 위치와 크기로 바꾼다. 격자의 위치가 장치 픽셀에 맞지 않으면 그만큼 옮긴다.
+    private Rect Dip(double x, double y, double width, double height) =>
+        new((x + _phaseX) / _scale, (y + _phaseY) / _scale, width / _scale, height / _scale);
 
-    internal double OffsetX => _offsetX;
-    internal double OffsetY => _offsetY;
-
-    internal int CurrentRow => _currentRow;
-    internal int CurrentDay => _currentDay;
-
-    /// <summary>칸의 화면 위치(격자 기준). 가려졌으면 그대로 두고 호출한 쪽이 판단한다.</summary>
-    internal Rect CellRect(int row, int day)
-    {
-        double x = RosterGridLayout.LabelWidth + (day - 1) * _metrics.Pitch - _offsetX + 1;
-        double y = RosterGridLayout.HeaderHeight + row * _metrics.Pitch - _offsetY + 1;
-        return new Rect(x, y, _metrics.Cell, _metrics.Cell);
-    }
+    /// <summary>칸의 화면 위치(격자 기준, 장치 독립 픽셀). 가려졌으면 그대로 두고 호출한 쪽이 판단한다.</summary>
+    private Rect CellRect(int row, int day) => Dip(
+        _metrics.LabelWidth + (day - 1) * _metrics.Pitch - _offsetX + _metrics.CellInset,
+        _metrics.HeaderHeight + row * _metrics.Pitch - _offsetY + _metrics.CellInset,
+        _metrics.Cell,
+        _metrics.Cell);
 
     // ---- 배치 ----------------------------------------------------------------------------------------------------
 
@@ -135,71 +138,129 @@ internal sealed class RosterGrid : Decorator
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        RefreshScale();
         var source = Source;
         int days = source?.DayCount ?? 31;
         int rows = source?.RowCount ?? 0;
         double closed = ClosedWidth > 0 ? ClosedWidth : finalSize.Width;
-        _metrics = RosterGridLayout.Measure(closed, finalSize.Width, finalSize.Height, days, rows, Density);
+        _metrics = RosterGridLayout.Measure(closed, finalSize.Width, finalSize.Height, days, rows, Density, _scale);
 
         _offsetX = Math.Clamp(_offsetX, 0, _metrics.MaxScrollX);
         _offsetY = Math.Clamp(_offsetY, 0, _metrics.MaxScrollY);
 
-        SyncBars(finalSize);
-        PlaceHints(finalSize);
+        SyncBars();
+        PlaceHints();
         _overlay.Arrange(new Rect(finalSize));
-        UpdateHints(finalSize);
+        UpdateHints();
         return finalSize;
     }
 
-    private static void Place(Control control, double x, double y, double width, double height)
+    // 화면 배율과 전체 축소를 합친 배율, 격자의 위치가 장치 픽셀에서 벗어난 만큼을 읽는다.
+    // 배율이 바뀌면(창을 다른 화면으로 옮겼을 때) 스크롤 위치도 같은 곳을 보이도록 새 배율로 바꾼다.
+    private void RefreshScale()
     {
-        Canvas.SetLeft(control, x);
-        Canvas.SetTop(control, y);
-        control.Width = width;
-        control.Height = height;
+        var (scale, phaseX, phaseY) = ReadTransform();
+        if (Math.Abs(scale - _scale) > 1e-9)
+        {
+            double ratio = scale / _scale;
+            _offsetX = (int)Math.Round(_offsetX * ratio);
+            _offsetY = (int)Math.Round(_offsetY * ratio);
+            _texts.Clear();
+            _names.Clear();
+        }
+
+        _scale = scale;
+        _phaseX = phaseX;
+        _phaseY = phaseY;
     }
 
-    private void SyncBars(Size size)
+    private (double Scale, double PhaseX, double PhaseY) ReadTransform()
     {
+        if (TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return (1, 0, 0);
+        }
+
+        double rendering = top.RenderScaling;
+        if (this.TransformToVisual(top) is not { } matrix)
+        {
+            return (rendering, 0, 0);
+        }
+
+        double zoom = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+        return (rendering * (zoom > 0 ? zoom : 1), Phase(matrix.M31 * rendering), Phase(matrix.M32 * rendering));
+    }
+
+    // 배치가 끝난 뒤의 위치로 다시 확인한다. 위쪽의 배치가 바뀌어 격자가 장치 픽셀 경계에서 벗어났으면 다시 그린다.
+    private void LayoutFinished(object? sender, EventArgs e)
+    {
+        var (scale, phaseX, phaseY) = ReadTransform();
+        if (Math.Abs(scale - _scale) > 1e-9)
+        {
+            InvalidateArrange();
+        }
+        else if (Math.Abs(phaseX - _phaseX) > 1e-6 || Math.Abs(phaseY - _phaseY) > 1e-6)
+        {
+            _phaseX = phaseX;
+            _phaseY = phaseY;
+            InvalidateVisual();
+        }
+    }
+
+    private static double Phase(double origin)
+    {
+        double phase = Math.Round(origin) - origin;
+        return Math.Abs(phase) < 1e-6 ? 0 : phase;
+    }
+
+    private void Place(Control control, double x, double y, double width, double height)
+    {
+        Canvas.SetLeft(control, x / _scale);
+        Canvas.SetTop(control, y / _scale);
+        control.Width = width / _scale;
+        control.Height = height / _scale;
+    }
+
+    private void SyncBars()
+    {
+        var m = _metrics;
         _syncingBars = true;
-        bool horizontal = _metrics.MaxScrollX > 0;
-        bool vertical = _metrics.MaxScrollY > 0;
 
-        _horizontalBar.IsVisible = horizontal;
-        _horizontalBar.Maximum = _metrics.MaxScrollX;
-        _horizontalBar.ViewportSize = size.Width;
-        _horizontalBar.LargeChange = size.Width - RosterGridLayout.LabelWidth;
-        _horizontalBar.SmallChange = _metrics.Pitch;
+        _horizontalBar.IsVisible = m.HorizontalBar;
+        _horizontalBar.Maximum = m.MaxScrollX;
+        _horizontalBar.ViewportSize = m.ViewportWidth;
+        _horizontalBar.LargeChange = m.ViewportWidth - m.LabelWidth;
+        _horizontalBar.SmallChange = m.Pitch;
         _horizontalBar.Value = _offsetX;
-        Place(_horizontalBar, 0, Math.Max(0, size.Height - ScrollBarThickness), Math.Max(0, size.Width - (vertical ? ScrollBarThickness : 0)), ScrollBarThickness);
+        Place(_horizontalBar, 0, m.FooterTop + m.FooterHeight, m.ViewportWidth, m.BarThickness);
 
-        double bodyHeight = Math.Max(0, size.Height - RosterGridLayout.HeaderHeight - RosterGridLayout.FooterHeight);
-        _verticalBar.IsVisible = vertical;
-        _verticalBar.Maximum = _metrics.MaxScrollY;
-        _verticalBar.ViewportSize = bodyHeight;
-        _verticalBar.LargeChange = bodyHeight;
-        _verticalBar.SmallChange = _metrics.Pitch;
+        _verticalBar.IsVisible = m.VerticalBar;
+        _verticalBar.Maximum = m.MaxScrollY;
+        _verticalBar.ViewportSize = m.BodyHeight;
+        _verticalBar.LargeChange = m.BodyHeight;
+        _verticalBar.SmallChange = m.Pitch;
         _verticalBar.Value = _offsetY;
-        Place(_verticalBar, Math.Max(0, size.Width - ScrollBarThickness), RosterGridLayout.HeaderHeight, ScrollBarThickness, bodyHeight);
+        Place(_verticalBar, m.ViewportWidth, m.HeaderHeight, m.BarThickness, m.BodyHeight);
         _syncingBars = false;
     }
 
-    private void PlaceHints(Size size)
+    private void PlaceHints()
     {
-        double width = Math.Max(RosterGridLayout.HintButtonMinWidth, _metrics.Pitch);
-        Place(_hintBefore, RosterGridLayout.LabelWidth, 0, width, RosterGridLayout.HeaderHeight);
-        Place(_hintAfter, Math.Max(0, size.Width - width - (_metrics.MaxScrollY > 0 ? ScrollBarThickness : 0)), 0, width, RosterGridLayout.HeaderHeight);
-        Place(_hintBelow, 46, 7, double.NaN, 28);
+        var m = _metrics;
+        Place(_hintBefore, m.LabelWidth, 0, m.HintCover, m.HeaderHeight - 1);
+        Place(_hintAfter, Math.Max(0, m.ViewportWidth - m.HintCover), 0, m.HintCover, m.HeaderHeight - 1);
+        _hintBelow.Width = double.NaN;
+        _hintBelow.Height = 28;
+        Canvas.SetLeft(_hintBelow, 46);
+        Canvas.SetTop(_hintBelow, 7);
     }
 
-    private void UpdateHints() => UpdateHints(Bounds.Size);
-
-    private void UpdateHints(Size viewport)
+    private void UpdateHints()
     {
         var source = Source;
         var hints = source is null
             ? default
-            : RosterGridLayout.Hints(_metrics, _offsetX, _offsetY, viewport.Width, viewport.Height, source.DayCount, source.RowCount);
+            : RosterGridLayout.Hints(_metrics, _offsetX, _offsetY, source.DayCount, source.RowCount);
 
         SetHint(_hintBefore, hints.DaysBefore, $"{hints.DaysBefore}일\n◀", $"앞 {hints.DaysBefore}일 보기");
         SetHint(_hintAfter, hints.DaysAfter, $"{hints.DaysAfter}일\n▶", $"뒤 {hints.DaysAfter}일 보기");
@@ -233,7 +294,7 @@ internal sealed class RosterGrid : Decorator
             return;
         }
 
-        double page = Bounds.Width - RosterGridLayout.LabelWidth - 2 * Math.Max(RosterGridLayout.HintButtonMinWidth, _metrics.Pitch);
+        int page = _metrics.ViewportWidth - _metrics.LabelWidth - 2 * _metrics.HintCover;
         switch (kind)
         {
             case HintKind.Before:
@@ -243,11 +304,11 @@ internal sealed class RosterGrid : Decorator
                 ScrollTo(_offsetX + page, _offsetY);
                 break;
             default:
-                ScrollTo(_offsetX, _offsetY + Bounds.Height - 78);
+                ScrollTo(_offsetX, _offsetY + _metrics.BodyHeight);
                 break;
         }
 
-        Focus();
+        Focus(NavigationMethod.Pointer);
     }
 
     // ---- 스크롤 --------------------------------------------------------------------------------------------------
@@ -261,19 +322,19 @@ internal sealed class RosterGrid : Decorator
 
         if (horizontal)
         {
-            ScrollTo(value, _offsetY);
+            ScrollTo((int)Math.Round(value), _offsetY);
         }
         else
         {
-            ScrollTo(_offsetX, value);
+            ScrollTo(_offsetX, (int)Math.Round(value));
         }
     }
 
-    /// <summary>스크롤 위치를 옮긴다. 범위를 넘으면 맞추고 정수 픽셀로 둔다.</summary>
-    internal void ScrollTo(double x, double y)
+    /// <summary>스크롤 위치를 옮긴다(장치 픽셀). 범위를 넘으면 맞춘다.</summary>
+    private void ScrollTo(int x, int y)
     {
-        x = Math.Round(Math.Clamp(x, 0, _metrics.MaxScrollX));
-        y = Math.Round(Math.Clamp(y, 0, _metrics.MaxScrollY));
+        x = Math.Clamp(x, 0, _metrics.MaxScrollX);
+        y = Math.Clamp(y, 0, _metrics.MaxScrollY);
         if (x == _offsetX && y == _offsetY)
         {
             return;
@@ -286,62 +347,37 @@ internal sealed class RosterGrid : Decorator
         _verticalBar.Value = y;
         _syncingBars = false;
         UpdateHints();
+
+        // 포인터는 가만히 있어도 그 아래의 칸이 바뀌므로 강조도 따라간다.
+        if (_pointer is { } pointer)
+        {
+            SetHover(RegionAt(pointer));
+        }
+
         InvalidateVisual();
     }
 
-    /// <summary>고른 칸이 보이게 가장 가까운 만큼만 옮긴다. 이름과 머리글, 일별 인원에 가려지지 않는다.</summary>
-    internal void ScrollCellIntoView(int row, int day)
+    private void ScrollCellIntoView(int row, int day)
     {
-        double left = RosterGridLayout.LabelWidth + (day - 1) * _metrics.Pitch;
-        double top = RosterGridLayout.HeaderHeight + row * _metrics.Pitch;
-        double x = _offsetX;
-        double y = _offsetY;
-
-        if (left - x < RosterGridLayout.LabelWidth + 2)
-        {
-            x = left - RosterGridLayout.LabelWidth - 2;
-        }
-        else if (left + _metrics.Pitch - x > Bounds.Width)
-        {
-            x = left + _metrics.Pitch - Bounds.Width;
-        }
-
-        if (top - y < RosterGridLayout.HeaderHeight + 2)
-        {
-            y = top - RosterGridLayout.HeaderHeight - 2;
-        }
-        else if (top + _metrics.Pitch - y > Bounds.Height - RosterGridLayout.FooterHeight - 2)
-        {
-            y = top + _metrics.Pitch - Bounds.Height + RosterGridLayout.FooterHeight + 2;
-        }
-
+        var (x, y) = RosterGridLayout.Reveal(_metrics, _offsetX, _offsetY, row, day);
         ScrollTo(x, y);
-    }
-
-    /// <summary>고른 칸을 보이는 영역의 가운데로 옮긴다(목록에서 칸을 골랐을 때).</summary>
-    internal void ScrollCellToCenter(int row, int day)
-    {
-        double bodyWidth = Bounds.Width - RosterGridLayout.LabelWidth;
-        double bodyHeight = Bounds.Height - RosterGridLayout.HeaderHeight - RosterGridLayout.FooterHeight;
-        double left = (day - 1) * _metrics.Pitch;
-        double top = row * _metrics.Pitch;
-        ScrollTo(left + _metrics.Pitch / 2.0 - bodyWidth / 2, top + _metrics.Pitch / 2.0 - bodyHeight / 2);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        double dx = e.Delta.X * WheelStep;
-        double dy = e.Delta.Y * WheelStep;
+        int step = RosterGridLayout.Px(WheelStep, _scale);
+        double dx = e.Delta.X * step;
+        double dy = e.Delta.Y * step;
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || _metrics.MaxScrollY == 0)
         {
             dx += dy;
             dy = 0;
         }
 
-        double beforeX = _offsetX;
-        double beforeY = _offsetY;
-        ScrollTo(_offsetX - dx, _offsetY - dy);
+        int beforeX = _offsetX;
+        int beforeY = _offsetY;
+        ScrollTo(_offsetX - (int)Math.Round(dx), _offsetY - (int)Math.Round(dy));
         e.Handled = beforeX != _offsetX || beforeY != _offsetY;
     }
 
@@ -350,12 +386,14 @@ internal sealed class RosterGrid : Decorator
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        SetHover(HitTest(e.GetPosition(this)));
+        _pointer = e.GetPosition(this);
+        SetHover(RegionAt(_pointer.Value));
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        _pointer = null;
         SetHover(default);
     }
 
@@ -367,12 +405,17 @@ internal sealed class RosterGrid : Decorator
             return;
         }
 
+        // 눌린 칸은 포커스를 받기 전에 정한다. 포커스를 받으며 스크롤이 움직이면 누른 자리의 칸이 달라진다.
+        var hit = RegionAt(e.GetPosition(this));
         _focusRing = false;
-        Focus();
-        var hit = HitTest(e.GetPosition(this));
         if (hit.Kind == RegionKind.Cell)
         {
-            SetCurrent(hit.Row, hit.Day);
+            SetCurrent(hit.Row, hit.Day, reveal: false);
+        }
+
+        Focus(NavigationMethod.Pointer);
+        if (hit.Kind == RegionKind.Cell)
+        {
             ActivateCurrent();
             e.Handled = true;
         }
@@ -406,7 +449,7 @@ internal sealed class RosterGrid : Decorator
         }
 
         _focusRing = true;
-        SetCurrent(row, day);
+        SetCurrent(row, day, reveal: true);
         e.Handled = true;
     }
 
@@ -419,7 +462,7 @@ internal sealed class RosterGrid : Decorator
         }
     }
 
-    private void SetCurrent(int row, int day)
+    private void SetCurrent(int row, int day, bool reveal)
     {
         var source = Source;
         if (source is null || source.RowCount == 0)
@@ -431,7 +474,11 @@ internal sealed class RosterGrid : Decorator
         int previousDay = _currentDay;
         _currentRow = Math.Clamp(row, 0, source.RowCount - 1);
         _currentDay = Math.Clamp(day, 1, source.DayCount);
-        ScrollCellIntoView(_currentRow, _currentDay);
+        if (reveal)
+        {
+            ScrollCellIntoView(_currentRow, _currentDay);
+        }
+
         InvalidateVisual();
         if ((previousRow, previousDay) != (_currentRow, _currentDay))
         {
@@ -444,10 +491,15 @@ internal sealed class RosterGrid : Decorator
         base.OnGotFocus(e);
         if (e.Source == this)
         {
-            // 키보드로 들어오면 포커스 표시를 보이고, 마우스로 누르면 보이지 않는다.
-            _focusRing = e.NavigationMethod is not NavigationMethod.Pointer;
+            // 키보드로 들어오면 포커스 표시를 보이고 고른 칸이 보이게 옮긴다. 마우스로 누르면 보이지 않고 스크롤도 하지 않는다.
+            bool pointer = e.NavigationMethod is NavigationMethod.Pointer;
+            _focusRing = !pointer;
             ClampCurrent();
-            ScrollCellIntoView(_currentRow, _currentDay);
+            if (!pointer)
+            {
+                ScrollCellIntoView(_currentRow, _currentDay);
+            }
+
             InvalidateVisual();
             RaiseNameChanged();
         }
@@ -473,68 +525,15 @@ internal sealed class RosterGrid : Decorator
 
     // ---- 위치 찾기와 강조 ------------------------------------------------------------------------------------------
 
-    private enum RegionKind
-    {
-        None,
-        Cell,
-        Name,
-        Team,
-        DayHeader,
-        Footer,
-    }
-
-    private readonly record struct Region(RegionKind Kind, int Row, int Day);
-
-    private Region HitTest(Point point)
+    private GridRegion RegionAt(Point point)
     {
         var source = Source;
-        if (source is null)
-        {
-            return default;
-        }
-
-        double footerTop = Bounds.Height - RosterGridLayout.FooterHeight;
-        bool inLabel = point.X < RosterGridLayout.LabelWidth;
-        int day = DayAt(point.X);
-
-        if (point.Y < RosterGridLayout.HeaderHeight)
-        {
-            return !inLabel && day > 0 ? new Region(RegionKind.DayHeader, -1, day) : default;
-        }
-
-        if (point.Y >= footerTop)
-        {
-            return !inLabel && day > 0 ? new Region(RegionKind.Footer, -1, day) : default;
-        }
-
-        int row = (int)Math.Floor((point.Y - RosterGridLayout.HeaderHeight + _offsetY) / _metrics.Pitch);
-        if (row < 0 || row >= source.RowCount)
-        {
-            return default;
-        }
-
-        if (inLabel)
-        {
-            return new Region(point.X < RosterGridLayout.TeamWidth ? RegionKind.Team : RegionKind.Name, row, 0);
-        }
-
-        return day > 0 ? new Region(RegionKind.Cell, row, day) : default;
+        return source is null
+            ? default
+            : RosterGridLayout.HitTest(_metrics, point.X * _scale, point.Y * _scale, _offsetX, _offsetY, source.DayCount, source.RowCount);
     }
 
-    // 날짜 열 안의 x 좌표가 가리키는 날짜. 날짜 열 밖이면 0이다.
-    private int DayAt(double x)
-    {
-        var source = Source;
-        if (source is null || x < RosterGridLayout.LabelWidth)
-        {
-            return 0;
-        }
-
-        int day = (int)Math.Floor((x - RosterGridLayout.LabelWidth + _offsetX) / _metrics.Pitch) + 1;
-        return day >= 1 && day <= source.DayCount ? day : 0;
-    }
-
-    private void SetHover(Region region)
+    private void SetHover(GridRegion region)
     {
         if (region == _hover)
         {
@@ -546,7 +545,7 @@ internal sealed class RosterGrid : Decorator
         ToolTip.SetTip(this, TipFor(region));
     }
 
-    private string? TipFor(Region region)
+    private string? TipFor(GridRegion region)
     {
         var source = Source;
         if (source is null)
@@ -567,7 +566,7 @@ internal sealed class RosterGrid : Decorator
 
     // ---- 보조 기술 -----------------------------------------------------------------------------------------------
 
-    internal string CurrentCellName()
+    private string CurrentCellName()
     {
         var source = Source;
         return source is null || source.RowCount == 0 || _currentRow >= source.RowCount
@@ -616,7 +615,7 @@ internal sealed class RosterGrid : Decorator
             AttachSource();
             SourceChanged();
         }
-        else if (change.Property == ClosedWidthProperty || change.Property == DensityProperty)
+        else if (change.Property == ClosedWidthProperty || change.Property == DensityProperty || change.Property == MinSizeScaler.ZoomProperty)
         {
             InvalidateArrange();
             InvalidateVisual();
@@ -628,12 +627,33 @@ internal sealed class RosterGrid : Decorator
         base.OnAttachedToVisualTree(e);
         AttachSource();
         _brushes = null;
+
+        _attachedTopLevel = TopLevel.GetTopLevel(this);
+        if (_attachedTopLevel is not null)
+        {
+            _attachedTopLevel.ScalingChanged += ScalingChanged;
+        }
+
+        LayoutUpdated += LayoutFinished;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         DetachSource();
+        LayoutUpdated -= LayoutFinished;
+        if (_attachedTopLevel is not null)
+        {
+            _attachedTopLevel.ScalingChanged -= ScalingChanged;
+            _attachedTopLevel = null;
+        }
+    }
+
+    // 창을 배율이 다른 화면으로 옮기면 칸 크기와 간격을 새 배율의 장치 픽셀에 맞춰 다시 정한다.
+    private void ScalingChanged(object? sender, EventArgs e)
+    {
+        InvalidateArrange();
+        InvalidateVisual();
     }
 
     private void AttachSource()
@@ -737,102 +757,120 @@ internal sealed class RosterGrid : Decorator
         return formatted;
     }
 
-    private static void Center(DrawingContext context, FormattedText text, Rect rect)
-    {
-        context.DrawText(text, new Point(rect.X + (rect.Width - text.Width) / 2, rect.Y + (rect.Height - text.Height) / 2));
-    }
+    // 글자는 장치 픽셀 경계에 놓아 흐려지지 않게 한다.
+    private Point Snap(double x, double y) => new(Math.Round(x * _scale) / _scale, Math.Round(y * _scale) / _scale);
+
+    private void Center(DrawingContext context, FormattedText text, Rect rect) =>
+        context.DrawText(text, Snap(rect.X + (rect.Width - text.Width) / 2, rect.Y + (rect.Height - text.Height) / 2));
 
     public override void Render(DrawingContext context)
     {
         var source = Source;
-        double width = Bounds.Width;
-        double height = Bounds.Height;
-        if (source is null || width <= 0 || height <= 0)
+        double fullWidth = Bounds.Width * _scale;
+        double fullHeight = Bounds.Height * _scale;
+        if (source is null || fullWidth <= 0 || fullHeight <= 0)
         {
             return;
         }
 
         var b = _brushes ??= ResolveBrushes();
-        int pitch = _metrics.Pitch;
+        var m = _metrics;
+        int pitch = m.Pitch;
         int days = source.DayCount;
         int rows = source.RowCount;
-        double bodyTop = RosterGridLayout.HeaderHeight;
-        double bodyBottom = height - RosterGridLayout.FooterHeight;
-        double label = RosterGridLayout.LabelWidth;
-        var bodyArea = new Rect(label, bodyTop, Math.Max(0, width - label), Math.Max(0, bodyBottom - bodyTop));
-        var labelArea = new Rect(0, bodyTop, label, bodyArea.Height);
+        int label = m.LabelWidth;
+        var bodyArea = new Rect(label, m.HeaderHeight, Math.Max(0, m.ViewportWidth - label), m.BodyHeight);
+        var labelArea = new Rect(0, m.HeaderHeight, label, m.BodyHeight);
 
-        context.DrawRectangle(b.Surface, null, new Rect(0, 0, width, height));
+        context.DrawRectangle(b.Surface, null, new Rect(Bounds.Size));
 
-        int firstRow = Math.Max(0, (int)Math.Floor(_offsetY / pitch));
-        int lastRow = Math.Min(rows - 1, (int)Math.Floor((_offsetY + bodyArea.Height) / pitch));
-        int firstDay = Math.Max(1, (int)Math.Floor(_offsetX / pitch));
+        int firstRow = Math.Max(0, _offsetY / pitch);
+        int lastRow = Math.Min(rows - 1, (_offsetY + m.BodyHeight) / pitch);
+        int firstDay = Math.Max(1, _offsetX / pitch);
         int lastDay = Math.Min(days, (int)Math.Ceiling((_offsetX + bodyArea.Width) / pitch) + 1);
-        double totalsX = _metrics.TableWidth - _metrics.TotalsWidth - _offsetX;
+        int totalsX = m.TableWidth - m.TotalsWidth - _offsetX;
 
         int hoverRow = _hover.Kind is RegionKind.Cell or RegionKind.Name or RegionKind.Team ? _hover.Row : -1;
         int hoverDay = _hover.Kind is RegionKind.Cell or RegionKind.DayHeader or RegionKind.Footer ? _hover.Day : 0;
-        if (IsKeyboardFocusWithin && _focusRing && source.RowCount > 0)
+        bool ring = IsKeyboardFocusWithin && _focusRing && rows > 0 && _currentRow < rows;
+        if (ring)
         {
             hoverRow = hoverRow >= 0 ? hoverRow : _currentRow;
             hoverDay = hoverDay > 0 ? hoverDay : _currentDay;
         }
 
         // 몸통: 줄, 칸, 합계
-        using (context.PushClip(bodyArea))
+        using (context.PushClip(Dip(bodyArea.X, bodyArea.Y, bodyArea.Width, bodyArea.Height)))
         {
             DrawBody(context, source, b, firstRow, lastRow, firstDay, lastDay, totalsX, bodyArea);
+            if (ring)
+            {
+                DrawFocusRing(context, b);
+            }
         }
 
         // 왼쪽 고정: 팀과 이름
-        using (context.PushClip(labelArea))
+        using (context.PushClip(Dip(labelArea.X, labelArea.Y, labelArea.Width, labelArea.Height)))
         {
-            DrawLabels(context, source, b, firstRow, lastRow, hoverRow, labelArea);
+            DrawLabels(context, source, b, firstRow, lastRow, hoverRow);
         }
 
-        DrawHeader(context, source, b, firstDay, lastDay, totalsX, hoverDay, width);
-        DrawFooter(context, source, b, firstDay, lastDay, totalsX, width, height);
+        DrawHeader(context, source, b, firstDay, lastDay, totalsX, hoverDay, fullWidth);
+        DrawFooter(context, source, b, firstDay, lastDay, totalsX, fullWidth);
+    }
 
-        if (IsKeyboardFocusWithin && _focusRing && rows > 0 && _currentRow < rows)
-        {
-            using (context.PushClip(new Rect(0, bodyTop, width, bodyArea.Height)))
-            {
-                var ring = CellRect(_currentRow, _currentDay).Inflate(2.5);
-                context.DrawRectangle(null, new Pen(b.Focus, 3), ring, 3, 3);
-            }
-        }
+    // 고른 칸의 테두리. 칸과 간격 안에만 그려 이웃 칸이나 고정된 부분을 덮지 않고, 칸의 색과 상관없이 보이도록 안쪽에 흰 선을 둔다.
+    private void DrawFocusRing(DrawingContext context, GridBrushes b)
+    {
+        var m = _metrics;
+        int blue = RosterGridLayout.Px(2, _scale);
+        int white = RosterGridLayout.Px(1, _scale);
+        int x = m.LabelWidth + (_currentDay - 1) * m.Pitch - _offsetX;
+        int y = m.HeaderHeight + _currentRow * m.Pitch - _offsetY;
+        int side = m.Cell + 2 * m.CellInset;
+
+        Frame(context, b.Focus, x, y, side, blue);
+        Frame(context, b.White, x + blue, y + blue, side - 2 * blue, white);
+    }
+
+    private void Frame(DrawingContext context, IBrush brush, int x, int y, int side, int thickness)
+    {
+        context.DrawRectangle(brush, null, Dip(x, y, side, thickness));
+        context.DrawRectangle(brush, null, Dip(x, y + side - thickness, side, thickness));
+        context.DrawRectangle(brush, null, Dip(x, y + thickness, thickness, side - 2 * thickness));
+        context.DrawRectangle(brush, null, Dip(x + side - thickness, y + thickness, thickness, side - 2 * thickness));
     }
 
     private void DrawBody(
         DrawingContext context, RosterGridSource source, GridBrushes b, int firstRow, int lastRow, int firstDay, int lastDay,
-        double totalsX, Rect area)
+        int totalsX, Rect area)
     {
-        int pitch = _metrics.Pitch;
-        int cell = _metrics.Cell;
-        double fontSize = _metrics.FontSize;
-        double tableLeft = -_offsetX;
+        var m = _metrics;
+        int pitch = m.Pitch;
+        int cell = m.Cell;
+        int inset = m.CellInset;
         bool columnLines = source.CanToggle;
         var headers = source.TotalHeaders;
-        double totalColumn = _metrics.TotalsWidth / (double)headers.Count;
+        double totalColumn = m.TotalsWidth / (double)headers.Count;
 
         for (int row = firstRow; row <= lastRow; row++)
         {
-            double y = RosterGridLayout.HeaderHeight + row * pitch - _offsetY;
+            int y = m.HeaderHeight + row * pitch - _offsetY;
 
             // 줄과 팀 경계
-            context.DrawRectangle(b.Line, null, new Rect(area.X, y + pitch - 1, area.Width, 1));
+            context.DrawRectangle(b.Line, null, Dip(area.X, y + pitch - 1, area.Width, 1));
             if (row > 0 && source.Row(row).Team != source.Row(row - 1).Team)
             {
-                context.DrawRectangle(b.StrongLine, null, new Rect(area.X, y, area.Width, 1));
+                context.DrawRectangle(b.StrongLine, null, Dip(area.X, y, area.Width, 1));
             }
 
             for (int day = firstDay; day <= lastDay; day++)
             {
-                double x = RosterGridLayout.LabelWidth + (day - 1) * pitch + tableLeft;
-                var rect = new Rect(x + 1, y + 1, cell, cell);
+                int x = m.LabelWidth + (day - 1) * pitch - _offsetX;
+                var rect = Dip(x + inset, y + inset, cell, cell);
                 if (columnLines)
                 {
-                    context.DrawRectangle(b.Line, null, new Rect(x + pitch - 1, y, 1, pitch - 1));
+                    context.DrawRectangle(b.Line, null, Dip(x + pitch - 1, y, 1, pitch - 1));
                 }
 
                 string code = source.Code(row, day);
@@ -846,15 +884,14 @@ internal sealed class RosterGrid : Decorator
                     continue;
                 }
 
-                DrawShiftCell(context, source, b, rect, code, fontSize, source.HasWarning(row, day));
+                DrawShiftCell(context, source, b, rect, code, m.FontSize, source.HasWarning(row, day));
             }
 
             // 합계
-            double totalsLeft = totalsX;
-            context.DrawRectangle(b.StrongLine, null, new Rect(totalsLeft, y, 1, pitch - 1));
+            context.DrawRectangle(b.StrongLine, null, Dip(totalsX, y, 1, pitch - 1));
             for (int i = 0; i < headers.Count; i++)
             {
-                var rect = new Rect(totalsLeft + i * totalColumn, y, totalColumn, pitch - 1);
+                var rect = Dip(totalsX + i * totalColumn, y, totalColumn, pitch - 1);
                 int total = source.Total(row, i);
                 if (total > 0 || source.ShowZeros)
                 {
@@ -869,14 +906,15 @@ internal sealed class RosterGrid : Decorator
         if (warning)
         {
             // 규칙 위반: 붉은 테두리와 흰 안쪽 고리. 칸의 색과 상관없이 같은 모양이다.
-            context.DrawRectangle(b.Error, null, rect.Inflate(2), 4, 4);
+            context.DrawRectangle(b.Error, null, rect.Inflate(Math.Max(2, _metrics.Gap - 1) / _scale), 4, 4);
         }
 
         b.Shifts.TryGetValue(code, out var fill);
         context.DrawRectangle(fill ?? b.Fill, null, rect, 3, 3);
         if (warning)
         {
-            context.DrawRectangle(null, new Pen(b.White, 2), rect.Deflate(1), 2, 2);
+            double ring = RosterGridLayout.Px(2, _scale) / _scale;
+            context.DrawRectangle(null, new Pen(b.White, ring), rect.Deflate(ring / 2), 2, 2);
         }
 
         bool light = source.PrefersLightText(code);
@@ -887,9 +925,10 @@ internal sealed class RosterGrid : Decorator
         Center(context, Text(text, fontSize, brush, bold), rect);
     }
 
-    private void DrawLabels(DrawingContext context, RosterGridSource source, GridBrushes b, int firstRow, int lastRow, int hoverRow, Rect area)
+    private void DrawLabels(DrawingContext context, RosterGridSource source, GridBrushes b, int firstRow, int lastRow, int hoverRow)
     {
-        int pitch = _metrics.Pitch;
+        var m = _metrics;
+        int pitch = m.Pitch;
         int groupStart = firstRow;
 
         // 팀 칸은 같은 팀의 줄을 하나로 묶는다.
@@ -898,6 +937,7 @@ internal sealed class RosterGrid : Decorator
             groupStart--;
         }
 
+        var area = new Rect(0, m.HeaderHeight, m.LabelWidth, m.BodyHeight);
         for (int start = groupStart; start <= lastRow && start < source.RowCount;)
         {
             string team = source.Row(start).Team;
@@ -907,43 +947,42 @@ internal sealed class RosterGrid : Decorator
                 end++;
             }
 
-            double top = RosterGridLayout.HeaderHeight + start * pitch - _offsetY;
-            double bottom = RosterGridLayout.HeaderHeight + (end + 1) * pitch - _offsetY;
-            var group = new Rect(0, top, RosterGridLayout.TeamWidth, bottom - top);
-            context.DrawRectangle(b.Fill, null, group);
-            context.DrawRectangle(b.Line, null, new Rect(RosterGridLayout.TeamWidth - 1, top, 1, bottom - top));
+            int top = m.HeaderHeight + start * pitch - _offsetY;
+            int bottom = m.HeaderHeight + (end + 1) * pitch - _offsetY;
+            context.DrawRectangle(b.Fill, null, Dip(0, top, m.TeamWidth, bottom - top));
+            context.DrawRectangle(b.Line, null, Dip(m.TeamWidth - 1, top, 1, bottom - top));
             if (start > 0)
             {
-                context.DrawRectangle(b.StrongLine, null, new Rect(0, top, RosterGridLayout.TeamWidth, 1));
+                context.DrawRectangle(b.StrongLine, null, Dip(0, top, m.TeamWidth, 1));
             }
 
-            DrawTeamName(context, b, team, group, area);
+            DrawTeamName(context, b, team, new Rect(0, top, m.TeamWidth, bottom - top), area);
             start = end + 1;
         }
 
         for (int row = firstRow; row <= lastRow; row++)
         {
-            double y = RosterGridLayout.HeaderHeight + row * pitch - _offsetY;
-            var name = new Rect(RosterGridLayout.TeamWidth, y, RosterGridLayout.NameWidth, pitch);
-            context.DrawRectangle(row == hoverRow ? b.Highlight : b.Surface, null, name);
-            context.DrawRectangle(b.Line, null, new Rect(name.X, y + pitch - 1, name.Width, 1));
+            int y = m.HeaderHeight + row * pitch - _offsetY;
+            context.DrawRectangle(row == hoverRow ? b.Highlight : b.Surface, null, Dip(m.TeamWidth, y, m.NameWidth, pitch));
+            context.DrawRectangle(b.Line, null, Dip(m.TeamWidth, y + pitch - 1, m.NameWidth, 1));
             if (row > 0 && source.Row(row).Team != source.Row(row - 1).Team)
             {
-                context.DrawRectangle(b.StrongLine, null, new Rect(name.X, y, name.Width, 1));
+                context.DrawRectangle(b.StrongLine, null, Dip(m.TeamWidth, y, m.NameWidth, 1));
             }
 
-            context.DrawRectangle(b.StrongLine, null, new Rect(RosterGridLayout.LabelWidth - 1, y, 1, pitch));
+            context.DrawRectangle(b.StrongLine, null, Dip(m.LabelWidth - 1, y, 1, pitch));
 
             var text = NameText(source.Row(row), b);
-            context.DrawText(text, new Point(name.X + 8, y + (pitch - 1 - text.Height) / 2));
+            var nameBox = Dip(m.TeamWidth, y, m.NameWidth, pitch - 1);
+            context.DrawText(text, Snap(nameBox.X + 8, nameBox.Y + (nameBox.Height - text.Height) / 2));
         }
     }
 
+    // 팀 이름은 보이는 부분의 가운데에 글자를 한 줄에 하나씩 쌓는다. 앞 4글자만 쓴다. 영역은 장치 픽셀이다.
     private void DrawTeamName(DrawingContext context, GridBrushes b, string team, Rect group, Rect area)
     {
-        // 보이는 부분의 가운데에 글자를 한 줄에 하나씩 쌓는다. 앞 4글자만 쓴다.
         var visible = group.Intersect(area);
-        if (visible.Height < 10)
+        if (visible.Height < 10 * _scale)
         {
             return;
         }
@@ -955,12 +994,12 @@ internal sealed class RosterGrid : Decorator
             chars.Add((string)enumerator.Current);
         }
 
-        const double lineHeight = 17;
+        double lineHeight = 17 * _scale;
         int fit = Math.Min(chars.Count, Math.Max(1, (int)(visible.Height / lineHeight)));
         double top = visible.Y + (visible.Height - fit * lineHeight) / 2;
         for (int i = 0; i < fit; i++)
         {
-            Center(context, Text(chars[i], 13, b.Ink, bold: true), new Rect(0, top + i * lineHeight, group.Width - 1, lineHeight));
+            Center(context, Text(chars[i], 13, b.Ink, bold: true), Dip(0, top + i * lineHeight, group.Width - 1, lineHeight));
         }
     }
 
@@ -977,7 +1016,7 @@ internal sealed class RosterGrid : Decorator
                 13,
                 b.Ink)
             {
-                MaxTextWidth = RosterGridLayout.NameWidth - 12,
+                MaxTextWidth = _metrics.ToDip(_metrics.NameWidth) - 12,
                 MaxLineCount = 1,
                 Trimming = TextTrimming.CharacterEllipsis,
             };
@@ -994,22 +1033,22 @@ internal sealed class RosterGrid : Decorator
         return text;
     }
 
-    private void DrawHeader(DrawingContext context, RosterGridSource source, GridBrushes b, int firstDay, int lastDay, double totalsX, int hoverDay, double width)
+    private void DrawHeader(DrawingContext context, RosterGridSource source, GridBrushes b, int firstDay, int lastDay, int totalsX, int hoverDay, double fullWidth)
     {
-        int pitch = _metrics.Pitch;
-        double label = RosterGridLayout.LabelWidth;
-        double height = RosterGridLayout.HeaderHeight;
-        var area = new Rect(label, 0, Math.Max(0, width - label), height);
+        var m = _metrics;
+        int pitch = m.Pitch;
+        int label = m.LabelWidth;
+        int height = m.HeaderHeight;
 
-        context.DrawRectangle(b.Fill, null, new Rect(0, 0, width, height));
-        context.DrawRectangle(b.StrongLine, null, new Rect(0, height - 1, width, 1));
+        context.DrawRectangle(b.Fill, null, Dip(0, 0, fullWidth, height));
+        context.DrawRectangle(b.StrongLine, null, Dip(0, height - 1, fullWidth, 1));
 
-        using (context.PushClip(area))
+        using (context.PushClip(Dip(label, 0, Math.Max(0, m.ViewportWidth - label), height)))
         {
             for (int day = firstDay; day <= lastDay; day++)
             {
-                double x = label + (day - 1) * pitch - _offsetX;
-                var rect = new Rect(x, 0, pitch, height - 1);
+                int x = label + (day - 1) * pitch - _offsetX;
+                var rect = Dip(x, 0, pitch, height - 1);
                 if (day == hoverDay)
                 {
                     context.DrawRectangle(b.Highlight, null, rect);
@@ -1020,33 +1059,34 @@ internal sealed class RosterGrid : Decorator
                 var small = weekday == DayOfWeek.Sunday ? b.Sunday : weekday == DayOfWeek.Saturday ? b.Saturday : b.Sub;
                 var number = Text(day.ToString(CultureInfo.CurrentCulture), 13, brush);
                 var name = Text(Weekdays[(int)weekday], 11, small);
-                double top = (height - 1 - number.Height - name.Height) / 2;
-                context.DrawText(number, new Point(rect.X + (rect.Width - number.Width) / 2, top));
-                context.DrawText(name, new Point(rect.X + (rect.Width - name.Width) / 2, top + number.Height));
+                double top = rect.Y + (rect.Height - number.Height - name.Height) / 2;
+                context.DrawText(number, Snap(rect.X + (rect.Width - number.Width) / 2, top));
+                context.DrawText(name, Snap(rect.X + (rect.Width - name.Width) / 2, top + number.Height));
             }
 
             DrawTotalHeaders(context, source, b, totalsX, height);
         }
 
-        var corner = new Rect(0, 0, label, height - 1);
-        context.DrawRectangle(b.Fill, null, corner);
-        context.DrawRectangle(b.StrongLine, null, new Rect(label - 1, 0, 1, height));
-        Center(context, Text("이름", 13, b.Ink), new Rect(0, 0, label - 1, height - 1));
+        context.DrawRectangle(b.Fill, null, Dip(0, 0, label, height - 1));
+        context.DrawRectangle(b.StrongLine, null, Dip(label - 1, 0, 1, height));
+        Center(context, Text("이름", 13, b.Ink), Dip(0, 0, label - 1, height - 1));
     }
 
     private static readonly string[] Weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 
-    private void DrawTotalHeaders(DrawingContext context, RosterGridSource source, GridBrushes b, double totalsX, double height)
+    private void DrawTotalHeaders(DrawingContext context, RosterGridSource source, GridBrushes b, int totalsX, int height)
     {
         var headers = source.TotalHeaders;
         double column = _metrics.TotalsWidth / (double)headers.Count;
-        context.DrawRectangle(b.StrongLine, null, new Rect(totalsX, 0, 1, height));
+        double chipHeight = 28 * _scale;
+        double chipInset = 2 * _scale;
+        context.DrawRectangle(b.StrongLine, null, Dip(totalsX, 0, 1, height));
         for (int i = 0; i < headers.Count; i++)
         {
-            var rect = new Rect(totalsX + i * column, 0, column, height - 1);
+            var rect = Dip(totalsX + i * column, 0, column, height - 1);
             if (headers[i].ShiftCode is { } code)
             {
-                var chip = new Rect(rect.X + 2, (height - 28) / 2, rect.Width - 4, 28);
+                var chip = Dip(totalsX + i * column + chipInset, Math.Round((height - chipHeight) / 2), column - 2 * chipInset, chipHeight);
                 b.Shifts.TryGetValue(code, out var fill);
                 context.DrawRectangle(fill ?? b.Fill, null, chip, 3, 3);
                 var ink = source.PrefersLightText(code) ? b.OnShiftLight : b.OnShift;
@@ -1059,28 +1099,29 @@ internal sealed class RosterGrid : Decorator
         }
     }
 
-    private void DrawFooter(DrawingContext context, RosterGridSource source, GridBrushes b, int firstDay, int lastDay, double totalsX, double width, double height)
+    private void DrawFooter(DrawingContext context, RosterGridSource source, GridBrushes b, int firstDay, int lastDay, int totalsX, double fullWidth)
     {
-        int pitch = _metrics.Pitch;
-        double label = RosterGridLayout.LabelWidth;
-        double top = height - RosterGridLayout.FooterHeight;
-        var area = new Rect(label, top, Math.Max(0, width - label), RosterGridLayout.FooterHeight);
+        var m = _metrics;
+        int pitch = m.Pitch;
+        int label = m.LabelWidth;
+        int top = m.FooterTop;
 
-        context.DrawRectangle(b.Fill, null, new Rect(0, top, width, RosterGridLayout.FooterHeight));
-        context.DrawRectangle(b.StrongLine, null, new Rect(0, top, width, 1));
+        context.DrawRectangle(b.Fill, null, Dip(0, top, fullWidth, m.FooterHeight));
+        context.DrawRectangle(b.StrongLine, null, Dip(0, top, fullWidth, 1));
 
-        using (context.PushClip(area))
+        using (context.PushClip(Dip(label, top, Math.Max(0, m.ViewportWidth - label), m.FooterHeight)))
         {
+            int hovered = _hover.Kind is RegionKind.Cell or RegionKind.DayHeader or RegionKind.Footer ? _hover.Day : 0;
             for (int day = firstDay; day <= lastDay; day++)
             {
-                double x = label + (day - 1) * pitch - _offsetX;
-                var rect = new Rect(x, top + 1, pitch, RosterGridLayout.FooterHeight - 1);
+                int x = label + (day - 1) * pitch - _offsetX;
+                var rect = Dip(x, top + 1, pitch, m.FooterHeight - 1);
                 bool low = source.FooterLow(day);
                 if (low)
                 {
                     context.DrawRectangle(b.Error, null, rect);
                 }
-                else if (day == (_hover.Kind is RegionKind.Cell or RegionKind.DayHeader or RegionKind.Footer ? _hover.Day : 0))
+                else if (day == hovered)
                 {
                     context.DrawRectangle(b.Highlight, null, rect);
                 }
@@ -1092,12 +1133,12 @@ internal sealed class RosterGrid : Decorator
                 }
             }
 
-            context.DrawRectangle(b.StrongLine, null, new Rect(totalsX, top, 1, RosterGridLayout.FooterHeight));
+            context.DrawRectangle(b.StrongLine, null, Dip(totalsX, top, 1, m.FooterHeight));
         }
 
-        var corner = new Rect(0, top + 1, label - 1, RosterGridLayout.FooterHeight - 1);
+        var corner = Dip(0, top + 1, label - 1, m.FooterHeight - 1);
         context.DrawRectangle(b.Fill, null, corner);
-        context.DrawRectangle(b.StrongLine, null, new Rect(label - 1, top, 1, RosterGridLayout.FooterHeight));
+        context.DrawRectangle(b.StrongLine, null, Dip(label - 1, top, 1, m.FooterHeight));
         Center(context, Text(source.FooterLabel, 13, b.Ink), corner);
     }
 }

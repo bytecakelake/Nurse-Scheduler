@@ -10,6 +10,12 @@ namespace NurseScheduler.Views;
 /// </summary>
 internal sealed class MinSizeScaler : Decorator
 {
+    /// <summary>
+    /// 자식에게 적용한 축소 비율. 안으로 이어받으므로 격자가 줄여 보이는 정도를 알고 칸과 줄을 장치 픽셀에 맞춘다.
+    /// </summary>
+    public static readonly StyledProperty<double> ZoomProperty =
+        AvaloniaProperty.RegisterAttached<MinSizeScaler, Control, double>("Zoom", 1, inherits: true);
+
     private readonly ScaleTransform _scale = new();
 
     public MinSizeScaler()
@@ -37,6 +43,7 @@ internal sealed class MinSizeScaler : Decorator
         }
 
         double scale = WindowSizing.Scale(finalSize.Width, finalSize.Height);
+        SetValue(ZoomProperty, scale);
         _scale.ScaleX = scale;
         _scale.ScaleY = scale;
         Child.RenderTransform = _scale;
