@@ -10,5 +10,6 @@ public static class ErrorTexts
         ?? FileErrorTexts.Describe(error)
         ?? GenerationErrorTexts.Describe(error)
         ?? StaffErrorTexts.Describe(error)
+        ?? TeamErrorTexts.Describe(error)
         ?? $"알 수 없는 오류입니다. (코드: {error.Code})";
 }

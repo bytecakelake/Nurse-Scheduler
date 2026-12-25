@@ -18,7 +18,7 @@ dotnet publish NurseScheduler/NurseScheduler.csproj -c Release -r <RID>   # Nati
 NurseScheduler/
   Models/                  도메인 모델
   Services/
-    DatabaseService.cs     SQLite 저장소
+    DatabaseService.cs     SQLite 저장소(직원, 팀, 근무표). 표 만들기와 기본 팀·직원 채우기는 한 트랜잭션
     Errors/                오류 객체(AppError)와 기능별 오류 코드
     Logging/               일정량만 보관하는 진단 로그
     Excel/                 월간 근무표 엑셀 입출력
@@ -36,6 +36,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 스케줄링 규칙은 Avalonia 화면과 저장 코드에 두지 않습니다. 화면은 상태와 명령만 보여 주고 솔버·저장 규칙을 다시 구현하지 않습니다.
 - 솔버는 직원, 희망 휴무, 전월 이월, 추가 밤 근무자, 시드를 명시적인 입력으로 받습니다.
 - 만든 근무표는 규칙 검사기를 통과한 것만 저장하고, 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않습니다. 솔버의 중간 결과는 화면에만 보이고 저장하지 않습니다. 근무표 교체는 한 트랜잭션으로 처리합니다.
+- 직원은 팀을 번호(`StaffMemberEntity.TeamId`)로 가리킵니다. 팀 표(`TeamEntity`)는 `DatabaseService`가 처음 열 때 1팀과 2팀으로 채웁니다. 열기는 `BEGIN IMMEDIATE`로 쓰기 잠금을 먼저 잡고 제한 시간까지 기다립니다. 읽다가 쓰기로 올리는 방식은 기다리지 않고 바로 `database is locked`로 실패하므로 바꾸지 않습니다. 팀의 순서는 번호(만든 순서)이고, 팀 번호만으로 입력이 같은지 비교합니다. 이름은 결과와 무관합니다. 팀 이름은 사용자 글자라 로그에 남기지 않고, 엑셀에는 수식이 아닌 문자열 칸으로 씁니다.
 - 데이터 폴더는 `AppFolders.Data` 한 곳에서 정합니다. Windows에서는 설치 도구가 `%LOCALAPPDATA%\NurseScheduler`를 설치 폴더로 쓰고 통째로 지우므로, 데이터를 그 안에 두지 않습니다.
 - 화면을 바꿀 때는 로딩, 솔버 진행, 불가능·오류, 저장됨, 검증 경고 상태를 모두 보여 줍니다.
 - 아이콘은 Material.Icons.Avalonia에 있으면 그것을 쓰고, 글꼴은 번들된 Pretendard만 씁니다. Material 테마의 기본 글꼴 자원(`MaterialDesignFonts`)은 `App.axaml`에서 Pretendard로 덮어씁니다.
@@ -46,7 +47,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 `Services/Scheduler/`는 다음 순서로 동작합니다.
 
 1. `InfeasibilityDiagnostics.PreValidate`가 입력만 보고 확실히 불가능한 조건을 찾습니다. 만들 수 있는 근무표를 막지 않도록 필요조건만 검사합니다.
-2. `RosterModel.Build`가 모든 규칙을 CP-SAT 제약으로 옮기고, `CpSatSchedulerEngine`이 목적함수 없이 첫 근무표를 찾습니다. 먼저 다음 달 첫 `CpSatSolverSettings.LookaheadDays`일을 같은 코드로 이어 붙인 모델(`Build`의 `lookaheadDays`)을 계산량 `LookaheadBudget`으로 풉니다(`BuildLookahead`). 그 근무표가 없거나 계산량을 다 쓰면 미리 보기 없이 한도 없이 풀고(`BuildFeasibility`) `ScheduleResult.NextMonthNotGuaranteed`를 켭니다. 미리 보는 날은 날 단위 규칙만 `horizon`(이번 달 일수 + 미리 보는 날)까지 적용하고, 월 단위 규칙(리더 밤 4회, 월 휴무 균등, 근무 횟수, 공정성 목적)은 이번 달 일수까지만 셉니다. 다음 달 희망 휴무는 요청에 있을 때만 쓰고, 미리 보는 날은 결과에 담지 않습니다. 사전 점검, 진단 모드, 규칙 검사기는 미리 보는 날을 모릅니다. 취소는 두 풀이 모두에서 듣습니다. 이번 달이 불가능한 입력은 불가능 진단 전에 미리 보기 풀이에서 최대 `LookaheadBudget`만큼 계산을 먼저 씁니다. 미리 보기 풀이의 실패는 `JudgeLookahead`가 판단하며 불가능 판정은 미리 보기 없는 풀이만 내립니다. 첫 근무표와 공정성 모델은 `BuildPhaseModels`가 같은 미리 보기 일수로 만듭니다. 팀 수를 둘로 가정하는 코드를 새로 넣지 않습니다.
+2. `RosterModel.Build`가 모든 규칙을 CP-SAT 제약으로 옮기고, `CpSatSchedulerEngine`이 목적함수 없이 첫 근무표를 찾습니다. 먼저 다음 달 첫 `CpSatSolverSettings.LookaheadDays`일을 같은 코드로 이어 붙인 모델(`Build`의 `lookaheadDays`)을 계산량 `LookaheadBudget`으로 풉니다(`BuildLookahead`). 그 근무표가 없거나 계산량을 다 쓰면 미리 보기 없이 한도 없이 풀고(`BuildFeasibility`) `ScheduleResult.NextMonthNotGuaranteed`를 켭니다. 미리 보는 날은 날 단위 규칙만 `horizon`(이번 달 일수 + 미리 보는 날)까지 적용하고, 월 단위 규칙(리더 밤 4회, 월 휴무 균등, 근무 횟수, 공정성 목적)은 이번 달 일수까지만 셉니다. 다음 달 희망 휴무는 요청에 있을 때만 쓰고, 미리 보는 날은 결과에 담지 않습니다. 사전 점검, 진단 모드, 규칙 검사기는 미리 보는 날을 모릅니다. 취소는 두 풀이 모두에서 듣습니다. 이번 달이 불가능한 입력은 불가능 진단 전에 미리 보기 풀이에서 최대 `LookaheadBudget`만큼 계산을 먼저 씁니다. 미리 보기 풀이의 실패는 `JudgeLookahead`가 판단하며 불가능 판정은 미리 보기 없는 풀이만 내립니다. 첫 근무표와 공정성 모델은 `BuildPhaseModels`가 같은 미리 보기 일수로 만듭니다. 팀 수를 고정하는 코드를 새로 넣지 않습니다. 팀 목록은 `ScheduleRequest.Teams`가 담고, 엔진·사전 점검·규칙 검사기는 `TeamRoster.Resolve`로 같은 팀 집합을 얻습니다. 직원이 가리키는데 목록에 없는 팀은 번호로 덧붙입니다. 팀이 둘일 때의 모델은 팀을 고정하던 때와 같아야 합니다(변수와 제약의 수가 `VariableTeamsTests`에 고정되어 있습니다).
 3. 근무표가 없다고 증명되면 `FindConflicts`가 사용자가 바꿀 수 있는 조건마다 켜고 끄는 변수를 붙여 다시 풀고, 함께 지킬 수 없는 조건을 직원 이름과 희망 휴무 날짜로 알려 줍니다. 계산량은 `ConflictSearchBudget`이고, 가장 작은 묶음이라는 보장은 없습니다.
 4. 공정성 목적을 더해 처음부터 다시 풉니다(`BuildFairness`). 첫 근무표와 같은 미리 보기 설정으로 만듭니다. 첫 근무표를 힌트로 주면 탐색이 그 근처에 묶여 같은 계산량에서 덜 공정하므로 힌트로 쓰지 않고, 이 단계가 근무표를 내기 전에 끝날 때만 첫 근무표를 씁니다. 공정성 보장 허용치(`absolute_gap_limit`) 안에서 증명되거나 공정성 단계의 계산량(`FairnessBudget`)을 다 쓰면 끝나고, 보통 단계는 해를 찾을 때마다 `MaxFairnessSpread`가 1 이하인지 보고 멈춥니다. 끝난 이유는 `ScheduleResult.StopReason`에 담습니다.
 5. `Verify`가 `RosterValidator`로 결과를 다시 검사합니다. 모델에서 빠진 규칙을 찾는 안전망이므로 모델 코드를 함께 쓰지 않고, 하드 제약 위반이 있으면 근무표 대신 내부 오류를 돌려줍니다.
@@ -66,20 +67,20 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 | 근무 | 비교 그룹 |
 |---|---|
-| `D` | 팀 안의 일반·신규, 두 팀의 리더 |
+| `D` | 팀 안의 일반·신규, 모든 팀의 리더 |
 | `E` | 팀 안의 일반·신규 |
 | `N` | 팀 안의 추가 밤 근무자 |
-| `M` | 두 팀 전체의 일반·신규, 두 팀의 리더 |
+| `M` | 모든 팀의 일반·신규, 모든 팀의 리더 |
 
 ## 오류 처리
 
-예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 저장, 파일(엑셀), 근무표 만들기, 직원 등록 오류가 이 방식입니다.
+예상한 실패는 오류 객체(`Services/Errors/AppError.cs`)로 다루고, 형식과 보여 주는 방법은 한곳에 모으되 내용은 기능마다 둡니다. 저장, 파일(엑셀), 근무표 만들기, 직원 등록, 팀 오류가 이 방식입니다.
 
 - `AppError`는 코드, 심각도, 화면용 값(`Screen`), 로그용 값(`Log`), 원인 예외(`Cause`)를 담습니다. 코드는 `file.import-empty`처럼 `기능.이름` 꼴의 고정 문자열이고, 한번 정하면 뜻을 바꾸거나 다른 곳에 다시 쓰지 않습니다.
-- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`, `GenerationErrors.cs`, `StaffErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
-- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`, `GenerationErrorTexts.cs`, `StaffErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
+- 기능별 코드와 값은 `Services/Errors/StorageErrors.cs`, `FileErrors.cs`, `GenerationErrors.cs`, `StaffErrors.cs`, `TeamErrors.cs`에 둡니다. 서비스는 코드와 값만 정하고 문구를 만들지 않습니다. 새 오류는 해당 기능의 파일에 코드와 만드는 함수를 더하고 `ErrorObjectTests`의 표에 코드와 문구를 적습니다.
+- 문구는 화면 쪽 `ViewModels/Errors/`의 기능별 파일(`StorageErrorTexts.cs`, `FileErrorTexts.cs`, `GenerationErrorTexts.cs`, `StaffErrorTexts.cs`, `TeamErrorTexts.cs`)이 만듭니다. `ErrorTexts.Describe`는 코드로 어느 파일의 문구인지만 가릅니다. 모든 문구를 한 파일에 모으지 않습니다.
 - 문구는 구체적으로 씁니다. 직원 이름, 날짜, 건수, 경로를 값으로 담아 문구에 그대로 넣습니다. 이름이나 숫자가 빠지지 않는지 테스트로 확인합니다.
-- 화면용 값과 로그용 값을 나눕니다. 로그용 값에는 직원 이름 대신 ID만 담고 파일 경로는 담지 않습니다. 예외 메시지에도 경로가 들어갈 수 있으므로, 로그에는 `Cause`의 메시지를 빼고 종류와 HResult, 호출 위치만 남깁니다.
+- 화면용 값과 로그용 값을 나눕니다. 로그용 값에는 직원 이름과 팀 이름 대신 ID만 담고 파일 경로는 담지 않습니다. 규칙 검사기의 규칙 이름도 로그에 남으므로 팀 이름을 넣지 않습니다. 예외 메시지에도 경로가 들어갈 수 있으므로, 로그에는 `Cause`의 메시지를 빼고 종류와 HResult, 호출 위치만 남깁니다.
 - 예상한 실패만 오류 객체로 바꿉니다. 파일이 잠겼거나 저장소가 거부한 것처럼 일어날 수 있는 실패가 대상이고, 예상하지 못한 예외는 바꾸지 않고 원본 그대로 둡니다. 어쩔 수 없이 모든 예외를 잡는 곳(근무표 저장, 직원 삭제)은 앱이 멈추지 않게 하려는 것이므로, 오류의 `Cause`에 원본 예외를 담습니다.
 - 근무표를 만들 수 없다는 결과와 규칙 위반 경고는 오류가 아니라 결과입니다. 오류 객체에 담지 않습니다. 모든 규칙을 지키는 근무표가 없음, 사전 점검 실패, 부딪히는 조건 목록, 사용자가 멈춤, 규칙 경고, 가져오기 안내가 여기에 듭니다. 이런 결과는 `ScheduleResult.ErrorMessage`와 `DiagnosticBottlenecks`에 문장으로 담고, 설정 오류, 솔버 모델 결함, 규칙 검사기의 위반처럼 프로그램이나 설정의 잘못일 때만 `ScheduleResult.Error`에 오류 객체를 담습니다. 화면은 `Error`가 있으면 그 문구를, 없으면 `ErrorMessage`를 보여 줍니다. 원인 목록(`DiagnosticBottlenecks`)은 오류 객체에 넣지 않습니다.
 - 규칙 검사에서 나온 위반을 담는 오류는 로그용 값에 건수, 위반한 직원의 ID, 규칙 이름만 남기고 이름과 메시지는 남기지 않습니다.
@@ -92,8 +93,8 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 - 위치와 한도: `DatabaseService`가 데이터베이스를 두는 폴더(`AppFolders.Data`) 아래 `logs`의 `diagnostic.log`입니다. 한 파일이 512KB를 넘기 전에 `diagnostic-시각-프로세스-번호.log`로 이름을 바꾸고, 파일 전체가 3MB를 넘지 않게 오래된 파일부터 지웁니다. 값은 `DiagnosticLog`의 상수이고 사용자가 바꿀 수 없습니다.
 - 한 사건은 한 줄입니다: `2026-12-24T10:15:30.123+09:00 ERROR storage.save-roster-failed pid=1234 severity=Error year=2026 ...`(현지 시각과 오프셋, 수준, 사건 이름이나 오류 코드, `pid`, `키=값`). 값에 공백, 따옴표, 줄바꿈, 제어 문자가 있으면 따옴표로 묶고 이스케이프하며 너무 긴 값은 자릅니다. 사건 이름과 키는 영문, 숫자, `.`, `-`, `_`만 남깁니다.
-- 남기는 것: 시작(버전, 운영체제, 아키텍처, 프로세서 수)과 정상 종료, 화면에 보인 모든 `AppError`(코드, 심각도, `Log` 값, `Cause`와 그 안쪽 예외의 종류, HResult, 호출 위치, `SQLiteException`이면 결과 코드 이름 `exN.sqlite`), 앱을 끝내거나 잃어버릴 처리하지 않은 예외(`AppDomain`, 관찰되지 않은 작업, Avalonia 화면 스레드), 근무표 만들기마다 한 줄 요약(`generation.done`: 달, 직원 수, 희망 휴무 수, 추가 밤 근무자 수, 공정성 단계, 작업 수, 시드, 걸린 시간, 끝난 모양과 이유), 엑셀 불러오기 성공(`roster.imported`: 달, 맞춘 직원 수, 건너뛴 행 수. 파일 이름은 없음), 업데이트 확인·설치 실패.
-- 남기지 않는 것: 직원 이름(ID만), 파일 경로, 예외 메시지, 화면 문구, 근무표 내용. 호출 위치는 소스 경로를 빼고 파일 이름과 줄 번호만 남깁니다. 새 오류의 `Log` 값에도 이름과 경로를 담지 않습니다.
+- 남기는 것: 시작(버전, 운영체제, 아키텍처, 프로세서 수)과 정상 종료, 화면에 보인 모든 `AppError`(코드, 심각도, `Log` 값, `Cause`와 그 안쪽 예외의 종류, HResult, 호출 위치, `SQLiteException`이면 결과 코드 이름 `exN.sqlite`), 앱을 끝내거나 잃어버릴 처리하지 않은 예외(`AppDomain`, 관찰되지 않은 작업, Avalonia 화면 스레드), 근무표 만들기마다 한 줄 요약(`generation.done`: 달, 직원 수, 팀 수, 희망 휴무 수, 추가 밤 근무자 수, 공정성 단계, 작업 수, 시드, 걸린 시간, 끝난 모양과 이유), 엑셀 불러오기 성공(`roster.imported`: 달, 맞춘 직원 수, 건너뛴 행 수. 파일 이름은 없음), 업데이트 확인·설치 실패.
+- 남기지 않는 것: 직원 이름과 팀 이름(ID만), 파일 경로, 예외 메시지, 화면 문구, 근무표 내용. 호출 위치는 소스 경로를 빼고 파일 이름과 줄 번호만 남깁니다. 새 오류의 `Log` 값에도 이름과 경로를 담지 않습니다.
 - 로그가 앱을 막지 않습니다. 쓰기는 별도 스레드가 하고, 실패(디스크 가득, 읽기 전용 폴더, 다른 실행이 잡은 파일)는 약 1초 동안 간격을 늘리며 다시 해 보고 버리며 예외를 밖으로 내지 않습니다. 앱을 잃기 전의 마지막 줄이 디스크에 닿도록 처리하지 않은 예외와 종료 때는 `Flush`로 기다립니다. 처리하지 않은 예외는 기록만 하고 지금까지의 동작(종료나 무시)을 바꾸지 않으며, 같은 예외 객체는 한 번만 남깁니다. 공개 메서드는 예외를 던지지 않습니다.
 - 실행이 둘이어도 안전해야 합니다. 파일은 혼자 쓰도록(`FileShare.None`) 열어 덧붙이고, 열지 못하면 다시 하며, 이름 바꾸기가 실패하면 이번에는 넘깁니다.
 - 테스트와 화면 미리 보기는 로그를 끈 채(`DiagnosticLog.Off`) 만듭니다. 뷰모델은 `DiagnosticLog`를 생성자로 받고, 받지 않으면 아무것도 쓰지 않습니다. 사용자 폴더를 여는 것은 `Program.Main`뿐입니다.

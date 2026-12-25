@@ -5,7 +5,7 @@ using NurseScheduler.Services.Scheduler;
 
 namespace NurseScheduler.Services.Logging;
 
-/// <summary>근무표 한 번을 만든 결과의 요약. 직원은 수로만, 근무표 내용은 담지 않는다.</summary>
+/// <summary>근무표 한 번을 만든 결과의 요약. 직원과 팀은 수로만, 근무표 내용은 담지 않는다.</summary>
 public static class GenerationLog
 {
     public const string EventName = "generation.done";
@@ -32,6 +32,7 @@ public static class GenerationLog
             ("year", request.Year),
             ("month", request.Month),
             ("staff", request.StaffMembers.Count),
+            ("teams", TeamRoster.Resolve(request.Teams, request.StaffMembers).Count),
             ("wantedOff", request.WantedRequests.Count(w => w.Year == request.Year && w.Month == request.Month)),
             ("extraNight", request.LeaderNightDelegates.Count),
             ("fairness", request.Options.FairnessEffort),

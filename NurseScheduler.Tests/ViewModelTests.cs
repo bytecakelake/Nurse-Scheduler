@@ -53,7 +53,7 @@ public class ViewModelTests : IDisposable
         // Add
         vm.NameInput = "새로운간호사";
         vm.SelectedRole = NurseRole.General;
-        vm.SelectedTeam = NurseTeam.Team2;
+        vm.SelectedTeam = vm.AvailableTeams.Single(team => team.Id == 2);
         vm.MaxConsecutiveDaysInput = 4;
 
         vm.SaveStaffCommand.Execute(null);
@@ -61,7 +61,8 @@ public class ViewModelTests : IDisposable
         Assert.Equal(initialCount + 1, vm.StaffList.Count);
         var added = vm.StaffList.First(s => s.Name == "새로운간호사");
         Assert.Equal(NurseRole.General, added.Role);
-        Assert.Equal(NurseTeam.Team2, added.Team);
+        Assert.Equal(2, added.TeamId);
+        Assert.Equal("2팀", added.TeamDisplayName);
 
         // Edit
         vm.StartEditCommand.Execute(added);
@@ -207,6 +208,83 @@ public class ViewModelTests : IDisposable
         main.Prompt.CancelCommand.Execute(null);
         Assert.False(main.RosterVm.IsBusy);
         Assert.True(main.RosterVm.RefreshMonthCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void RosterViewModel_AdditionalNightShiftsFollowTheNumberOfTeams()
+    {
+        Assert.Null(_dbService.AddTeam("3팀"));
+        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+
+        vm.RefreshMonthCommand.Execute(null);
+
+        // 팀마다 매일 밤 근무 1명: 31일 × 3팀 − 리더 2명 × 4회.
+        Assert.Equal(85, vm.AdditionalNightShiftCount);
+        Assert.Equal(6, vm.RequiredAdditionalStaffCount);
+    }
+
+    [Fact]
+    public void StaffManagementViewModel_ListsTheStoredTeamsAndSavesStaffIntoANewTeam()
+    {
+        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
+
+        Assert.Null(_dbService.AddTeam("내과"));
+        var added = _dbService.GetTeams().Single(t => t.Name == "내과");
+        vm.LoadStaffList();
+        Assert.Equal(["1팀", "2팀", "내과"], vm.AvailableTeams.Select(t => t.Name));
+
+        vm.NameInput = "내과간호사";
+        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
+        vm.SaveStaffCommand.Execute(null);
+
+        var saved = vm.StaffList.Single(s => s.Name == "내과간호사");
+        Assert.Equal(added.Id, saved.TeamId);
+        Assert.Equal("내과", saved.TeamDisplayName);
+
+        // 이름을 바꾸면 목록의 직원도 바뀐 이름을 보인다. 선택한 팀은 같은 번호의 팀으로 남는다.
+        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
+        _dbService.RenameTeam(added.Id, "순환기내과");
+        vm.LoadStaffList();
+        Assert.Equal("순환기내과", vm.StaffList.Single(s => s.Name == "내과간호사").TeamDisplayName);
+        Assert.Equal("순환기내과", vm.SelectedTeam!.Name);
+    }
+
+    [Fact]
+    public void StaffManagementViewModel_EditedStaffMovedToATeamDeletedBehindItsBack_ShowsTheErrorAndKeepsTheOldTeam()
+    {
+        Assert.Null(_dbService.AddTeam("내과"));
+        var extra = _dbService.GetTeams().Single(t => t.Name == "내과");
+        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        var member = vm.StaffList.First(s => s.TeamId == 1);
+        vm.StartEditCommand.Execute(member);
+        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == extra.Id);
+        Assert.Null(_dbService.DeleteTeam(extra.Id)); // 다른 화면에서 지웠다.
+
+        vm.SaveStaffCommand.Execute(null);
+
+        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.StatusMessage);
+        Assert.Equal(1, _dbService.GetAllStaff().Single(s => s.Id == member.Id).TeamId);
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
+    }
+
+    [Fact]
+    public void StaffManagementViewModel_TeamDeletedBehindItsBack_SavesNothingAndSaysSo()
+    {
+        Assert.Null(_dbService.AddTeam("내과"));
+        var added = _dbService.GetTeams().Single(t => t.Name == "내과");
+        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        vm.NameInput = "내과간호사";
+        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
+        int count = vm.StaffList.Count;
+        Assert.Null(_dbService.DeleteTeam(added.Id)); // 다른 화면에서 지웠다.
+
+        vm.SaveStaffCommand.Execute(null);
+
+        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.StatusMessage);
+        Assert.Equal(count, vm.StaffList.Count);
+        Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Name == "내과간호사");
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name)); // 지워진 팀은 선택지에서 사라진다.
     }
 
     [Fact]
@@ -526,7 +604,7 @@ public class ViewModelTests : IDisposable
         vm.RosterRows.SelectMany(row => row.Cells.Select(c => (c.StaffId, c.Day, c.ShiftCode))).ToList();
 
     private List<string> StaffSnapshot() =>
-        _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.Team}|{s.MaxConsecutiveDays}").ToList();
+        _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.TeamId}|{s.MaxConsecutiveDays}").ToList();
 
     [Fact]
     public async Task Import_SavesTheFileAtOnce_EvenWhenItBreaksRules_AndRefreshesWarningsTotalsAndSummary()
@@ -1034,14 +1112,14 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void NurseNames_AreKoreanOnScreenExcelAndDropdowns()
     {
-        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, Team = NurseTeam.Team2 };
+        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" };
         var convert = Views.NurseNameConverter.Instance;
         var culture = System.Globalization.CultureInfo.InvariantCulture;
 
         Assert.Equal("신규", staff.RoleDisplayName);
         Assert.Equal("2팀", staff.TeamDisplayName);
         Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(role => convert.Convert(role, typeof(string), null, culture)));
-        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => convert.Convert(team, typeof(string), null, culture)));
+        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => team.Name));
     }
 
     public void Dispose()

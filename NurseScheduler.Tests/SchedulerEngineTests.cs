@@ -13,17 +13,17 @@ public class SchedulerEngineTests
     {
         return
         [
-            new StaffMemberEntity { Id = 1, Name = "김수간", Role = NurseRole.Leader, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 2, Name = "이간호", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 3, Name = "박간호", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 4, Name = "최간호", Role = NurseRole.General, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 5, Name = "정신규", Role = NurseRole.Newbie, Team = NurseTeam.Team1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 3, Name = "박간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 4, Name = "최간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = 4 },
 
-            new StaffMemberEntity { Id = 6, Name = "한수간", Role = NurseRole.Leader, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 7, Name = "윤간호", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 8, Name = "장간호", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 9, Name = "임간호", Role = NurseRole.General, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 10, Name = "강신규", Role = NurseRole.Newbie, Team = NurseTeam.Team2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 6, Name = "한수간", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 7, Name = "윤간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 8, Name = "장간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 9, Name = "임간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = 4 },
         ];
     }
 
@@ -82,7 +82,7 @@ public class SchedulerEngineTests
             foreach (var s in staff)
             {
                 string shift = result.Assignments[s.Id][d];
-                if (s.Team == NurseTeam.Team1)
+                if (s.TeamId == 1)
                 {
                     if (shift == ShiftCodes.Day) t1D++;
                     if (shift == ShiftCodes.Evening) t1E++;
@@ -395,8 +395,8 @@ public class SchedulerEngineTests
         var result = engine.GenerateSchedule(request);
         Assert.True(result.IsFeasible);
 
-        var t1Newbie = staff.First(s => s.Team == NurseTeam.Team1 && s.Role == NurseRole.Newbie);
-        var t2Newbie = staff.First(s => s.Team == NurseTeam.Team2 && s.Role == NurseRole.Newbie);
+        var t1Newbie = staff.First(s => s.TeamId == 1 && s.Role == NurseRole.Newbie);
+        var t2Newbie = staff.First(s => s.TeamId == 2 && s.Role == NurseRole.Newbie);
         int daysInMonth = DateTime.DaysInMonth(2026, 11);
 
         for (int d = 1; d <= daysInMonth; d++)
@@ -514,6 +514,7 @@ public class SchedulerEngineTests
             Year = 2026,
             Month = 5,
             StaffMembers = staff,
+            Teams = [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }],
             RandomSeed = 42
         };
 
@@ -522,6 +523,7 @@ public class SchedulerEngineTests
         Assert.False(result.IsFeasible);
         Assert.NotEmpty(result.DiagnosticBottlenecks);
         Assert.Contains(result.DiagnosticBottlenecks, b => b.Contains("인력 부족"));
+        Assert.Contains(result.DiagnosticBottlenecks, b => b.StartsWith("[2팀 인력 부족]") && b.Contains("현재 0명")); // 직원이 없는 팀도 이름과 함께 알린다.
     }
 }
 

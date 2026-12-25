@@ -26,6 +26,7 @@ public static class GenerationErrors
         Staff = 1,
         WantedOffs = 2,
         NightDelegates = 4,
+        Teams = 8,
     }
 
     /// <summary>솔버를 부르기 전에 만들기 설정의 범위를 확인해 막았다. 어느 설정이 틀렸는지는 원인 목록에 따로 담긴다.</summary>
@@ -53,7 +54,11 @@ public static class GenerationErrors
             screen: AppError.Values(("required", required)),
             log: AppError.Values(("staffCount", staffCount), ("required", required)));
 
-    public static AppError InputChangedWhileAsking() => new(InputChangedWhileAskingCode);
+    /// <param name="teamsChanged">팀이 늘거나 줄었다.</param>
+    public static AppError InputChangedWhileAsking(bool teamsChanged = false) =>
+        new(InputChangedWhileAskingCode,
+            screen: AppError.Values(("teamsChanged", teamsChanged)),
+            log: AppError.Values(("teamsChanged", teamsChanged)));
 
     public static AppError InputChangedWhileCalculating(ChangedInput changed, bool savedRosterKept) =>
         new(InputChangedWhileCalculatingCode,

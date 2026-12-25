@@ -272,6 +272,9 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     private ObservableCollection<StaffMemberEntity> _staffList = [];
 
+    /// <summary>저장된 팀(만든 순서). 직원 목록을 불러올 때 함께 불러온다.</summary>
+    public IReadOnlyList<TeamEntity> Teams { get; private set; } = [];
+
     [ObservableProperty]
     private ObservableCollection<DelegateSelectionItem> _nightDelegateList = [];
 
@@ -309,7 +312,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         int daysInMonth = DateTime.DaysInMonth(SelectedYear, SelectedMonth);
         int leaderCount = StaffList.Count(staff => staff.Role == NurseRole.Leader);
-        AdditionalNightShiftCount = Math.Max(0, (daysInMonth * 2) - (leaderCount * 4));
+        AdditionalNightShiftCount = Math.Max(0, (daysInMonth * Teams.Count) - (leaderCount * 4));
         RequiredAdditionalStaffCount = (int)Math.Ceiling(AdditionalNightShiftCount / 15d);
         SelectedNightDelegateCount = NightDelegateList.Count(item => item.IsSelected);
         OnPropertyChanged(nameof(AdditionalStaffMessage));
@@ -331,6 +334,7 @@ public partial class RosterViewModel : ViewModelBase
 
         var staff = _databaseService.GetAllStaff();
         StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+        Teams = _databaseService.GetTeams();
 
         // 추가 밤 근무자 선택(일반·신규 직원)은 앱을 실행하는 동안 남아 있는 직원에 대해 유지하고, 새 직원은 선택한 채로 둔다.
         var previousChoices = NightDelegateList.ToDictionary(item => item.Staff.Id, item => item.IsSelected);
@@ -374,7 +378,7 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()))
+        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams())
         {
             _reloadPending = false;
             return;
@@ -467,16 +471,17 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    // 묻거나 읽는 동안 달이나 직원이 바뀌지 않았는지 본다. 직원이 바뀌었으면 화면의 직원 목록도 지금 직원으로 다시 불러온다.
-    private bool IsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff)
+    // 묻거나 읽는 동안 달이나 직원, 팀이 바뀌지 않았는지 본다. 바뀌었으면 화면의 직원과 팀 목록도 지금 것으로 다시 불러온다.
+    // 팀은 번호만 비교한다. 이름이 바뀌어도 모델과 규칙은 그대로이므로 결과는 쓸 수 있고, 화면의 이름만 새로 불러온다.
+    private bool IsUnchanged(int year, int month, IReadOnlyList<StaffMemberEntity> staff, IReadOnlyList<TeamEntity> teams)
     {
-        bool sameStaff = IsSameStaff(staff, _databaseService.GetAllStaff());
-        if (!sameStaff)
+        bool same = IsSameStaff(staff, _databaseService.GetAllStaff()) && IsSameTeams(teams, _databaseService.GetTeams());
+        if (!same || !IsShowingCurrentTeams())
         {
             LoadStaffAndSetupMonth();
         }
 
-        return sameStaff && year == SelectedYear && month == SelectedMonth;
+        return same && year == SelectedYear && month == SelectedMonth;
     }
 
     [RelayCommand]
@@ -493,8 +498,8 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    // 근무표를 만들 수 있는 최소 직원 수.
-    private const int MinimumStaff = 6;
+    // 근무표를 만들 수 있는 최소 직원 수: 팀마다 낮·저녁·밤에 1명씩.
+    private int MinimumStaff => 3 * Teams.Count;
 
     private async Task RunGenerationAsync()
     {
@@ -513,6 +518,7 @@ public partial class RosterViewModel : ViewModelBase
         int year = SelectedYear;
         int month = SelectedMonth;
         var staff = StaffList.ToList();
+        var teams = Teams.ToList();
 
         // 솔버를 시작하기 전에 묻는다. 취소하면 화면도 저장된 근무표도 바꾸지 않는다.
         // 기존 근무표를 지우는 것과 전월 근무표가 없는 것은 한 번에 묻는다.
@@ -529,9 +535,9 @@ public partial class RosterViewModel : ViewModelBase
                 return;
             }
 
-            if (!IsUnchanged(year, month, staff))
+            if (!IsUnchanged(year, month, staff, teams))
             {
-                ShowError(GenerationErrors.InputChangedWhileAsking());
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, Teams)));
                 return;
             }
         }
@@ -546,6 +552,7 @@ public partial class RosterViewModel : ViewModelBase
             Year = year,
             Month = month,
             StaffMembers = staff,
+            Teams = _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
             WantedRequests = GetWantedOffsWithNextMonth(year, month),
             LeaderNightDelegates = SelectedNightDelegateIds(),
             Carryover = _databaseService.GetCarryover(year, month, staff),
@@ -589,6 +596,16 @@ public partial class RosterViewModel : ViewModelBase
             changed |= GenerationErrors.ChangedInput.Staff;
         }
 
+        // 팀이 늘거나 줄었으면 결과를 쓰지 않는다. 새 팀에는 근무자가 없어 결과가 지금 규칙을 어긴다. 이름만 바뀐 것은 규칙과 무관하므로 결과를 쓰고 이름만 새로 불러온다.
+        // 다만 만들지 못한 이유에는 계산을 시작할 때의 팀 이름이 들어 있으므로, 이때는 이름만 바뀌어도 쓰지 않는다.
+        var currentTeams = _databaseService.GetTeams();
+        bool sameTeams = IsSameTeams(request.Teams, currentTeams);
+        bool sameTeamNames = request.Teams.Select(t => t.Name).SequenceEqual(currentTeams.Select(t => t.Name));
+        if (!sameTeams || (!result.IsFeasible && !sameTeamNames))
+        {
+            changed |= GenerationErrors.ChangedInput.Teams;
+        }
+
         if (!IsSameWantedOffs(request.WantedRequests.Where(w => w.Year == year && w.Month == month), _databaseService.GetWantedOffs(year, month)))
         {
             changed |= GenerationErrors.ChangedInput.WantedOffs;
@@ -601,7 +618,7 @@ public partial class RosterViewModel : ViewModelBase
 
         if (changed != 0)
         {
-            if (sameStaff)
+            if (sameStaff && sameTeams && IsShowingCurrentTeams())
             {
                 LoadSavedSchedule();
             }
@@ -617,6 +634,11 @@ public partial class RosterViewModel : ViewModelBase
 
             ShowError(GenerationErrors.InputChangedWhileCalculating(changed, savedRosterKept: RosterRows.Count > 0));
             return;
+        }
+
+        if (!IsShowingCurrentTeams())
+        {
+            LoadStaffAndSetupMonth(); // 계산하는 동안 팀 이름이 바뀌었다. 결과를 보이기 전에 화면의 팀 이름을 새로 불러온다.
         }
 
         if (result.IsFeasible)
@@ -715,8 +737,16 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
-        before.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays))
-            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.Team, s.MaxConsecutiveDays)));
+        before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays))
+            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays)));
+
+    // 팀의 번호가 같은지만 본다(팀은 번호 순서다).
+    private static bool IsSameTeams(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>
+        before.Select(t => t.Id).SequenceEqual(after.Select(t => t.Id));
+
+    // 화면의 팀 이름이 저장된 이름과 같은지 본다.
+    private bool IsShowingCurrentTeams() =>
+        Teams.Select(t => (t.Id, t.Name)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name)));
 
     [RelayCommand]
     private void StopGeneration()
@@ -855,7 +885,8 @@ public partial class RosterViewModel : ViewModelBase
             assignments,
             wanted,
             delegates,
-            carryover
+            carryover,
+            Teams
         );
 
         ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);
@@ -940,6 +971,7 @@ public partial class RosterViewModel : ViewModelBase
         int year = SelectedYear;
         int month = SelectedMonth;
         var staff = StaffList.ToList();
+        var teams = Teams.ToList();
 
         RosterImportResult result;
         IsImporting = true;
@@ -962,7 +994,7 @@ public partial class RosterViewModel : ViewModelBase
             IsImporting = false;
         }
 
-        if (IsGenerating || !IsUnchanged(year, month, staff))
+        if (IsGenerating || !IsUnchanged(year, month, staff, teams))
         {
             ShowError(FileErrors.ImportChangedWhileReading());
             return;
@@ -1006,7 +1038,7 @@ public partial class RosterViewModel : ViewModelBase
                 return;
             }
 
-            if (!IsUnchanged(year, month, staff))
+            if (!IsUnchanged(year, month, staff, teams))
             {
                 ShowError(FileErrors.ImportChangedWhileAsking());
                 return;

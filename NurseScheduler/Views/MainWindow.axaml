@@ -478,8 +478,8 @@
                             <ComboBox ItemsSource="{Binding AvailableTeams}" SelectedItem="{Binding SelectedTeam}" HorizontalAlignment="Stretch"
                                       Theme="{StaticResource MaterialOutlineComboBox}" assists:ComboBoxAssist.Label="소속 팀">
                                 <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="m:NurseTeam">
-                                        <TextBlock Text="{Binding Converter={x:Static v:NurseNameConverter.Instance}}" />
+                                    <DataTemplate x:DataType="m:TeamEntity">
+                                        <TextBlock Text="{Binding Name}" />
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>

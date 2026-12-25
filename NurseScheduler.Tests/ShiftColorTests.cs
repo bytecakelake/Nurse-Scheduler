@@ -19,8 +19,8 @@ public class ShiftColorTests : IDisposable
 
     private static readonly List<StaffMemberEntity> Staff =
     [
-        new() { Id = 1, Name = "김수간", Role = NurseRole.Leader, Team = NurseTeam.Team1 },
-        new() { Id = 2, Name = "이간호", Role = NurseRole.General, Team = NurseTeam.Team1 },
+        new() { Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1 },
+        new() { Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1 },
     ];
 
     public ShiftColorTests()
