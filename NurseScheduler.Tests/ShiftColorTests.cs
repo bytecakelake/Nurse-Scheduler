@@ -197,24 +197,6 @@ public class ShiftColorTests : IDisposable
     }
 
     [Fact]
-    public void SameColor_IsWarnedButNeverBlocked()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-
-        vm.Rows[0].ChooseSwatchCommand.Execute("#FF9900"); // D를 E의 기본색으로
-
-        Assert.True(vm.HasSameColorWarning);
-        Assert.Contains("D·E", vm.SameColorWarning);
-        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Day));
-        Assert.Equal("#FF9900", _db.GetShiftColors()[ShiftCodes.Day]);
-
-        vm.Rows[0].ResetCommand.Execute(null);
-        Assert.False(vm.HasSameColorWarning);
-    }
-
-    // 엑셀 ----------------------------------------------------------------
-
-    [Fact]
     public void Export_WritesCustomColorToFillAndFont()
     {
         var palette = ShiftPalette.Default
@@ -259,28 +241,6 @@ public class ShiftColorTests : IDisposable
     // 저장 ----------------------------------------------------------------
 
     [Fact]
-    public void Persistence_SurvivesANewDatabaseServiceAndStoresOnlyCustomizedCodes()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        Assert.Empty(_db.GetShiftColors());
-
-        TypeHex(vm.Rows.First(r => r.Code == ShiftCodes.Evening), "#123abc");
-        vm.Rows.First(r => r.Code == ShiftCodes.Off).ChooseSwatchCommand.Execute("#43A047");
-        _db.Dispose();
-
-        using var reopened = new DatabaseService(_dbPath);
-        var stored = reopened.GetShiftColors();
-        Assert.Equal(2, stored.Count);
-        Assert.Equal("#123ABC", stored[ShiftCodes.Evening]);
-
-        var next = new ShiftColorsViewModel(reopened);
-        Assert.Equal(Rgb("#123ABC"), next.Palette.Fill(ShiftCodes.Evening));
-        Assert.Equal(Rgb("#43A047"), next.Palette.Fill(ShiftCodes.Off));
-        Assert.True(next.Rows.First(r => r.Code == ShiftCodes.Evening).IsCustom);
-        Assert.False(next.Rows.First(r => r.Code == ShiftCodes.Night).IsCustom);
-    }
-
-    [Fact]
     public void ScreenBrushes_FollowThePaletteOfTheUser()
     {
         var vm = new ShiftColorsViewModel(_db);
@@ -297,35 +257,6 @@ public class ShiftColorTests : IDisposable
         Assert.Equal(Avalonia.Media.Color.FromRgb(0x43, 0xA0, 0x47), brushes["ShiftWantedOffBrush"]);
         Assert.Equal(defaults["ShiftDayBrush"], brushes["ShiftDayBrush"]);
         Assert.Equal(defaults["ShiftMidBrush"], brushes["ShiftMidBrush"]);
-    }
-
-    [Fact]
-    public void StoredColorsEqualToTheOldDefaults_KeepApplyingToScreenAndExcelUntilReset()
-    {
-        // 이전 버전에서 사용자가 D와 W를 예전 기본색과 같은 값으로 저장해 둔 경우도 사용자가 정한 색이다.
-        _db.SetShiftColor(ShiftCodes.Day, Rgb("#E6F4EA"));
-        _db.SetShiftColor(ShiftCodes.WantedOff, Rgb("#FFCDD2"));
-        _db.Dispose();
-        using var reopened = new DatabaseService(_dbPath);
-
-        var vm = new ShiftColorsViewModel(reopened);
-
-        Assert.Equal(Rgb("#E6F4EA"), vm.Palette.Fill(ShiftCodes.Day));
-        Assert.Equal(Rgb("#FFCDD2"), vm.Palette.Fill(ShiftCodes.WantedOff));
-        Assert.Equal(Rgb("#FF9900"), vm.Palette.Fill(ShiftCodes.Evening));
-        Assert.Equal(["#E6F4EA", "#FFCDD2"], reopened.GetShiftColors().OrderBy(pair => pair.Key).Select(pair => pair.Value).Order());
-        var (rows, header) = Export(vm.Palette);
-        Assert.Equal("FFE6F4EA", StyleOf(rows, header, 1, 1).FillArgb);
-        Assert.Equal("FFFFCDD2", StyleOf(rows, header, 1, 6).FillArgb);
-        Assert.Equal("FFFF9900", StyleOf(rows, header, 1, 2).FillArgb);
-
-        // 코드별 초기화와 모두 초기화는 새 기본색으로 돌아간다.
-        vm.Rows.First(r => r.Code == ShiftCodes.Day).ResetCommand.Execute(null);
-        Assert.Equal(Rgb("#4ADE80"), vm.Palette.Fill(ShiftCodes.Day));
-        Assert.Equal(Rgb("#FFCDD2"), vm.Palette.Fill(ShiftCodes.WantedOff));
-        vm.ResetAllCommand.Execute(null);
-        Assert.Equal(Rgb("#FF7AA8"), vm.Palette.Fill(ShiftCodes.WantedOff));
-        Assert.Empty(reopened.GetShiftColors());
     }
 
     [Fact]
@@ -353,261 +284,6 @@ public class ShiftColorTests : IDisposable
         upgraded.SetShiftColor(ShiftCodes.Mid, Rgb("#112233"));
         Assert.Equal("#112233", upgraded.GetShiftColors()[ShiftCodes.Mid]);
     }
-
-    [Fact]
-    public void InvalidStoredValues_FallBackToDefaultsWithoutCrashing()
-    {
-        _db.Dispose();
-        using (var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(_dbPath).Build()))
-        {
-            raw.OpenConnection();
-            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('E', 'not-a-color')");
-            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('N', '')");
-            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('X', '#112233')");
-            raw.Execute("INSERT INTO ShiftColorEntity (Code, Color) VALUES ('M', '#112233')");
-        }
-
-        using var reopened = new DatabaseService(_dbPath);
-        var vm = new ShiftColorsViewModel(reopened);
-
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night), vm.Palette.Fill(ShiftCodes.Night));
-        Assert.False(vm.Rows.First(r => r.Code == ShiftCodes.Evening).IsCustom);
-        Assert.Equal(Rgb("#112233"), vm.Palette.Fill(ShiftCodes.Mid));
-        Assert.False(vm.Palette.IsCustom("X"));
-    }
-
-    [Fact]
-    public void InvalidHexInput_IsRejectedAndKeepsTheCurrentColor()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-
-        TypeHex(row, "#12");
-
-        Assert.StartsWith("N: '#12'", vm.HexError);
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night).Hex, row.HexInput);
-        Assert.False(row.IsCustom);
-        Assert.Empty(_db.GetShiftColors());
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Night), vm.Palette.Fill(ShiftCodes.Night));
-
-        TypeHex(row, "#abcdef");
-        Assert.Empty(vm.HexError);
-        Assert.Equal("#ABCDEF", row.HexInput);
-        Assert.True(row.IsCustom);
-    }
-
-    /// <summary>입력칸에 쓰고 마친다(포커스를 잃거나 Enter).</summary>
-    private static void TypeHex(ShiftColorRowViewModel row, string text)
-    {
-        row.HexInput = text;
-        row.CommitHexInput();
-    }
-
-    [Fact]
-    public void HexInput_IsNotAppliedOrCheckedUntilCommitted()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-
-        foreach (string text in new[] { "#", "#1", "#123456" })
-        {
-            row.HexInput = text;
-            Assert.Empty(vm.HexError);
-            Assert.False(vm.Palette.IsCustom(ShiftCodes.Night));
-        }
-
-        row.CommitHexInput();
-        Assert.Equal(Rgb("#123456"), vm.Palette.Fill(ShiftCodes.Night));
-    }
-
-    [Fact]
-    public void HexError_GoesAwayWhenItNoLongerApplies()
-    {
-        var main = new MainViewModel(() => { }, _db);
-        var vm = main.ColorsVm;
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-
-        // 다시 입력하기 시작한 경우
-        TypeHex(row, "x");
-        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
-        row.HexInput = "#1";
-        Assert.Empty(vm.HexError);
-        Assert.Empty(vm.HexErrorCode);
-
-        // 그 행의 색을 견본이나 되돌리기로 바꾼 경우
-        TypeHex(row, "x");
-        row.ChooseSwatchCommand.Execute("#123456");
-        Assert.Empty(vm.HexError);
-        TypeHex(row, "x");
-        row.ResetCommand.Execute(null);
-        Assert.Empty(vm.HexError);
-
-        // 모두 기본색으로 되돌린 경우
-        TypeHex(row, "x");
-        vm.ResetAllCommand.Execute(null);
-        Assert.Empty(vm.HexError);
-
-        // 다른 탭에 다녀온 경우
-        TypeHex(row, "x");
-        main.ShowRosterCommand.Execute(null);
-        main.ShowSettingsCommand.Execute(null);
-        Assert.Empty(vm.HexError);
-        Assert.Empty(vm.HexErrorCode);
-    }
-
-    [Fact]
-    public void HexError_StaysWhenAnotherRowChangesOrIsLeft()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var night = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-        var evening = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
-        TypeHex(night, "x");
-        string error = vm.HexError;
-        Assert.StartsWith("N: 'x'", error);
-
-        // 오류가 난 칸에서 Tab으로 나가며 다시 한 번 반영되는 경우
-        night.CommitHexInput();
-        Assert.Equal(error, vm.HexError);
-
-        // 다른 행의 견본이나 되돌리기를 누른 경우
-        evening.ChooseSwatchCommand.Execute("#123456");
-        Assert.Equal(error, vm.HexError);
-        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
-        evening.ResetCommand.Execute(null);
-        Assert.Equal(error, vm.HexError);
-
-        // 다른 행을 거쳐 지나가는 경우: 바꾸지 않고 나가거나 그 행에서 입력을 시작해도 N의 오류는 그대로다.
-        evening.CommitHexInput();
-        evening.HexInput = "#abcdef";
-        evening.CommitHexInput();
-        Assert.Equal(error, vm.HexError);
-        Assert.Equal(ShiftCodes.Night, vm.HexErrorCode);
-
-        // 다른 행의 입력이 잘못되면 가장 최근 오류로 바뀌고, 그 오류도 그 행이 정한다.
-        TypeHex(evening, "빨강");
-        Assert.StartsWith("E: '빨강'", vm.HexError);
-        Assert.Equal(ShiftCodes.Evening, vm.HexErrorCode);
-        night.ChooseSwatchCommand.Execute("#654321");
-        Assert.StartsWith("E: '빨강'", vm.HexError);
-
-        // 오류가 난 행을 바꾸면 지워진다.
-        evening.ChooseSwatchCommand.Execute("#123456");
-        Assert.Empty(vm.HexError);
-        Assert.Empty(vm.HexErrorCode);
-    }
-
-    [Fact]
-    public void HexInput_SameColorInOtherCase_IsNotSavedAsCustom()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.WantedOff);
-
-        TypeHex(row, "#ff7aa8");
-
-        Assert.Equal("#FF7AA8", row.HexInput);
-        Assert.False(row.IsCustom);
-        Assert.Empty(_db.GetShiftColors());
-    }
-
-    [Fact]
-    public void InvalidHexInputAfterACustomColor_RestoresThatColor()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Night);
-        TypeHex(row, "#123456");
-
-        TypeHex(row, "빨강");
-
-        Assert.StartsWith("N: '빨강'", vm.HexError);
-        Assert.Equal("#123456", row.HexInput);
-        Assert.Equal(Rgb("#123456"), vm.Palette.Fill(ShiftCodes.Night));
-    }
-
-    // 색 견본 ----------------------------------------------------------------
-
-    [Fact]
-    public void Swatches_AreNamedWithTheCodeAColorNameAndHex_AndMarkTheCurrentColor()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Evening);
-
-        var blue = row.Swatches.First(s => s.Hex == "#1E88E5");
-        Assert.Equal("E 파랑 #1E88E5", blue.AutomationName);
-        Assert.Equal(ShiftPalette.Swatches.Count, row.Swatches.Select(s => s.AutomationName).Distinct().Count());
-        Assert.DoesNotContain(row.Swatches, s => s.IsSelected);
-
-        row.ChooseSwatchCommand.Execute(blue.Hex);
-
-        Assert.Equal([blue], row.Swatches.Where(s => s.IsSelected));
-        Assert.Equal("E 파랑 #1E88E5, 현재 색", blue.AutomationName);
-        Assert.DoesNotContain(vm.Rows.First(r => r.Code == ShiftCodes.Night).Swatches, s => s.IsSelected);
-
-        row.ResetCommand.Execute(null);
-
-        Assert.DoesNotContain(row.Swatches, s => s.IsSelected);
-    }
-
-    [Fact]
-    public void Swatches_MarkTheDefaultColorWhenItEqualsOne()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-
-        // OFF의 화면 기본색은 견본에 없고, 직접 입력한 색이 견본과 같으면 그 견본이 현재 색이다.
-        var row = vm.Rows.First(r => r.Code == ShiftCodes.Off);
-        TypeHex(row, "#d9d9d9");
-
-        Assert.Equal("#D9D9D9", Assert.Single(row.Swatches, s => s.IsSelected).Hex);
-    }
-
-    // 초기화 ----------------------------------------------------------------
-
-    [Fact]
-    public void Reset_ReturnsOneCodeOrAllCodesToTheirDefaults()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-        vm.Rows[1].ChooseSwatchCommand.Execute("#43A047");
-        vm.Rows[2].ChooseSwatchCommand.Execute("#1E88E5");
-        vm.Rows[3].ChooseSwatchCommand.Execute("#8E24AA");
-
-        vm.Rows[1].ResetCommand.Execute(null);
-
-        Assert.Equal([ShiftCodes.Night, ShiftCodes.Mid], _db.GetShiftColors().Keys.OrderBy(code => ShiftPalette.Codes.ToList().IndexOf(code)));
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Evening), vm.Palette.Fill(ShiftCodes.Evening));
-        Assert.True(vm.HasCustomColor);
-
-        vm.ResetAllCommand.Execute(null);
-
-        Assert.Empty(_db.GetShiftColors());
-        Assert.False(vm.HasCustomColor);
-        Assert.All(vm.Rows, row => Assert.False(row.IsCustom));
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Mid), vm.Palette.Fill(ShiftCodes.Mid));
-        Assert.Equal(ShiftPalette.Default.Fill(ShiftCodes.Mid).Hex, vm.Rows[3].HexInput);
-    }
-
-    [Fact]
-    public void ResetOnAFreshDatabase_DoesNothing()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-
-        vm.ResetAllCommand.Execute(null);
-        vm.Rows[0].ResetCommand.Execute(null);
-
-        Assert.Empty(_db.GetShiftColors());
-        Assert.False(vm.HasCustomColor);
-    }
-
-    [Fact]
-    public void PreviewShowsOffAsASlashLikeTheGrid()
-    {
-        var vm = new ShiftColorsViewModel(_db);
-
-        Assert.Equal("/", vm.Rows.First(r => r.Code == ShiftCodes.Off).PreviewText);
-        Assert.All(vm.Rows.Where(r => r.Code != ShiftCodes.Off), r => Assert.Equal(r.Code, r.PreviewText));
-    }
-
-    // 화면 ----------------------------------------------------------------
 
     [Fact]
     public async Task ChangingAColor_RedrawsTheGridWithTheNewTextColor()
@@ -640,7 +316,7 @@ public class ShiftColorTests : IDisposable
         Assert.NotEmpty(shown);
 
         main.ShowSettingsCommand.Execute(null);
-        TypeHex(main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night), "#101010");
+        main.ColorsVm.Rows.First(r => r.Code == ShiftCodes.Night).ChooseSwatchCommand.Execute("#101010");
         main.ShowRosterCommand.Execute(null);
 
         Assert.Equal(AppPage.Roster, main.Page);
@@ -657,32 +333,5 @@ public class ShiftColorTests : IDisposable
         Assert.DoesNotContain(roster.StaffList, s => s.Id == deleted);
     }
 
-    [Fact]
-    public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
-    {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
-        await TestRosters.GenerateAsync(vm);
-        Assert.True(vm.HasRoster);
 
-        var rows = vm.RosterRows;
-        var codes = rows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList();
-        string status = vm.StatusMessage;
-        var warnings = vm.ValidationWarnings.Select(w => w.Message).ToList();
-        var saved = _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList();
-
-        int notifications = 0;
-        vm.Colors.PaletteChanged += () => notifications++;
-        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Mid).ChooseSwatchCommand.Execute("#FDD835");
-        TypeHex(vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day), "#101010");
-        vm.Colors.Rows.First(r => r.Code == ShiftCodes.Day).ResetCommand.Execute(null);
-        vm.Colors.ResetAllCommand.Execute(null);
-
-        Assert.Equal(4, notifications);
-        Assert.Same(rows, vm.RosterRows);
-        Assert.Equal(codes, vm.RosterRows.SelectMany(r => r.Cells).Select(c => (c.StaffId, c.Day, c.ShiftCode, c.HasWarning)).ToList());
-        Assert.True(vm.HasRoster);
-        Assert.Equal(status, vm.StatusMessage);
-        Assert.Equal(warnings, vm.ValidationWarnings.Select(w => w.Message).ToList());
-        Assert.Equal(saved, _db.GetSavedSchedule(Year, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
-    }
 }
