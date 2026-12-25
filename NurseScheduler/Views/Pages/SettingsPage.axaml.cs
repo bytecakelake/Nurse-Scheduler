@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -17,6 +18,15 @@ public partial class SettingsPage : UserControl
         // 입력칸은 포커스를 잃거나 Enter를 누를 때 반영한다. 색 고르기는 Esc로 닫는다.
         AddHandler(KeyDownEvent, PageKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, EntryLostFocus);
+
+        // 다른 화면으로 옮기면 열려 있던 색 고르기를 닫는다(올바른 입력은 반영한다).
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !IsVisible && DataContext is SettingsPageViewModel page)
+            {
+                page.Colors.CloseAll();
+            }
+        };
     }
 
     private static void PageKeyDown(object? sender, KeyEventArgs e)
@@ -61,6 +71,12 @@ public partial class SettingsPage : UserControl
         if (sender is not Popup { Child: { } child } popup)
         {
             return;
+        }
+
+        // 위쪽 메뉴는 팝업을 닫는 누름이 곧바로 메뉴 동작이 되게 한다. 색 단추까지 통과시키면 닫은 팝업이 다시 열린다.
+        if (TopLevel.GetTopLevel(popup) is { } top)
+        {
+            popup.OverlayInputPassThroughElement = top.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("top-bar"));
         }
 
         var method = popup.PlacementTarget is { } target && target.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
