@@ -78,7 +78,7 @@
                                                 </StackPanel>
                                             </Button>
                                             <Popup IsOpen="{Binding IsOpen, Mode=TwoWay}" PlacementTarget="{Binding #ColorButton}" Placement="BottomEdgeAlignedLeft"
-                                                   IsLightDismissEnabled="True" WindowManagerAddShadowHint="False"
+                                                   IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True" WindowManagerAddShadowHint="False"
                                                    Opened="ColorPickerOpened" Closed="ColorPickerClosed">
                                                 <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="1" Padding="12"
                                                         KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="{Binding AutomationName}">

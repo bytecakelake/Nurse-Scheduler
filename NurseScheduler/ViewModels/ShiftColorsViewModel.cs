@@ -57,6 +57,15 @@ public partial class ShiftColorsViewModel : ViewModelBase
 
     public void ClearError() => ErrorMessage = string.Empty;
 
+    /// <summary>열려 있는 색 고르기를 모두 닫는다. 반영하지 않은 올바른 입력은 반영한다.</summary>
+    public void CloseAll()
+    {
+        foreach (var row in Rows)
+        {
+            row.IsOpen = false;
+        }
+    }
+
     /// <returns>저장하고 바꿨으면 true.</returns>
     internal bool SetColor(string code, RgbColor color)
     {
@@ -188,7 +197,7 @@ public partial class ShiftColorRowViewModel : ObservableObject
     [ObservableProperty]
     private IBrush _background = Brushes.Transparent;
 
-    /// <summary>색 고르기가 열려 있는지. 닫으면 입력과 오류를 지금 색으로 되돌린다.</summary>
+    /// <summary>색 고르기가 열려 있는지. 바깥을 눌러 닫으면 올바른 입력은 반영하고, 틀린 입력은 버려 지금 색을 남긴다.</summary>
     [ObservableProperty]
     private bool _isOpen;
 
@@ -198,8 +207,16 @@ public partial class ShiftColorRowViewModel : ObservableObject
     {
         if (!value)
         {
+            Hex.Commit();
             Hex.Refresh();
         }
+    }
+
+    /// <summary>입력을 버리고 닫는다(Esc).</summary>
+    public void Cancel()
+    {
+        Hex.Refresh();
+        IsOpen = false;
     }
 
     // 읽을 수 없는 입력은 이유를 돌려주고, 저장하지 못했으면 입력칸을 지금 색으로 되돌리도록 null을 돌려준다.

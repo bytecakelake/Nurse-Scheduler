@@ -82,6 +82,7 @@ public partial class SettingsPageViewModel : ViewModelBase
 
     private void Clear()
     {
+        Colors.CloseAll();
         Settings.ClearError();
         Colors.ClearError();
         Generation.Refresh();
