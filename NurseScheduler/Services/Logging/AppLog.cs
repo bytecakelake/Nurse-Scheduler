@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace NurseScheduler.Services.Logging;
@@ -14,7 +13,7 @@ public static class AppLog
         {
             log.Info(
                 "app.start",
-                ("version", Version()),
+                ("version", AppVersion.Current),
                 ("os", RuntimeInformation.OSDescription),
                 ("arch", RuntimeInformation.ProcessArchitecture),
                 ("cpus", Environment.ProcessorCount));
@@ -26,11 +25,4 @@ public static class AppLog
     }
 
     public static void LogExit(this DiagnosticLog log, int exitCode) => log.Info("app.exit", ("code", exitCode));
-
-    // 버전 뒤의 빌드 정보(+커밋)는 뺀다.
-    private static string Version()
-    {
-        string? version = typeof(AppLog).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        return version?.Split('+')[0] ?? "unknown";
-    }
 }
