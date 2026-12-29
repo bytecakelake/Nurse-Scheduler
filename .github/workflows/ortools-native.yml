@@ -3,16 +3,18 @@ name: OR-Tools native
 # CP-SAT 전용 OR-Tools native(google-ortools-native)를 RID별로 빌드해 GitHub 릴리즈 ortools-native-<버전>의
 # 에셋으로 게시한다. 앱 릴리즈가 아니다(v* 태그도, Velopack 업데이트 목록 releases.<채널>.json도 없다).
 # release.yml은 이 릴리즈의 에셋을 내려받아, 저장소에 커밋된 native/ortools-sat/SHA256SUMS와 대조한다.
+#
 # 수동 실행만 한다. 릴리즈 게시는 master에서 실행한 경우에만 한다(다른 브랜치는 아티팩트까지만).
-# 부트스트랩 단계라 ORTOOLS_VERSION/ORTOOLS_COMMITS가 아직 없다. version 입력이 필수이고,
-# build.sh/build.ps1이 커밋을 확인하는 v9.15만 받는다. 이미 있는 릴리즈는 덮어쓰지 않고 실패한다(에셋 불변).
+# 빌드할 커밋은 native/ortools-sat/ORTOOLS_COMMITS의 태그→커밋 표로 확인한다(없는 태그는 실패).
+# 버전은 native/ortools-sat/ORTOOLS_VERSION 한 곳에서 고정하며, version 입력을 비우면 그 값을 쓴다.
+# 이미 있는 릴리즈는 덮어쓰지 않고 실패한다(에셋 불변).
 # 올리는 절차는 docs/development.md의 "OR-Tools native" 참고.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "OR-Tools 태그(현재 v9.15만 허용)"
-        required: true
+        description: "OR-Tools 태그(예: v9.15). 비우면 native/ortools-sat/ORTOOLS_VERSION"
+        required: false
         type: string
       publish:
         description: "빌드 뒤 릴리즈로 게시한다. 끄면 Actions 아티팩트만 남긴다"
@@ -35,13 +37,15 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Resolve version
         id: resolve
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          version=$INPUT_VERSION
-          [[ "$version" == v9.15 ]] || { echo "::error::지원하는 OR-Tools 태그는 v9.15뿐입니다(커밋 확인이 있는 태그): '$version'"; exit 1; }
+          version=${INPUT_VERSION:-$(tr -d '[:space:]' < native/ortools-sat/ORTOOLS_VERSION)}
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::OR-Tools 태그 형식이 아닙니다: '$version'"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "OR-Tools $version"
 
@@ -66,6 +70,8 @@ jobs:
           - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install build tools (Linux)
         if: matrix.kind == 'linux'
@@ -124,6 +130,8 @@ jobs:
       TAG: ortools-native-${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -156,14 +164,16 @@ jobs:
       # 실패한 이전 실행이 남긴 초안만 지우고 다시 만든다.
       - name: Create release
         run: |
-          info=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq 'map(select(.tag_name == env.TAG)) | first | if . then "\(.draft)" else "" end')
-          if [ "$info" = false ]; then
+          all=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp)
+          releases=$(jq '[.[][] | select(.tag_name == env.TAG)]' <<< "$all")
+          if jq -e 'any(.[]; .draft == false)' <<< "$releases" >/dev/null; then
             echo "::error::릴리즈 $TAG가 이미 공개되어 있습니다. 에셋은 덮어쓰지 않습니다."
             exit 1
-          elif [ "$info" = true ]; then
-            gh release delete "$TAG" -y
           fi
+          while read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done < <(jq -r '.[] | select(.draft == true) | .id' <<< "$releases")
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
             echo "::error::태그 $TAG가 이미 있습니다."
             exit 1

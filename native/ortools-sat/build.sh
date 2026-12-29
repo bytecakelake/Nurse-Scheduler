@@ -2,16 +2,21 @@
 # CP-SAT만 포함한 google-ortools-native 라이브러리를 빌드한다 (Linux / macOS).
 #
 # 사용법: native/ortools-sat/build.sh [출력 디렉터리]
-#   ORTOOLS_REF   : OR-Tools 태그 (기본 v9.15 = Google.OrTools 9.15.6755 NuGet과 같은 커밋)
+#   ORTOOLS_REF   : OR-Tools 태그 (기본값은 같은 폴더의 ORTOOLS_VERSION, v9.15 = Google.OrTools 9.15.6755 NuGet과 같은 커밋, 커밋은 ORTOOLS_COMMITS로 확인)
 #   WORK_DIR      : 소스·중간 산출물 위치 (기본 native/ortools-sat/.work)
 #   JOBS          : 병렬 빌드 수 (기본 CPU 수)
 #
 # 필요 도구: git, cmake >= 3.24, ninja, C++17 컴파일러, swig 4.x
 set -euo pipefail
 
-ORTOOLS_REF="${ORTOOLS_REF:-v9.15}"
-ORTOOLS_COMMIT="551ad10d94835c99e5e1e684500d3db398c0e345"  # Google.OrTools.nuspec <repository commit>
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ORTOOLS_REF="${ORTOOLS_REF:-$(tr -d '[:space:]' < "${SCRIPT_DIR}/ORTOOLS_VERSION")}"
+# 태그→커밋 표(ORTOOLS_COMMITS)에 없는 태그는 빌드하지 않는다.
+ORTOOLS_COMMIT="$(awk -v t="${ORTOOLS_REF}" '{sub(/\r$/,"")} $1 == t {print $2}' "${SCRIPT_DIR}/ORTOOLS_COMMITS")"
+if [[ ! "${ORTOOLS_COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "ORTOOLS_COMMITS에 ${ORTOOLS_REF}의 커밋이 없습니다. 새 태그는 태그→커밋 줄을 먼저 추가하십시오." >&2
+  exit 1
+fi
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.work}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)}"
 
@@ -33,7 +38,7 @@ if [[ ! -d "${SRC}/.git" ]]; then
   git clone --depth 1 --branch "${ORTOOLS_REF}" https://github.com/google/or-tools.git "${SRC}"
 fi
 actual="$(git -C "${SRC}" rev-parse HEAD)"
-if [[ "${ORTOOLS_REF}" == "v9.15" && "${actual}" != "${ORTOOLS_COMMIT}" ]]; then
+if [[ "${actual}" != "${ORTOOLS_COMMIT}" ]]; then
   echo "OR-Tools 커밋 불일치: ${actual} (기대값 ${ORTOOLS_COMMIT})" >&2
   exit 1
 fi

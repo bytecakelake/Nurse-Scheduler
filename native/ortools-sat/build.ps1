@@ -7,7 +7,7 @@ param(
   [ValidateSet("x64", "ARM64")]
   [string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "ARM64" } else { "x64" }),
   [string]$OutDir = "",
-  [string]$Tag = "v9.15",
+  [string]$Tag = (Get-Content (Join-Path $PSScriptRoot "ORTOOLS_VERSION") -Raw).Trim(),
   [string]$WorkDir = "",
   # Visual Studio 생성기에서 동시에 빌드할 프로젝트 수. 프로젝트마다 cl /MP가 코어를 모두 쓰므로
   # 값을 키우면 메모리가 부족해질 수 있다(windows-11-arm 러너에서 cl D8040 발생 사례).
@@ -15,9 +15,17 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-$ExpectedCommit = "551ad10d94835c99e5e1e684500d3db398c0e345"  # Google.OrTools 9.15.6755
 $ScriptDir = $PSScriptRoot
 $Rid = if ($Arch -eq "ARM64") { "win-arm64" } else { "win-x64" }
+# 태그→커밋 표(ORTOOLS_COMMITS)에 없는 태그는 빌드하지 않는다.
+$ExpectedCommit = $null
+foreach ($line in Get-Content (Join-Path $ScriptDir "ORTOOLS_COMMITS")) {
+  $f = $line.Trim() -split '\s+'
+  if ($f.Count -ge 2 -and $f[0] -ceq $Tag) { $ExpectedCommit = $f[1] }
+}
+if ($ExpectedCommit -notmatch '^[0-9a-f]{40}$') {
+  throw "ORTOOLS_COMMITS에 $Tag의 커밋이 없습니다. 새 태그는 태그→커밋 줄을 먼저 추가하십시오."
+}
 if (-not $WorkDir) { $WorkDir = Join-Path $ScriptDir ".work" }
 if (-not $OutDir) { $OutDir = Join-Path $ScriptDir "..\..\NurseScheduler\native\$Rid" }
 
@@ -40,7 +48,7 @@ if (-not (Test-Path (Join-Path $Src ".git"))) {
   Invoke-Native git @("clone", "--depth", "1", "--branch", $Tag, "https://github.com/google/or-tools.git", $Src)
 }
 $actual = (& git -C $Src rev-parse HEAD).Trim()
-if ($Tag -eq "v9.15" -and $actual -ne $ExpectedCommit) {
+if ($actual -ne $ExpectedCommit) {
   throw "OR-Tools 커밋 불일치: $actual (기대값 $ExpectedCommit)"
 }
 
