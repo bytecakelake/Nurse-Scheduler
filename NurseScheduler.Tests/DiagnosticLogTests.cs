@@ -650,7 +650,7 @@ public sealed class DiagnosticLogTests : IDisposable
 
         string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
 
-        Assert.Contains(" staff=9 teams=2 wantedOff=0 extraNight=2 ", line);
+        Assert.True(line.Contains(" staff=9 teams=2 wantedOff=0 extraNight=2 "), "ACTUAL_LINE: " + line + " | procs=" + Environment.ProcessorCount + " culture=" + System.Globalization.CultureInfo.CurrentCulture.Name);
         Assert.DoesNotContain("그만둔이름", AllText());
     }
 

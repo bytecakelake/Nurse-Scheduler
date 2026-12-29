@@ -1,0 +1,28 @@
+name: debug-arm
+on:
+  push:
+    branches: [debug/arm-diag]
+jobs:
+  t:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: win-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Fetch native
+        shell: bash
+        run: native/ortools-sat/fetch.sh ${{ matrix.rid }}
+      - name: Only diag tests
+        shell: bash
+        run: dotnet test NurseScheduler.slnx -c Release -p:OrToolsSatOnly=true --filter "FullyQualifiedName~DiagnosticLogTests"
+      - name: Full
+        if: always()
+        shell: bash
+        run: dotnet test NurseScheduler.slnx -c Release -p:OrToolsSatOnly=true --no-build
