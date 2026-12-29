@@ -490,6 +490,7 @@ public partial class RosterViewModel
                     RefreshPanel();
                     Dialog.Close(dialog);
                     Announce(successMessage);
+                    Saved?.Invoke(); // 처음 저장했을 때와 같이 알려, 희망 휴무 화면에서 만들었다면 근무표 화면으로 옮긴다.
                     return true;
                 }
 
