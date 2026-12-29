@@ -110,10 +110,14 @@ public class AutoSaveTests : IDisposable
         return path;
     }
 
-    private void AssertDiscarded(RosterViewModel vm, List<(uint Staff, int Day, string Code)> old, string reason)
+    private void AssertDiscarded(RosterViewModel vm, List<(uint Staff, int Day, string Code)> old, string reason,
+        (uint Staff, int Day, string Code)? newlyWanted = null)
     {
         Assert.Equal(old, Saved());
-        Assert.Equal(old, Shown(vm));
+        // 저장본은 그대로이고, 새 희망 휴무가 저장된 휴무와 겹칠 때만 화면에 W로 표시한다.
+        var expectedShown = old.Select(c => newlyWanted == c && ShiftCodes.IsOff(c.Code)
+            ? (c.Staff, c.Day, ShiftCodes.WantedOff) : c).ToList();
+        Assert.Equal(expectedShown, Shown(vm));
         Assert.True(vm.HasError);
         Assert.Contains(reason, vm.StatusMessage);
         Assert.False(vm.IsBusy);
@@ -577,7 +581,20 @@ public class AutoSaveTests : IDisposable
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
 
-        AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어", worker);
+    }
+
+    [Fact]
+    public async Task Generate_WantedOffOnSavedDayOffWhileRunning_ShowsWantedOffButKeepsSavedRoster()
+    {
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
+        var worker = old.First(c => ShiftCodes.IsOff(c.Code));
+        _db.SetWantedOff(worker.Staff, Year, Month, worker.Day);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어", worker);
     }
 
     [Fact]
@@ -1340,7 +1357,7 @@ public class AutoSaveTests : IDisposable
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
 
-        AssertDiscarded(vm, old, "희망 휴무, 추가 밤 근무자 선택이 바뀌어");
+        AssertDiscarded(vm, old, "희망 휴무, 추가 밤 근무자 선택이 바뀌어", worker);
     }
 
     [Fact]
@@ -1396,7 +1413,7 @@ public class AutoSaveTests : IDisposable
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
 
-        AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어", worker);
         Assert.DoesNotContain("팀이 바뀌어", vm.StatusMessage); // 이름만 바뀐 것은 바뀐 입력이 아니다.
         Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
         Assert.Contains(vm.StaffList, s => s.TeamId == 1 && s.TeamDisplayName == "내과");
