@@ -514,13 +514,22 @@ public partial class RosterViewModel
         try
         {
             if (_databaseService.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate) is { } error) return error;
-            RefreshPanel();
-            return null;
         }
         catch (Exception e)
         {
             return StorageErrors.SaveRosterFailed(year, month, SavedRosterShownAfterFailure(year, month), e);
         }
+
+        // 저장은 끝났다. 옆 창을 다시 읽다 실패해도 저장 실패로 알리지 않는다(다시 저장하면 방금 저장한 근무표와 부딪힌다).
+        try
+        {
+            RefreshPanel();
+        }
+        catch (Exception)
+        {
+        }
+
+        return null;
     }
 
     // 저장하지 못한 뒤 화면에 무엇이 남는지. 저장된 근무표가 있으면 그것을 다시 보인다.
