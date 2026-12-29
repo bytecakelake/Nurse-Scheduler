@@ -73,7 +73,7 @@ public class AutoSaveTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
         var running = await TestRosters.RunningDialogAsync(vm);
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         return (vm, gen, old, generation, running);
     }
 
@@ -187,7 +187,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
         setup.Start();
         await TestRosters.RunningDialogAsync(vm);
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
 
         Assert.Equal(old, Saved()); // 새 근무표가 나오기 전에는 기존 근무표가 그대로 있다.
         Assert.Equal(old, Shown(vm)); // 계산하는 동안에도 화면은 저장된 근무표다.
@@ -208,9 +208,9 @@ public class AutoSaveTests : IDisposable
         var setup = await TestRosters.SetupDialogAsync(vm);
 
         setup.ExportFirstCommand.Execute(null);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel, vm.Dialog);
         ((ExportDialogViewModel)vm.Dialog.Current!).Buttons.Last().Invoke();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
 
         Assert.True(File.Exists(Path.Combine(_directory, "근무표_2026-05.xlsx")));
         ((GenerateDialogViewModel)vm.Dialog.Current!).Cancel();
@@ -305,7 +305,7 @@ public class AutoSaveTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         setup.FixCommand.Execute(setup.Checks.Single(c => c.Fix == GenerateChoice.ImportPrevious));
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var import = (ImportDialogViewModel)vm.Dialog.Current!;
         Assert.Equal("4월 근무표를 파일에서 불러오기", import.Title);
         Assert.False(_db.HasSavedSchedule(Year, 4)); // 저장은 불러와서 저장을 누른 뒤다.
@@ -431,7 +431,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
         var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
 
         Assert.Equal("5월 근무표를 만들지 못했습니다", failed.Title);
@@ -470,7 +470,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsStateNone);
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(FailureChoice.GoStaff, RosterNavigation.Staff)]
     [InlineData(FailureChoice.GoWantedOff, RosterNavigation.WantedOff)]
     public async Task Failure_ButtonsLeadToThePlacesWhereItCanBeFixed(FailureChoice choice, RosterNavigation expected)
@@ -482,7 +482,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
         var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
         failed.Buttons[choice == FailureChoice.GoStaff ? 0 : 1].Invoke();
         await Within(generation, vm);
@@ -498,10 +498,10 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
         ((GenerationFailedDialogViewModel)vm.Dialog.Current!).Buttons[2].Invoke();
         var again = await TestRosters.SetupDialogAsync(vm);
-        await TestRosters.WaitUntil(() => !ReferenceEquals(vm.Dialog.Current, null));
+        await TestRosters.WaitUntil(() => !ReferenceEquals(vm.Dialog.Current, null), vm.Dialog);
 
         Assert.NotNull(again);
         again.Cancel();
@@ -542,7 +542,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 입력이 바뀐 경우 ----------------------------------------------------------------------------------------
 
-    [Theory]
+    [UiTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Generate_StaffChangedWhileRunning_DiscardsTheResultAndShowsTheSavedRosterAgain(bool delete)
@@ -650,7 +650,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
         _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, 1);
         FixSaving();
@@ -776,7 +776,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
 
         Assert.Contains("저장 실패 시험", failed.Cause);
@@ -818,7 +818,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
         Assert.Equal(0, saved); // 저장하지 못했으므로 근무표 화면으로 옮기지 않는다.
 
@@ -838,7 +838,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
         failed.Buttons[1].Invoke(); // 다시 저장: 아직 실패한다.
         await Task.Delay(50);
@@ -862,7 +862,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
         var worker = Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code));
         _db.SetWantedOff(worker.Staff, Year, Month, worker.Day); // 그동안 다른 곳에서 희망 휴무가 바뀌었다.
@@ -885,7 +885,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
 
         Assert.Empty(Saved());
@@ -908,7 +908,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -929,7 +929,7 @@ public class AutoSaveTests : IDisposable
         if (!cancel) Assert.Contains("다른", vm.StatusMessage);
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -951,7 +951,7 @@ public class AutoSaveTests : IDisposable
         }
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ConcurrentMonth_DuringGenerationOrBeforeRetryDoesNotReplaceOtherWriter(bool retry)
@@ -962,7 +962,7 @@ public class AutoSaveTests : IDisposable
         {
             MakeSavingFailAtDay20();
             gen.Let();
-            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
             FixSaving();
         }
         WriteCompetingMay(other);
@@ -974,7 +974,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ConcurrentMonth_ChangedAprilCannotMakeAHardInvalidMayOnFirstSaveOrRetry(bool retry)
@@ -985,7 +985,7 @@ public class AutoSaveTests : IDisposable
         {
             MakeSavingFailAtDay20();
             gen.Let();
-            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
             FixSaving();
         }
         var candidate = gen.Result!;
@@ -1012,10 +1012,10 @@ public class AutoSaveTests : IDisposable
         var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         setup.ExportFirstCommand.Execute(null);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel, vm.Dialog);
         WriteCompetingMay(other);
         ((ExportDialogViewModel)vm.Dialog.Current!).Cancel();
-        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is GenerateDialogViewModel or NoticeDialogViewModel);
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is GenerateDialogViewModel or NoticeDialogViewModel, vm.Dialog);
         if (vm.Dialog.Current is GenerateDialogViewModel again) again.Start();
         await Within(flow, vm);
         AssertCompetingMaySurvived(vm);
@@ -1034,10 +1034,10 @@ public class AutoSaveTests : IDisposable
         var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         setup.FixCommand.Execute(setup.Checks.Single(c => c.Fix == GenerateChoice.ImportPrevious));
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         other.ReplaceSavedSchedule(Year, 4, new() { [1] = new() { [30] = ShiftCodes.Day } });
         ((ImportDialogViewModel)vm.Dialog.Current!).Save();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel, vm.Dialog);
         var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
         Assert.Contains("4월", notice.Message);
         await Task.Yield();
@@ -1057,7 +1057,7 @@ public class AutoSaveTests : IDisposable
         var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
         MakeSavingFailAtDay20();
         gen.Let();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         FixSaving();
         var worker = Cells(gen.Result!).First(c => c.Day == 1 && ShiftCodes.IsOff(c.Code)).Staff;
         other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Day } });
@@ -1077,7 +1077,7 @@ public class AutoSaveTests : IDisposable
         string path = ExportedAlternative();
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
 
         Assert.True(dialog.Replaces);
@@ -1114,7 +1114,7 @@ public class AutoSaveTests : IDisposable
     {
         var vm = NewVm(new ControlledGenerator());
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
 
         Assert.False(dialog.Replaces);
@@ -1142,7 +1142,7 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, _, old) = await WithSavedRosterAsync();
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var edited = _db.GetAllStaff().First();
         edited.MaxConsecutiveDays = 2;
         Assert.Null(_db.UpdateStaff(edited));
@@ -1320,7 +1320,7 @@ public class AutoSaveTests : IDisposable
             FailReadingTargetMonth && month == Month ? throw new InvalidOperationException("읽기 실패 시험") : base.GetSavedSchedule(year, month);
     }
 
-    [Theory]
+    [UiTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SaveFailureOfAnyKind_IsReportedInKoreanAndNeverEscapesTheCommand(bool readingFailsToo)
@@ -1332,7 +1332,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
         var dialog = (SaveFailedDialogViewModel)vm.Dialog.Current!;
 
         Assert.Equal(
@@ -1419,7 +1419,7 @@ public class AutoSaveTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
         var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
 
         Assert.StartsWith("근무표 모델을 만들지 못했습니다(솔버 상태: ModelInvalid). 개발자에게 알려 주세요.", failed.Message);
@@ -1456,7 +1456,7 @@ public class AutoSaveTests : IDisposable
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
 
         gen.Let();
@@ -1481,7 +1481,7 @@ public class AutoSaveTests : IDisposable
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         _db.SetWantedOff(vm.StaffList[0].Id, Year, Month, 3);
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
@@ -1668,7 +1668,7 @@ public class AutoSaveTests : IDisposable
         string path = WriteRosterFile(31, (first.Id.ToString(), first.Name, ["D", "X"]), ("999", "아무개", ["D"]));
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
 
         Assert.Equal($"직원 {1}명의 근무를 읽었습니다", dialog.ReadText);
@@ -1687,7 +1687,7 @@ public class AutoSaveTests : IDisposable
         string path = WriteRosterFile(31, vm.StaffList.Select(s => (s.Id.ToString(), s.Name, new[] { "D" })).ToArray());
 
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(path);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         var dialog = (ImportDialogViewModel)vm.Dialog.Current!;
 
         Assert.False(dialog.HasNotes);
@@ -1712,7 +1712,7 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, _, old) = await WithSavedRosterAsync();
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         Assert.Null(_db.AddTeam("셋째팀"));
 
         ((ImportDialogViewModel)vm.Dialog.Current!).Save();
@@ -1728,7 +1728,7 @@ public class AutoSaveTests : IDisposable
     {
         var (vm, _, _) = await WithSavedRosterAsync();
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         Assert.Null(_db.RenameTeam(1, "내과"));
 
         ((ImportDialogViewModel)vm.Dialog.Current!).Save();

@@ -51,13 +51,84 @@ public class UiFactTests
         Assert.Equal(System.Linq.Enumerable.Range(0, 100), seen);
     }
 
-    [UiFact]
-    public async Task EachTestHasItsOwnThread()
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Thread> ThreadOfTest = new();
+
+    private static async Task RecordThread(string name)
     {
-        var other = new TaskCompletionSource<int>();
-        var thread = new Thread(() => other.SetResult(Environment.CurrentManagedThreadId));
+        var thread = Thread.CurrentThread;
+        await Task.Delay(50); // 두 시험이 겹쳐 실행되어도 서로 다른 스레드여야 한다.
+        Assert.Same(thread, Thread.CurrentThread);
+        ThreadOfTest[name] = thread; // 스레드 번호는 끝난 스레드의 것이 다시 쓰이므로 스레드 객체를 담는다.
+        Assert.NotNull(SynchronizationContext.Current);
+    }
+
+    [UiFact]
+    public Task EachTestHasItsOwnThread_First() => RecordThread(nameof(EachTestHasItsOwnThread_First));
+
+    [UiFact]
+    public Task EachTestHasItsOwnThread_Second() => RecordThread(nameof(EachTestHasItsOwnThread_Second));
+
+    [UiFact]
+    public async Task EachTestHasItsOwnThread_NotTheRunnerThread_AndNotReused()
+    {
+        var mine = Thread.CurrentThread;
+        Assert.Equal("UiFact", mine.Name);
+        var runner = await Task.Run(() => Thread.CurrentThread);
+        Assert.NotSame(mine, runner);
+
+        // 다른 두 시험이 이미 끝났으면 기록된 스레드가 서로, 그리고 이 시험과 달라야 한다(시험 하나에 스레드 하나).
+        var seen = ThreadOfTest.Values.ToList();
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+        Assert.DoesNotContain(mine, seen);
+        Assert.All(seen, t => Assert.Equal("UiFact", t.Name));
+    }
+
+    public static TheoryData<int> Cases => new() { 1, 2, 3, 4 };
+
+    private static readonly System.Collections.Concurrent.ConcurrentBag<(int Case, int Thread)> TheoryThreads = [];
+
+    [UiTheory]
+    [MemberData(nameof(Cases))]
+    public async Task Theory_EachCaseRunsOnTheUiThread_AcrossAwaits(int value)
+    {
+        int thread = Environment.CurrentManagedThreadId;
+        Assert.Equal("UiFact", Thread.CurrentThread.Name);
+
+        await Task.Delay(5 * value);
+        Assert.Equal(thread, Environment.CurrentManagedThreadId);
+        await Task.Run(() => { });
+        Assert.Equal(thread, Environment.CurrentManagedThreadId);
+
+        var done = new TaskCompletionSource();
+        ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(10); done.SetResult(); });
+        await done.Task;
+        Assert.Equal(thread, Environment.CurrentManagedThreadId);
+
+        TheoryThreads.Add((value, thread));
+        Assert.Equal(1, TheoryThreads.Count(t => t.Case == value));
+    }
+
+    [UiFact]
+    public void ABlockedUiThread_IsReported_SoARunCannotHangForever()
+    {
+        // 화면 스레드를 막는 코드는 BusyFor로 드러난다. UiThread의 감시자가 5분(Stalled) 넘게 막힌 시험을 실패시킨다.
+        var context = new UiContext();
+        using var blocked = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var done = new TaskCompletionSource<int>();
+        var thread = new Thread(() =>
+        {
+            context.Post(_ => { started.Set(); blocked.Wait(); }, null);
+            context.Run(done.Task);
+        }) { IsBackground = true };
         thread.Start();
 
-        Assert.NotEqual(await other.Task, Environment.CurrentManagedThreadId);
+        Assert.True(started.Wait(TestRosters.Stalled));
+        Thread.Sleep(150);
+        Assert.True(context.BusyFor >= TimeSpan.FromMilliseconds(100), context.BusyFor.ToString());
+        blocked.Set();
+        done.SetResult(1);
+        Assert.True(thread.Join(TestRosters.Stalled));
+        Assert.Equal(TimeSpan.Zero, context.BusyFor);
     }
 }

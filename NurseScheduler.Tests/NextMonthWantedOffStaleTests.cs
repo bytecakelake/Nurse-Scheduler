@@ -63,7 +63,7 @@ public class NextMonthWantedOffStaleTests : IDisposable
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         return (vm, gen, old, generation);
     }
 
@@ -98,7 +98,7 @@ public class NextMonthWantedOffStaleTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         setup.Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
 
         _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, CpSatSolverSettings.LookaheadDays);
         gen.Let();

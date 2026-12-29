@@ -364,7 +364,7 @@ public class ViewModelTests : IDisposable
 
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         bool errorAtStart = vm.HasError;
         gen.Let();
         await generation;
@@ -380,7 +380,7 @@ public class ViewModelTests : IDisposable
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         vm.HasError = true;
         gen.Let();
 
@@ -511,7 +511,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.StepMonthCommand.CanExecute(1)); // 생성하기 대화상자가 떠 있는 중이다.
         setup.Start();
 
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         Assert.False(vm.StepMonthCommand.CanExecute(-1));
 
         (await TestRosters.RunningDialogAsync(vm)).Buttons[0].Invoke();
@@ -1038,7 +1038,7 @@ public class ViewModelTests : IDisposable
             }
 
             excel.Let();
-            ui.RunUntil(running);
+            ui.RunUntil(running, vm.Dialog);
             Assert.False(vm.StepMonthCommand.CanExecute(1)); // 오류 안내를 닫기 전에는 달을 바꿀 수 없다.
             TestRosters.CloseNotice(vm);
         }

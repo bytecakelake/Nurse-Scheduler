@@ -176,7 +176,7 @@ public class StaffRetirementRosterTests : IDisposable
         var vm = NewVm(gen);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
 
         Assert.Null(_db.RetireStaff(3, Year, Month)); // 5월에는 그대로 일하지만, 6월부터 빠지므로 다음 달 이어 가기 확인이 달라진다.
         gen.Let();

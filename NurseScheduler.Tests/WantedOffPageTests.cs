@@ -163,7 +163,7 @@ public class WantedOffPageTests : IDisposable
         Assert.Equal(AppPage.WantedOff, main.Page);
         Assert.Equal((Year, Month + 1), (main.RosterVm.SelectedYear, main.RosterVm.SelectedMonth)); // 희망 휴무 화면의 달로 만든다.
         setup.Cancel();
-        await TestRosters.WaitUntil(() => !main.Dialog.IsOpen);
+        await TestRosters.WaitUntil(() => !main.Dialog.IsOpen, main.Dialog);
 
         Assert.Equal(AppPage.WantedOff, main.Page);
         Assert.False(main.WantedOffVm.HasRoster);

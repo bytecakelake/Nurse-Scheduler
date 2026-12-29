@@ -52,7 +52,8 @@ public class StaffPageTests : IDisposable
         raw.Execute(sql);
     }
 
-    private static Task Within(Task task) => task.WaitAsync(TestRosters.Stalled);
+    // 아무도 대답하지 않는 대화상자가 떠 있으면 5분을 기다리지 않고 그 대화상자를 밝히며 실패한다.
+    private Task Within(Task task) => TestRosters.Within(task, Host);
 
     // ---- 목록과 검색 ----
 

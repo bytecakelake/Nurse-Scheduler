@@ -52,15 +52,15 @@ public class ExportSafetyTests : IDisposable
     private static async Task<Task> PressExportAsync(RosterViewModel vm)
     {
         var run = vm.ShowExportCommand.ExecuteAsync(null);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel, vm.Dialog);
         ((ExportDialogViewModel)vm.Dialog.Current!).Buttons.Last().Invoke();
-        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is not ExportDialogViewModel);
+        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is not ExportDialogViewModel, vm.Dialog);
         return run;
     }
 
     private static async Task<PromptViewModel> PromptAsync(RosterViewModel vm, Task run)
     {
-        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is PromptViewModel);
+        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is PromptViewModel, vm.Dialog);
         Assert.False(run.IsCompleted, "덮어쓰기를 묻기 전에 흐름이 끝났습니다.");
         return Assert.IsType<PromptViewModel>(vm.Dialog.Current);
     }
@@ -258,7 +258,7 @@ public class ExportSafetyTests : IDisposable
         File.WriteAllText(Path.Combine(DefaultPath, "keep.txt"), "기존");
 
         var run = await PressExportAsync(vm);
-        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel);
+        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
 
         Assert.True(vm.HasError);
         Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
@@ -275,7 +275,7 @@ public class ExportSafetyTests : IDisposable
         vm.ExportFolder = Path.Combine(_directory, "없는폴더");
 
         var run = await PressExportAsync(vm);
-        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel);
+        await TestRosters.WaitUntil(() => run.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
 
         Assert.True(vm.HasError);
         Assert.False(Directory.Exists(vm.ExportFolder));
@@ -293,7 +293,7 @@ public class ExportSafetyTests : IDisposable
         var setup = await TestRosters.SetupDialogAsync(vm);
         Assert.Equal(before, gen.Calls);
         setup.ExportFirstCommand.Execute(null);
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel, vm.Dialog);
         return (vm, gen, generation, setup);
     }
 
@@ -305,7 +305,7 @@ public class ExportSafetyTests : IDisposable
         int calls = gen.Calls;
 
         ((ExportDialogViewModel)vm.Dialog.Current!).Buttons.Last().Invoke();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel, vm.Dialog);
         var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
         await Task.Delay(100); // 곧바로 생성하기 대화상자가 덮어쓰지 않는다.
         Assert.Same(notice, vm.Dialog.Current);
@@ -314,7 +314,7 @@ public class ExportSafetyTests : IDisposable
         Assert.False(generation.IsCompleted);
 
         notice.Cancel(); // 확인
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
         Assert.Equal(calls, gen.Calls); // 오류 뒤에도 만들지 않았다.
         ((GenerateDialogViewModel)vm.Dialog.Current!).Cancel();
         await TestRosters.Within(generation, vm);
@@ -328,7 +328,7 @@ public class ExportSafetyTests : IDisposable
         int calls = gen.Calls;
 
         ((ExportDialogViewModel)vm.Dialog.Current!).Cancel();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
         await Task.Delay(50);
 
         Assert.False(File.Exists(DefaultPath));
@@ -350,7 +350,7 @@ public class ExportSafetyTests : IDisposable
         ((ExportDialogViewModel)vm.Dialog.Current!).Buttons.Last().Invoke();
         var prompt = await PromptAsync(vm, generation);
         prompt.Cancel();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
         await Task.Delay(50);
 
         Assert.Equal(Precious, File.ReadAllBytes(DefaultPath));
@@ -369,7 +369,7 @@ public class ExportSafetyTests : IDisposable
         var saved = _db.GetSavedSchedule(Year, Month).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c).ToList();
 
         ((ExportDialogViewModel)vm.Dialog.Current!).Buttons.Last().Invoke();
-        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
 
         Assert.True(File.Exists(DefaultPath));
         Assert.Equal(calls, gen.Calls);

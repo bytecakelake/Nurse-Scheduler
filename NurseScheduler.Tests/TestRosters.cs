@@ -190,6 +190,7 @@ internal static class TestRosters
 
     public static ScheduleResult Copy(ScheduleResult source) => new()
     {
+        PreCheckFailed = source.PreCheckFailed,
         Year = source.Year,
         Month = source.Month,
         IsFeasible = source.IsFeasible,
@@ -212,9 +213,8 @@ internal static class TestRosters
     /// </summary>
     public static readonly TimeSpan Stalled = TimeSpan.FromMinutes(5);
 
-    // 대답을 기다리는 대화상자가 이만큼 살펴보는 동안 그대로이면 아무도 대답하지 않는 것으로 본다.
-    // 시간이 아니라 살펴본 횟수로 센다: 화면 스레드가 바빠 살펴보지 못한 시간이나 계산이 느린 것은 세지 않는다. 계산 중 대화상자는 대답을 기다리는 것이 아니다.
-    private const int UnansweredChecks = 250;
+    // 대답을 기다리는 대화상자가 이만큼(20ms 간격 기준 5초) 살펴보는 동안 그대로이면 아무도 대답하지 않는 것으로 본다.
+    internal const int UnansweredChecks = 250;
 
     /// <summary>쌓여 있던 화면 스레드의 코드가 모두 실행된 뒤에 돌아온다(알림은 받은 차례대로 실행되므로).</summary>
     public static async Task SettleAsync() => await Task.Yield();
@@ -223,25 +223,17 @@ internal static class TestRosters
     /// 흐름이 끝나기를 기다린다. 대답이 필요한 대화상자가 떠 있는데 아무도 대답하지 않으면 5분을 기다리지 않고
     /// 어느 대화상자인지 밝히며 실패한다. 계산하는 중에는 얼마든지 기다린다.
     /// </summary>
-    public static async Task Within(Task task, RosterViewModel? vm = null)
+    public static Task Within(Task task, RosterViewModel? vm = null) => Within(task, vm?.Dialog);
+
+    /// <summary>위와 같되, 대화상자를 띄우는 곳(<paramref name="host"/>)을 직접 준다.</summary>
+    public static async Task Within(Task task, DialogHostViewModel? host)
     {
         var overall = Stopwatch.StartNew();
-        object? seen = null;
-        int unchanged = 0;
+        var watch = new UnansweredDialogWatch();
         while (!task.IsCompleted)
         {
             Assert.True(overall.Elapsed < Stalled, "흐름이 5분 안에 끝나지 않았습니다.");
-            var current = vm?.Dialog.Current;
-            if (current is null or RunningDialogViewModel || !ReferenceEquals(current, seen))
-            {
-                seen = current is RunningDialogViewModel ? null : current;
-                unchanged = 0;
-            }
-            else if (++unchanged > UnansweredChecks)
-            {
-                Assert.Fail($"{current.GetType().Name} 대화상자가 떠 있는데 시험이 대답하지 않았습니다(제목: {current.Title}).");
-            }
-
+            watch.Check(host);
             await Task.WhenAny(task, Task.Delay(20));
         }
 
@@ -256,12 +248,18 @@ internal static class TestRosters
         return failing;
     }
 
-    public static async Task WaitUntil(Func<bool> condition)
+    /// <summary>
+    /// <paramref name="condition"/>이 참이 되기를 기다린다. 5분이 지나면 멈춘 것으로 보고 실패한다.
+    /// <paramref name="host"/>를 주면 대답이 필요한 대화상자가 떠 있는데 아무도 대답하지 않을 때 몇 초 안에 그 대화상자를 밝히며 실패한다.
+    /// </summary>
+    public static async Task WaitUntil(Func<bool> condition, DialogHostViewModel? host = null)
     {
         var timer = Stopwatch.StartNew();
+        var watch = new UnansweredDialogWatch(checksBeforeFail: UnansweredChecks * 4);
         while (!condition())
         {
             Assert.True(timer.Elapsed < Stalled, "기다리던 상태가 되지 않았습니다.");
+            watch.Check(host);
             await Task.Delay(5);
         }
     }
@@ -269,7 +267,7 @@ internal static class TestRosters
     /// <summary>생성하기 대화상자가 뜨기를 기다린다.</summary>
     public static async Task<GenerateDialogViewModel> SetupDialogAsync(RosterViewModel vm)
     {
-        await WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel);
+        await WaitUntil(() => vm.Dialog.Current is GenerateDialogViewModel, vm.Dialog);
         return (GenerateDialogViewModel)vm.Dialog.Current!;
     }
 
@@ -322,7 +320,7 @@ internal static class TestRosters
     /// <summary>계산하는 중 대화상자가 뜨기를 기다린다.</summary>
     public static async Task<RunningDialogViewModel> RunningDialogAsync(RosterViewModel vm)
     {
-        await WaitUntil(() => vm.Dialog.Current is RunningDialogViewModel);
+        await WaitUntil(() => vm.Dialog.Current is RunningDialogViewModel, vm.Dialog);
         return (RunningDialogViewModel)vm.Dialog.Current!;
     }
 
@@ -349,7 +347,7 @@ internal static class TestRosters
 
     public static async Task FinishImportAsync(RosterViewModel vm, Task running, bool accept = true, Action<ImportDialogViewModel>? inspect = null)
     {
-        await WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel);
+        await WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
         if (vm.Dialog.Current is ImportDialogViewModel dialog)
         {
             inspect?.Invoke(dialog);
@@ -458,5 +456,29 @@ internal sealed class ControlledGenerator
         var result = Result is null ? TestRosters.Solved(request.Month) : TestRosters.Copy(Result);
         result.StoppedByUser = cancellationToken.IsCancellationRequested && result.IsFeasible;
         return result;
+    }
+}
+
+/// <summary>
+/// 대답이 필요한 대화상자에 아무도 대답하지 않는 것을 알아차린다. 시간이 아니라 살펴본 횟수로 센다:
+/// 화면 스레드가 바빠 살펴보지 못한 시간이나 계산이 느린 것은 세지 않고, 계산 중 대화상자는 대답을 기다리는 것이 아니다.
+/// </summary>
+internal sealed class UnansweredDialogWatch(int checksBeforeFail = TestRosters.UnansweredChecks)
+{
+    private object? _seen;
+    private int _unchanged;
+
+    public void Check(DialogHostViewModel? host)
+    {
+        var current = host?.Current;
+        if (current is null or RunningDialogViewModel || !ReferenceEquals(current, _seen))
+        {
+            _seen = current is RunningDialogViewModel ? null : current;
+            _unchanged = 0;
+        }
+        else if (++_unchanged > checksBeforeFail)
+        {
+            Assert.Fail($"{current.GetType().Name} 대화상자가 떠 있는데 시험이 대답하지 않았습니다(제목: {current.Title}).");
+        }
     }
 }
