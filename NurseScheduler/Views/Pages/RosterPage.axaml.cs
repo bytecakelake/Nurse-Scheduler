@@ -10,58 +10,68 @@ public partial class RosterPage : UserControl
     public RosterPage()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is RosterViewModel roster)
+            {
+                roster.PickImportFile = PickImportFileAsync;
+                roster.PickExportPath = PickExportPathAsync;
+            }
+        };
     }
 
-    private async void ExportClick(object? sender, RoutedEventArgs e)
+    private RosterViewModel? Roster => DataContext as RosterViewModel;
+
+    private void CloseStatePanelClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not RosterViewModel roster || !roster.HasRoster || TopLevel.GetTopLevel(this) is not { } top)
+        if (Roster is { } roster)
         {
-            return;
+            roster.IsStatePanelOpen = false;
+        }
+    }
+
+    private void ExportClick(object? sender, RoutedEventArgs e)
+    {
+        FileButton.Flyout?.Hide();
+        Roster?.ShowExportCommand.Execute(null);
+    }
+
+    private void ImportClick(object? sender, RoutedEventArgs e)
+    {
+        FileButton.Flyout?.Hide();
+        Roster?.ShowImportCommand.Execute(null);
+    }
+
+    private async System.Threading.Tasks.Task<string?> PickExportPathAsync(string current)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return null;
         }
 
         var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "스케줄 파일 저장",
-            SuggestedFileName = $"NurseSchedule_{roster.ShownYear}_{roster.ShownMonth:D2}.xlsx",
-            FileTypeChoices =
-            [
-                new FilePickerFileType("엑셀 파일")
-                {
-                    Patterns = ["*.xlsx"]
-                }
-            ],
-            DefaultExtension = "xlsx"
+            Title = "근무표 파일 저장",
+            SuggestedFileName = System.IO.Path.GetFileName(current),
+            FileTypeChoices = [new FilePickerFileType("엑셀 파일") { Patterns = ["*.xlsx"] }],
+            DefaultExtension = "xlsx",
         });
-
-        if (file is not null)
-        {
-            roster.ExportScheduleToExcel(file.Path.LocalPath);
-        }
+        return file?.Path.LocalPath;
     }
 
-    private async void ImportClick(object? sender, RoutedEventArgs e)
+    private async System.Threading.Tasks.Task<string?> PickImportFileAsync()
     {
-        if (DataContext is not RosterViewModel roster || !roster.CanImport || TopLevel.GetTopLevel(this) is not { } top)
+        if (TopLevel.GetTopLevel(this) is not { } top)
         {
-            return;
+            return null;
         }
 
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "스케줄 파일 불러오기",
+            Title = "근무표 파일 불러오기",
             AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("엑셀 파일")
-                {
-                    Patterns = ["*.xlsx"]
-                }
-            ]
+            FileTypeFilter = [new FilePickerFileType("엑셀 파일") { Patterns = ["*.xlsx"] }],
         });
-
-        if (files.Count == 1)
-        {
-            await roster.ImportFromExcelCommand.ExecuteAsync(files[0].Path.LocalPath);
-        }
+        return files.Count == 1 ? files[0].Path.LocalPath : null;
     }
 }

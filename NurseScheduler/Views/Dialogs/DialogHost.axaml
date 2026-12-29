@@ -1,0 +1,266 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             xmlns:v="using:NurseScheduler.Views"
+             x:Class="NurseScheduler.Views.DialogHost"
+             x:DataType="vm:DialogHostViewModel"
+             IsVisible="{Binding IsOpen}">
+    <!--
+      창 안의 대화상자 하나. 너비는 816과 608뿐이고, 창보다 높으면 가운데만 스크롤해 아래 버튼이 언제나 보인다.
+      떠 있는 동안 뒤 화면은 쓸 수 없고 포커스는 대화상자 안을 돈다. Esc는 내용이 허락할 때만 취소다(계산하는 동안은 허락하지 않는다).
+    -->
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vm:PromptViewModel" x:DataType="vm:PromptViewModel">
+            <!-- 줄은 질문을 만드는 쪽이 문장마다 나눈다. 대화상자 너비 안에서 줄이 끝나므로 낱말 한가운데에서 꺾이지 않는다. -->
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="20,16" />
+        </DataTemplate>
+
+        <!-- 생성하기: 확인, 고르기 -->
+        <DataTemplate DataType="vm:GenerateDialogViewModel" x:DataType="vm:GenerateDialogViewModel">
+            <StackPanel>
+                <Border Classes="note warn" IsVisible="{Binding Replaces}" Margin="0,0,0,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0">
+                            <Run Text="지금 근무표가" />
+                            <Run Text="삭제되고" FontWeight="Bold" />
+                            <Run Text="새 근무표로 바뀝니다. 새 결과가 나오기 전까지는 그대로 있습니다." />
+                        </TextBlock>
+                        <Button Grid.Column="1" Classes="sm" Content="먼저 내보내기" Command="{Binding ExportFirstCommand}" />
+                    </Grid>
+                </Border>
+                <Border Classes="dlg-section"><TextBlock Classes="section" Text="확인" /></Border>
+                <ItemsControl ItemsSource="{Binding Checks}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GenerationCheck">
+                            <Border Classes="note" Classes.error="{Binding IsBlocking}" Classes.warn="{Binding IsWarning}" Margin="0,0,0,1">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap">
+                                        <Run Text="{Binding Title}" FontWeight="Bold" /><Run Text=" — " /><Run Text="{Binding Detail}" />
+                                    </TextBlock>
+                                    <Button Grid.Column="1" Classes="sm" Content="{Binding FixLabel}" IsVisible="{Binding HasFix}"
+                                            Command="{Binding $parent[ItemsControl].((vm:GenerateDialogViewModel)DataContext).FixCommand}" CommandParameter="{Binding}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Margin="20,10" FontWeight="SemiBold" Foreground="{DynamicResource OkBrush}" Text="{Binding OkSummary, StringFormat='✓ 이상 없음: {0}'}" TextWrapping="Wrap" />
+                <Border Classes="dlg-section"><TextBlock Classes="section" Text="고르기" /></Border>
+                <StackPanel Margin="20,11" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <TextBlock Text="추가 밤 근무자" FontWeight="Bold" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding NightSummary}" Classes.short="{Binding NightIsShort}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding NightGroups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:NightGroup">
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,2" AutomationProperties.Name="{Binding TeamName, StringFormat='{}{0} 추가 밤 근무자'}">
+                                    <TextBlock Text="{Binding TeamName}" FontWeight="Bold" MinWidth="44" MaxWidth="150" Margin="0,6,6,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TeamName}" />
+                                    <StackPanel Grid.Column="1">
+                                    <ItemsControl ItemsSource="{Binding Members}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:NightPick">
+                                                <Button Classes="chip" Classes.on="{Binding IsSelected}" Margin="0,0,6,6" Content="{Binding Label}" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding Name}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Classes="sub" Text="직원이 없습니다" Margin="0,7" IsVisible="{Binding !HasMembers}" />
+                                    <!-- 팀마다 필요한 수는 모자랄 때만 알린다. 전체 수는 위 줄에 있다. -->
+                                    <TextBlock Classes="sub short" Text="{Binding Summary}" Margin="0,0,0,6" IsVisible="{Binding IsShort}" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <Border Classes="dlg-row">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="공정성 수준" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" Text="바꾸면 이번에만 적용됩니다" />
+                        <ListBox Grid.Column="2" Classes="seg" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준">
+                            <ListBoxItem Content="빠르게" />
+                            <ListBoxItem Content="보통" />
+                            <ListBoxItem Content="꼼꼼하게" />
+                        </ListBox>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 만드는 중 -->
+        <DataTemplate DataType="vm:RunningDialogViewModel" x:DataType="vm:RunningDialogViewModel">
+            <StackPanel>
+                <ProgressBar IsIndeterminate="True" Height="8" Margin="20,20,20,12" />
+                <Grid ColumnDefinitions="*,Auto" Margin="20,0,20,10">
+                    <TextBlock Text="{Binding Phase}" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="1" Classes="sub" Margin="8,0,0,0" Text="{Binding Elapsed}" />
+                </Grid>
+                <Border Classes="note" Margin="0,0,0,0">
+                    <TextBlock Text="{Binding Best}" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 만들 수 없음 -->
+        <DataTemplate DataType="vm:GenerationFailedDialogViewModel" x:DataType="vm:GenerationFailedDialogViewModel">
+            <StackPanel>
+                <Border Classes="note error">
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="Bold" />
+                </Border>
+                <ItemsControl ItemsSource="{Binding Causes}" Margin="20,10">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                                <TextBlock Text="•" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding Converter={x:Static v:BulletTextConverter.Instance}}" TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="sub" Margin="20,0,20,12" Text="{Binding KeptText}" IsVisible="{Binding HasKeptText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 저장 실패 -->
+        <DataTemplate DataType="vm:SaveFailedDialogViewModel" x:DataType="vm:SaveFailedDialogViewModel">
+            <StackPanel>
+                <StackPanel IsVisible="{Binding IsNotClosing}">
+                    <Border Classes="note error" AutomationProperties.LiveSetting="Assertive">
+                        <TextBlock Text="{Binding Cause}" TextWrapping="Wrap" FontWeight="Bold" />
+                    </Border>
+                    <TextBlock Margin="20,12" Text="{Binding Explanation}" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock Margin="20,16" Text="{Binding ClosingText}" IsVisible="{Binding IsClosing}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 알림 -->
+        <DataTemplate DataType="vm:NoticeDialogViewModel" x:DataType="vm:NoticeDialogViewModel">
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="20,16" />
+        </DataTemplate>
+
+        <!-- 내보내기 -->
+        <DataTemplate DataType="vm:ExportDialogViewModel" x:DataType="vm:ExportDialogViewModel">
+            <StackPanel>
+                <Border ClipToBounds="True" Padding="20,12,20,6">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="이름" Width="60" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <ItemsControl ItemsSource="{Binding Days}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:Int32">
+                                        <TextBlock Text="{Binding}" Width="22" FontSize="11" TextAlignment="Center" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PreviewRow">
+                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                        <TextBlock Text="{Binding Name}" Width="60" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <ItemsControl ItemsSource="{Binding Cells}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PreviewCell">
+                                                    <Border Classes="shift" Width="22" Height="22" CornerRadius="0" Classes.on-dark="{Binding UsesLightText}" Classes.bold="{Binding IsBold}"
+                                                            Background="{Binding Code, Converter={x:Static v:ShiftBrushConverter.Instance}}">
+                                                        <TextBlock Text="{Binding Text}" FontSize="11" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <TextBlock Classes="sub" Margin="20,4,20,10" Text="{Binding HiddenText}" />
+                <Border Classes="dlg-row">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="저장할 곳" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="note" Margin="8,0" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="12,7">
+                            <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <Button Grid.Column="2" Classes="sm" Content="바꾸기" Command="{Binding ChangePathCommand}" IsVisible="{Binding CanChangePath}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 불러오기 -->
+        <DataTemplate DataType="vm:ImportDialogViewModel" x:DataType="vm:ImportDialogViewModel">
+            <StackPanel>
+                <Border Classes="dlg-row">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="파일" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="note" Margin="8,0" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="12,7">
+                            <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <Button Grid.Column="2" Classes="sm" Content="다른 파일" IsVisible="{Binding CanPickOtherFile}" Command="{Binding PickOtherFileCommand}" />
+                    </Grid>
+                </Border>
+                <Border Classes="note" Margin="0,1,0,0">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding ReadText}" FontWeight="Bold" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding Notes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Classes="sub" Text="{Binding}" TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Classes="note warn" IsVisible="{Binding Replaces}" Margin="0,1,0,0">
+                    <TextBlock Text="{Binding ReplaceText}" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <Border x:Name="Scrim" Background="{DynamicResource DialogScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">
+        <Border x:Name="Box" Background="{DynamicResource SurfaceBrush}" Width="{Binding Width}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Margin="0,16"
+                AutomationProperties.Name="{Binding Current.Title}" AutomationProperties.HelpText="{Binding Current.Description}">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <Border BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                    <TextBlock Classes="title" Text="{Binding Current.Title}" TextWrapping="Wrap" />
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ContentControl Content="{Binding Current}" />
+                </ScrollViewer>
+                <Border Grid.Row="2" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,1,0,0" Padding="20,12">
+                    <ItemsControl x:Name="Footer" ItemsSource="{Binding Current.Buttons}" HorizontalAlignment="Right">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DialogButton">
+                                <Button Content="{Binding Text}" Command="{Binding Command}" IsEnabled="{Binding IsEnabled}" Tag="{Binding}"
+                                        Classes.pri="{Binding IsPrimary}" Classes.del="{Binding IsDanger}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </Grid>
+        </Border>
+    </Border>
+</UserControl>

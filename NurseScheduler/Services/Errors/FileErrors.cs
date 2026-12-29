@@ -7,6 +7,7 @@ public static class FileErrors
 {
     public const string ExportEmptyCode = "file.export-empty";
     public const string ExportWriteFailedCode = "file.export-write-failed";
+    public const string OpenFailedCode = "file.open-failed";
     public const string ImportBusyCode = "file.import-busy";
     public const string ImportNotFoundCode = "file.import-not-found";
     public const string ImportReadFailedCode = "file.import-read-failed";
@@ -27,6 +28,10 @@ public static class FileErrors
 
     public static AppError ExportWriteFailed(string path, Exception cause) =>
         new(ExportWriteFailedCode, screen: AppError.Values(("path", path)), cause: cause);
+
+    /// <summary>내보낸 파일이나 그 폴더를 운영체제로 열지 못했다. 경로는 로그에 남기지 않는다.</summary>
+    public static AppError OpenFailed(string path, Exception cause) =>
+        new(OpenFailedCode, screen: AppError.Values(("path", path)), cause: cause);
 
     public static AppError ImportBusy() => new(ImportBusyCode);
 

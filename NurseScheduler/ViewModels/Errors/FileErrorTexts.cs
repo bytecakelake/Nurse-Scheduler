@@ -13,6 +13,7 @@ public static class FileErrorTexts
         FileErrors.ExportEmptyCode => "내보낼 스케줄이 없습니다.",
         FileErrors.ExportWriteFailedCode =>
             $"스케줄 파일을 저장하지 못했습니다. 다른 프로그램에서 파일을 열어 두었거나 저장 권한이 없는지 확인해 주세요: {error.Screen["path"]}",
+        FileErrors.OpenFailedCode => $"파일이나 폴더를 열지 못했습니다. 직접 찾아서 열어 주세요: {error.Screen["path"]}",
         FileErrors.ImportBusyCode => "스케줄을 계산하는 중이거나 다른 파일을 읽는 중에는 파일을 불러올 수 없습니다.",
         FileErrors.ImportNotFoundCode => "지정한 파일이 존재하지 않습니다.",
         FileErrors.ImportReadFailedCode =>

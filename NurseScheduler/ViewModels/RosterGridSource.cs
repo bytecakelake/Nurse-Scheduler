@@ -57,6 +57,29 @@ public abstract class RosterGridSource
     {
     }
 
+    /// <summary>확인 필요 목록에서 고른 칸. 격자가 칸 둘레를 강조해 그린다. 없으면 null.</summary>
+    public (int Row, int Day)? Spotlight { get; private set; }
+
+    /// <summary>고른 칸을 가운데로 옮겨 달라는 요청.</summary>
+    public event Action<int, int>? CenterRequested;
+
+    /// <summary>칸을 강조하고 격자 가운데로 옮긴다. <paramref name="row"/>는 0부터, <paramref name="day"/>는 1부터다.</summary>
+    public void Spot(int row, int day)
+    {
+        Spotlight = (row, day);
+        RaiseChanged();
+        CenterRequested?.Invoke(row, day);
+    }
+
+    public void ClearSpot()
+    {
+        if (Spotlight is not null)
+        {
+            Spotlight = null;
+            RaiseChanged();
+        }
+    }
+
     protected void RaiseChanged() => Changed?.Invoke();
 
     /// <summary>뷰모델의 속성이 바뀌면 격자를 다시 그리게 한다.</summary>

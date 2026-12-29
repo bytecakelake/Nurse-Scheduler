@@ -357,6 +357,15 @@ internal sealed class RosterGrid : Decorator
         InvalidateVisual();
     }
 
+    // 목록에서 고른 칸을 격자 가운데로 옮긴다. 가장자리의 칸은 옮길 수 있는 데까지만 옮긴다.
+    private void CenterCell(int row, int day)
+    {
+        var m = _metrics;
+        int x = (day - 1) * m.Pitch - (m.ViewportWidth - m.LabelWidth - m.Pitch) / 2;
+        int y = row * m.Pitch - (m.BodyHeight - m.Pitch) / 2;
+        ScrollTo(Math.Clamp(x, 0, m.MaxScrollX), Math.Clamp(y, 0, m.MaxScrollY));
+    }
+
     private void ScrollCellIntoView(int row, int day)
     {
         var (x, y) = RosterGridLayout.Reveal(_metrics, _offsetX, _offsetY, row, day);
@@ -405,20 +414,13 @@ internal sealed class RosterGrid : Decorator
             return;
         }
 
-        // 눌린 칸은 포커스를 받기 전에 정한다. 포커스를 받으며 스크롤이 움직이면 누른 자리의 칸이 달라진다.
-        var hit = RegionAt(e.GetPosition(this));
+        var position = e.GetPosition(this);
         _focusRing = false;
-        if (hit.Kind == RegionKind.Cell)
-        {
-            SetCurrent(hit.Row, hit.Day, reveal: false);
-        }
-
-        Focus(NavigationMethod.Pointer);
-        if (hit.Kind == RegionKind.Cell)
-        {
-            ActivateCurrent();
-            e.Handled = true;
-        }
+        e.Handled = GridPress.Press(
+            () => RegionAt(position),
+            (row, day) => SetCurrent(row, day, reveal: false),
+            () => Focus(NavigationMethod.Pointer),
+            ActivateCurrent);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -668,6 +670,7 @@ internal sealed class RosterGrid : Decorator
         if (_attachedSource is not null)
         {
             _attachedSource.Changed += SourceChanged;
+            _attachedSource.CenterRequested += CenterCell;
         }
     }
 
@@ -676,6 +679,7 @@ internal sealed class RosterGrid : Decorator
         if (_attachedSource is not null)
         {
             _attachedSource.Changed -= SourceChanged;
+            _attachedSource.CenterRequested -= CenterCell;
             _attachedSource = null;
         }
     }
@@ -807,6 +811,11 @@ internal sealed class RosterGrid : Decorator
             {
                 DrawFocusRing(context, b);
             }
+
+            if (source.Spotlight is { } spot && spot.Row < rows && spot.Day <= days)
+            {
+                DrawSpotlight(context, b, spot.Row, spot.Day);
+            }
         }
 
         // 왼쪽 고정: 팀과 이름
@@ -831,6 +840,16 @@ internal sealed class RosterGrid : Decorator
 
         Frame(context, b.Focus, x, y, side, blue);
         Frame(context, b.White, x + blue, y + blue, side - 2 * blue, white);
+    }
+
+    // 확인 필요 목록에서 고른 칸의 테두리: 포커스 표시보다 굵게 그려 구분한다.
+    private void DrawSpotlight(DrawingContext context, GridBrushes b, int row, int day)
+    {
+        var m = _metrics;
+        int x = m.LabelWidth + (day - 1) * m.Pitch - _offsetX;
+        int y = m.HeaderHeight + row * m.Pitch - _offsetY;
+        int side = m.Cell + 2 * m.CellInset;
+        Frame(context, b.Focus, x, y, side, RosterGridLayout.Px(3, _scale));
     }
 
     private void Frame(DrawingContext context, IBrush brush, int x, int y, int side, int thickness)

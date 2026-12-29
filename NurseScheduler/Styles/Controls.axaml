@@ -67,8 +67,13 @@
         <Style Selector="^.pri:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.pri:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}" />
         </Style>
+        <!-- 파란 면과 붉은 면 안에서는 포커스 색이 묻히므로 버튼 바깥에 1픽셀 띄워 그린다. -->
+        <Style Selector="^.pri, ^.del">
+            <Setter Property="ClipToBounds" Value="False" />
+        </Style>
         <Style Selector="^.pri:focus-visible /template/ Border#PART_Focus, ^.del:focus-visible /template/ Border#PART_Focus">
-            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+            <Setter Property="Margin" Value="-4" />
+            <Setter Property="CornerRadius" Value="7" />
         </Style>
 
         <!-- 지우기 -->
@@ -105,6 +110,64 @@
             <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <!-- 여러 개를 켜고 끄는 칩(chip). 하나를 고르는 줄은 SettingsStyles의 ListBox.seg를 쓴다. -->
+        <Style Selector="^.chip">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="^.chip.on">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainerBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="^.chip.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.chip.on:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverHighlightBrush}" />
+        </Style>
+
+        <!-- 옆 창 목록의 한 줄 -->
+        <Style Selector="^.issue">
+            <Setter Property="Height" Value="NaN" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="^.issue.on /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        </Style>
+        <Style Selector="^.issue:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderThickness" Value="3" />
+        </Style>
+
+        <!-- 알림 위의 버튼 -->
+        <Style Selector="^.toast">
+            <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource ToastActionBrush}" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="^.toast:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.toast:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ToastHoverBrush}" />
+        </Style>
+        <Style Selector="^.toast:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderBrush" Value="{DynamicResource OnToastBrush}" />
+        </Style>
+
+        <!-- 메뉴 항목: 왼쪽 정렬, 모서리는 각지게 -->
+        <Style Selector="^.menu-item">
+            <Setter Property="Height" Value="{DynamicResource ButtonHeight}" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="FontWeight" Value="Normal" />
         </Style>
 
         <!-- 상태 버튼: 규칙을 모두 지킴(ok), 확인 필요(bad), 근무표 없음(no) -->

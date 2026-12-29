@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NurseScheduler.ViewModels"
+             x:Class="NurseScheduler.Views.ToastView"
+             x:DataType="vm:ToastViewModel"
+             IsVisible="{Binding IsOpen}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,52">
+    <!-- 알림: 버튼이 없으면 5초, 있으면 10초 뒤에 사라진다. 닫기 버튼이 있고 낭독기가 공손하게 읽는다. -->
+    <Border Background="{DynamicResource ToastBrush}" CornerRadius="{DynamicResource ControlCornerRadius}" MinHeight="48" Padding="20,6,8,6">
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Text}" Foreground="{DynamicResource OnToastBrush}" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl ItemsSource="{Binding Actions}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ToastAction">
+                        <Button Classes="toast" Content="{Binding Text}" Command="{Binding Command}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Classes="toast" Content="✕" Command="{Binding DismissCommand}" AutomationProperties.Name="알림 닫기" />
+        </StackPanel>
+    </Border>
+</UserControl>

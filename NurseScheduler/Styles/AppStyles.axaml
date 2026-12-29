@@ -146,4 +146,40 @@
     <Style Selector="StackPanel.field">
         <Setter Property="Spacing" Value="5" />
     </Style>
+
+    <!-- 옆 창 목록에서 고른 항목의 왼쪽 막대와 만들 수 없는 달의 안내 -->
+    <Style Selector="Border.stripe.on">
+        <Setter Property="Background" Value="{DynamicResource FocusBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state-none">
+        <Setter Property="Foreground" Value="{DynamicResource SubBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- 대화상자 안의 구획: 제목 줄(dlg-section)과 한 줄(dlg-row) -->
+    <Style Selector="Border.dlg-section">
+        <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        <Setter Property="Padding" Value="20,8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="Border.dlg-row">
+        <Setter Property="Padding" Value="20,11" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="TextBlock.sub.short">
+        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <!-- 파일 메뉴: 그림자 없이 선 하나로 구분한다. -->
+    <Style Selector="FlyoutPresenter">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="MinWidth" Value="210" />
+        <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
 </Styles>

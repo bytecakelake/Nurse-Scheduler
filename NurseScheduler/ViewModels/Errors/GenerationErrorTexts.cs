@@ -47,6 +47,11 @@ public static class GenerationErrorTexts
             names.Add(("추가 밤 근무자 선택", "이"));
         }
 
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Carryover))
+        {
+            names.Add(("전월 말 근무", "가"));
+        }
+
         string kept = (bool)error.Screen["savedRosterKept"] ? " 저장된 근무표를 그대로 보여 줍니다." : string.Empty;
         return $"스케줄을 계산하는 동안 {string.Join(", ", names.Select(n => n.Name))}{names[^1].Josa} 바뀌어 결과를 쓰지 않았습니다.{kept} 다시 만들어 주세요.";
     }
