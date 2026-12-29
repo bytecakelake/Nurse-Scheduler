@@ -115,7 +115,7 @@ public class AutoSaveTests : IDisposable
     {
         Assert.Equal(old, Saved());
         // 저장본은 그대로이고, 새 희망 휴무가 저장된 휴무와 겹칠 때만 화면에 W로 표시한다.
-        var expectedShown = old.Select(c => newlyWanted == c && ShiftCodes.IsOff(c.Code)
+        var expectedShown = old.Select(c => newlyWanted is { } wanted && wanted.Staff == c.Staff && wanted.Day == c.Day && ShiftCodes.IsOff(c.Code)
             ? (c.Staff, c.Day, ShiftCodes.WantedOff) : c).ToList();
         Assert.Equal(expectedShown, Shown(vm));
         Assert.True(vm.HasError);
@@ -595,6 +595,8 @@ public class AutoSaveTests : IDisposable
         await Within(TestRosters.FinishAsync(vm, generation), vm);
 
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어", worker);
+        // 새 결과의 같은 칸이 근무여도 저장된 휴무는 화면에 W로 보여야 한다.
+        AssertDiscarded(vm, old, "희망 휴무가 바뀌어", (worker.Staff, worker.Day, ShiftCodes.Day));
     }
 
     [Fact]
