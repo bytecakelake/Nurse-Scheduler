@@ -439,7 +439,7 @@ public class SettingsPageTests : IDisposable
         Assert.False(about.CheckUpdateCommand.CanExecute(null));
     }
 
-    [Fact]
+    [UiFact]
     public async Task About_Check_ReportsLatestAvailableAndFailureInPlace()
     {
         var latest = Page(new FakeUpdater(true)).About;
@@ -461,7 +461,7 @@ public class SettingsPageTests : IDisposable
         Assert.False(failed.IsChecking);
     }
 
-    [Fact]
+    [UiFact]
     public async Task About_Check_ShowsCheckingWhileRunningAndBlocksASecondCheck()
     {
         var gate = new TaskCompletionSource<UpdateInfo?>();
@@ -646,7 +646,7 @@ public class SettingsPageTests : IDisposable
     private static UpdateInfo Info(string version) =>
         new(new VelopackAsset { Version = SemanticVersion.Parse(version) }, false, null, []);
 
-    [Fact]
+    [UiFact]
     public async Task Update_ManualCheckFinishingWhileTheCloseQuestionIsOpenLeavesTheQuestionAlone()
     {
         var gate = new TaskCompletionSource<UpdateInfo?>();
@@ -668,7 +668,7 @@ public class SettingsPageTests : IDisposable
         Assert.True(update.CanOfferInstall);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Update_ManualCheckFinishingWhileDownloadingKeepsTheDownloadMessageAndFile()
     {
         var gate = new TaskCompletionSource<UpdateInfo?>();
@@ -693,7 +693,7 @@ public class SettingsPageTests : IDisposable
         Assert.NotEqual(UpdateCheckOutcome.Failed, result.Outcome);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Update_LatestAfterAnEarlierOfferRemovesTheBannerAndTheOldAction()
     {
         var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), Task.FromResult<UpdateInfo?>(null));
@@ -712,7 +712,7 @@ public class SettingsPageTests : IDisposable
         Assert.False(update.RequestInstallCommand.CanExecute(null));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Update_CheckFailingAfterAnEarlierOfferKeepsTheOffer()
     {
         var updater = new SequenceUpdater(Task.FromResult<UpdateInfo?>(Info("2.0.0")), Task.FromException<UpdateInfo?>(new IOException("x")));

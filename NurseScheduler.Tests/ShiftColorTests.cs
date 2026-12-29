@@ -222,10 +222,10 @@ public class ShiftColorTests : IDisposable
         Assert.Empty(XlsxTestFile.FindStyleCountMismatches(Path.Combine(_directory, Directory.GetFiles(_directory, "*.xlsx").Single())));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportFromViewModel_UsesTheCurrentPalette()
     {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
+        var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(vm);
         vm.Colors.Rows.First(r => r.Code == ShiftCodes.Night).ChooseSwatchCommand.Execute("#1E88E5");
         string path = Path.Combine(_directory, "vm.xlsx");
@@ -285,10 +285,10 @@ public class ShiftColorTests : IDisposable
         Assert.Equal("#112233", upgraded.GetShiftColors()[ShiftCodes.Mid]);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ChangingAColor_RedrawsTheGridWithTheNewTextColor()
     {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
+        var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(vm);
         Assert.Contains(vm.RosterRows.SelectMany(row => row.Cells), c => c.ShiftCode == ShiftCodes.Evening);
         Assert.False(vm.Grid.PrefersLightText(ShiftCodes.Evening));
@@ -304,10 +304,10 @@ public class ShiftColorTests : IDisposable
         Assert.True(redraws > 0);
     }
 
-    [Fact]
+    [UiFact]
     public async Task VisitingColorsTab_ShowsTheSameSavedRosterAndStaffTabChangesAreApplied()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = 5;
@@ -429,10 +429,10 @@ public class ShiftColorTests : IDisposable
         Assert.False(vm.Palette.IsCustom("X"));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ColorChange_KeepsTheShownRosterAndTheSavedRoster()
     {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
+        var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(vm);
         Assert.True(vm.HasRoster);
 

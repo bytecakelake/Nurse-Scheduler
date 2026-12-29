@@ -61,7 +61,7 @@ public class TeamDeletionRosterTests : IDisposable
     private void SaveFebruaryRoster()
     {
         var staff = _db.GetStaffWorkingIn(Year, February);
-        var result = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
+        var result = TestRosters.SolveOnce(new ScheduleRequest
         {
             Year = Year,
             Month = February,
@@ -156,7 +156,7 @@ public class TeamDeletionRosterTests : IDisposable
 
     // ── 새 근무표 ──────────────────────────────────────────────────────────
 
-    [Fact]
+    [UiFact]
     public async Task Generate_AfterTheDeletedTeamEnded_SendsOnlyTheTeamsOfThatMonthToTheEngine()
     {
         var team = AddThirdTeam();
@@ -173,7 +173,7 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Contains(request.Teams, t => t.Id == team.Id && t.IsDeleted); // 지운 팀도 이름을 위해 요청에 담긴다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_InAMonthTheDeletedTeamStillWorks_SendsTheTeamToo()
     {
         var team = AddThirdTeam();
@@ -221,7 +221,7 @@ public class TeamDeletionRosterTests : IDisposable
         return detail;
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_MinimumStaffFollowsTheTeamsOfTheMonth()
     {
         var team = AddThirdTeam();
@@ -241,7 +241,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 쓰지 않는 팀(직원이 모두 이미 퇴사한 지우지 않은 팀)은 건너뛰지 않고 막는다. 계산하는 동안 그 팀을 지우면 그 달의 팀이 달라지므로 결과를 쓰지 않는다.
-    [Fact]
+    [UiFact]
     public async Task Generate_WhoseUnusedTeamIsDeletedWhileCalculating_IsDiscarded()
     {
         var team = AddThirdTeam();
@@ -266,7 +266,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 막는 항목이 없으면(그 팀에 사람을 두고) 시작한 뒤 계산하는 동안 팀을 지워도 결과를 쓰지 않는다.
-    [Fact]
+    [UiFact]
     public async Task Generate_WhoseTeamIsDeletedWhileCalculating_IsDiscarded()
     {
         var team = AddThirdTeam();
@@ -278,7 +278,7 @@ public class TeamDeletionRosterTests : IDisposable
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var started = await TestRosters.SetupDialogAsync(vm);
         started.Start();
-        await TestRosters.WaitUntil(() => gen.Calls == 1);
+        await TestRosters.WaitUntil(() => gen.Calls == 1, vm.Dialog);
         Assert.Equal([1, 2, team.Id], gen.LastRequest!.MonthTeams.Select(t => t.Id));
 
         foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == team.Id))
@@ -296,7 +296,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 계산하는 동안 팀을 지워 표시만 바뀌어도(그 달의 팀은 그대로) 화면의 팀 목록은 새로 불러온다.
-    [Fact]
+    [UiFact]
     public async Task Generate_WhoseTeamIsDeletedWhileCalculatingButStillWorksThatMonth_ReloadsTheTeamList()
     {
         var team = AddThirdTeam();
@@ -311,7 +311,7 @@ public class TeamDeletionRosterTests : IDisposable
         vm.LoadStaffAndSetupMonth();
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => gen.Calls == 1);
+        await TestRosters.WaitUntil(() => gen.Calls == 1, vm.Dialog);
         Assert.False(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
 
         Assert.Null(_db.DeleteTeam(team.Id)); // 2월까지 일하므로 2월의 팀은 그대로다.
@@ -323,7 +323,7 @@ public class TeamDeletionRosterTests : IDisposable
 
     // ── 직원 화면 ──────────────────────────────────────────────────────────
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_OffersOnlyTeamsThatAreNotDeleted_AndShowsARetiredPersonOfADeletedTeamWithoutAForm()
     {
         var team = AddThirdTeam();
@@ -343,7 +343,7 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Equal(member.Id, vm.Selected!.Id);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_ANewPersonCanNotBeGivenADeletedTeam()
     {
         var team = AddThirdTeam();
@@ -390,7 +390,7 @@ public class TeamDeletionRosterTests : IDisposable
     // ── 지운 팀이 빠진 달의 근무표 화면 ───────────────────────────────────────
     // 3월에는 지운 팀(내과)이 없다. 화면은 그 달의 팀과 비교해야 하고, 지운 팀까지 모든 팀과 비교하면 늘 달라졌다고 본다.
 
-    [Fact]
+    [UiFact]
     public async Task Generate_InAMonthWithoutTheDeletedTeam_IsSaved()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -404,7 +404,7 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Equal(10, vm.RosterRows.Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_FailingInAMonthWithoutTheDeletedTeam_ShowsTheReasonAndNotThatTeamsChanged()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -420,7 +420,7 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.False(_db.HasSavedSchedule(Year, March));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_InAMonthWithoutTheDeletedTeam_IsSaved()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -440,7 +440,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 전월 근무표가 없어 만들기 전에 묻는다. 묻는 동안 그 달의 팀이 바뀌면 팀이 바뀌었다고 알린다.
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamAddedWhileAskingInAMonthWithoutTheDeletedTeam_SaysTheTeamsChanged()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -458,7 +458,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 지운 팀의 기록이 사라져 모든 팀의 목록은 달라져도 그 달의 팀은 그대로이면, 직원이 바뀐 것만 알린다.
-    [Fact]
+    [UiFact]
     public async Task Generate_StaffChangedWhileAskingAndOnlyTheDeletedTeamRecordVanished_DoesNotMentionTeams()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -483,7 +483,7 @@ public class TeamDeletionRosterTests : IDisposable
     }
 
     // 지운 팀의 기록이 남아 있으면 모든 팀의 목록에는 그 팀이 있지만 3월의 팀에는 없다. 직원만 바뀐 것을 팀이 바뀐 것으로 알리면 안 된다.
-    [Fact]
+    [UiFact]
     public async Task Generate_StaffChangedWhileAskingInAMonthWithoutTheDeletedTeam_DoesNotMentionTeams()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());
@@ -502,7 +502,7 @@ public class TeamDeletionRosterTests : IDisposable
 
     // ── 일별 인원과 팀 칸 ──────────────────────────────────────────────────
 
-    [Fact]
+    [UiFact]
     public async Task ScheduleGrid_DailyHeadcountRowIsNotLowInAMonthWithoutTheDeletedTeam()
     {
         RetireThirdTeamAfterFebruaryAndDeleteIt(AddThirdTeam());

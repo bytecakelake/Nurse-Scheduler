@@ -63,11 +63,11 @@ public class NextMonthWantedOffStaleTests : IDisposable
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
         return (vm, gen, old, generation);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Failure_NextMonthWantedOffChangedWhileRunning_StillShowsTheFailureReason()
     {
         var (vm, gen, old, generation) = await RunningFailureOverSavedRosterAsync();
@@ -84,7 +84,7 @@ public class NextMonthWantedOffStaleTests : IDisposable
         Assert.Equal("모든 규칙을 지키는 근무표가 없습니다.", vm.Panel.FailureMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_RetryStillRefusesChangedNextMonthWantedOffs()
     {
         // 저장하지 못한 결과는 남아 있으므로(근무표를 찾은 경우) 재저장 전에는 여전히 다음 달 희망 휴무를 견준다.
@@ -98,7 +98,7 @@ public class NextMonthWantedOffStaleTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
         setup.Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
 
         _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, CpSatSolverSettings.LookaheadDays);
         gen.Let();

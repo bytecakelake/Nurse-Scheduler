@@ -9,7 +9,7 @@ using Xunit;
 
 namespace NurseScheduler.Tests;
 
-/// <summary>쪽 틀, 달 이동, 상태 버튼, 격자에 넣는 내용을 확인한다. 솔버는 쓰지 않는다.</summary>
+/// <summary>쪽 틀, 달 이동, 상태 버튼, 격자에 넣는 내용을 확인한다. 계산은 가짜 계산기로 대신한다.</summary>
 public class FrameViewModelTests : IDisposable
 {
     private const int Year = 2026;
@@ -53,11 +53,33 @@ public class FrameViewModelTests : IDisposable
             SaveRoster(Year, Month);
         }
 
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();
         return main;
+    }
+
+    // 솔버를 바꿔 끼우지 않은 앱과 같은 경로(기본 만들기 동작, 진짜 CP-SAT)로 작은 달을 만들고 저장하는 것까지 이어지는지 본다.
+    [UiFact]
+    public async System.Threading.Tasks.Task DefaultSolverPath_GeneratesAndSavesARoster()
+    {
+        var main = new MainViewModel(() => { }, _db);
+        var roster = main.RosterVm;
+        roster.SelectedYear = Year;
+        roster.SelectedMonth = Month;
+        Assert.False(_db.HasSavedSchedule(Year, Month));
+
+        var running = roster.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(roster);
+        setup.FairnessIndex = 0; // 빠르게
+        Assert.True(setup.CanStart);
+        setup.Start();
+        await TestRosters.FinishAsync(roster, running);
+
+        Assert.True(_db.HasSavedSchedule(Year, Month));
+        Assert.True(roster.HasRoster);
+        Assert.Equal(_db.GetAllStaff().Count, roster.RosterRows.Count);
     }
 
     [Fact]
@@ -192,7 +214,7 @@ public class FrameViewModelTests : IDisposable
         }
 
         _db.ReplaceSavedSchedule(Year, Month, assignments);
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();

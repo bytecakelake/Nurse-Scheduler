@@ -598,7 +598,7 @@ public class AppSettingsTests : IDisposable
 
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => generator.Calls == 1);
+        await TestRosters.WaitUntil(() => generator.Calls == 1, vm.Dialog);
         Assert.True(settings.SetWorkers(2));
         Assert.True(settings.SetDefaultFairness(FairnessEffort.Fast));
         generator.Let();
@@ -665,7 +665,7 @@ public class AppSettingsTests : IDisposable
     public void MainViewModel_ExposesTheSettingsOfTheSameDatabase()
     {
         _db.SetSetting(AppSettings.TableDensityName, "wide");
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Equal(TableDensity.Wide, main.SettingsVm.TableDensity);
     }
@@ -673,7 +673,7 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void MainViewModel_RosterAndSettingsPageShareTheSameSettings()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Same(main.SettingsVm, main.RosterVm.Settings);
     }
