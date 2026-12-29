@@ -20,12 +20,16 @@ public sealed partial class TeamRowViewModel : ObservableObject
     {
         Id = id;
         _name = name;
+        StoredName = name;
         ActiveCount = activeCount;
         KeptWhenDeleted = keptWhenDeleted;
     }
 
     /// <summary>저장된 팀의 번호. 새 팀이면 null.</summary>
     public int? Id { get; }
+
+    /// <summary>저장된 이름. 줄의 이름을 고친 뒤 지워도 지운 팀은 이 이름으로 알린다.</summary>
+    public string StoredName { get; }
 
     /// <summary>재직 중인 직원 수. 저장되지 않은 새 팀은 0이다.</summary>
     public int ActiveCount { get; }
@@ -203,7 +207,7 @@ public sealed partial class TeamsDialogViewModel : DialogContent<bool>
 
         int perDay = Rows.Count * 3;
         FooterText = $"재직 중인 직원이 있는 팀은 직원을 먼저 옮기거나 퇴사 처리해야 지울 수 있습니다. 하루에 {perDay}명, 월요일과 금요일에는 {perDay + 1}명이 필요합니다.";
-        var kept = _removed.Where(r => r.KeptWhenDeleted).Select(r => r.Name).ToList();
+        var kept = _removed.Where(r => r.KeptWhenDeleted).Select(r => r.StoredName).ToList();
         KeptText = kept.Count == 0
             ? string.Empty
             : $"퇴사한 직원이 속했던 팀({string.Join(", ", kept)})은 지난 근무표가 이름과 직원을 그대로 보이도록 기록이 남고, 새 근무표와 직원의 팀 선택에서만 빠집니다.";
