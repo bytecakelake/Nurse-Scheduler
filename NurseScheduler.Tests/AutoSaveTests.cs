@@ -65,10 +65,10 @@ public class AutoSaveTests : IDisposable
     }
 
     // 저장된 근무표 위에서 새로 만들기를 시작해 계산하는 중인 상태까지 보낸다.
-    private async Task<(RosterViewModel Vm, ControlledGenerator Gen, List<(uint Staff, int Day, string Code)> Old, Task Generation, RunningDialogViewModel Running)> RunningOverSavedRosterAsync()
+    private async Task<(RosterViewModel Vm, ControlledGenerator Gen, List<(uint Staff, int Day, string Code)> Old, Task Generation, RunningDialogViewModel Running)> RunningOverSavedRosterAsync(int month = Month)
     {
-        var (vm, gen, old) = await WithSavedRosterAsync();
-        gen.Result = Alternative();
+        var (vm, gen, old) = await WithSavedRosterAsync(month);
+        gen.Result = Alternative(month);
         gen.Hold();
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
@@ -86,7 +86,7 @@ public class AutoSaveTests : IDisposable
         DiagnosticBottlenecks = ["5월 3일에는 저녁 근무자를 채울 수 없습니다."],
     };
 
-    private static ScheduleResult Alternative() => TestRosters.Solved(Month, seed: 7);
+    private static ScheduleResult Alternative(int month = Month) => TestRosters.Solved(month, seed: 7);
 
     // 확인할 저장 실패를 만든다. 20일 칸을 넣는 순간 실패하므로 지우기와 일부 넣기가 끝난 뒤에 실패한다.
     private void MakeSavingFailAtDay20()
@@ -110,9 +110,9 @@ public class AutoSaveTests : IDisposable
         return path;
     }
 
-    private void AssertDiscarded(RosterViewModel vm, List<(uint Staff, int Day, string Code)> old, string reason)
+    private void AssertDiscarded(RosterViewModel vm, List<(uint Staff, int Day, string Code)> old, string reason, int month = Month)
     {
-        Assert.Equal(old, Saved());
+        Assert.Equal(old, Saved(month));
         Assert.Equal(old, Shown(vm));
         Assert.True(vm.HasError);
         Assert.Contains(reason, vm.StatusMessage);
@@ -595,16 +595,31 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task Generate_NextMonthWantedOffBeyondTheLookahead_IsNotAChange()
+    public async Task Generate_NextMonthDay1WantedOffChangedWhileRunningAcrossTheYearBoundary_DiscardsTheResult()
     {
-        var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
-        _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, CpSatSolverSettings.LookaheadDays + 1);
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync(12);
+        _db.SetWantedOff(vm.StaffList[0].Id, Year + 1, 1, 1); // 12월 만들기가 미리 보는 1월 1일
 
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
 
-        Assert.DoesNotContain("다음 달 희망 휴무", vm.StatusMessage);
+        AssertDiscarded(vm, old, "다음 달 희망 휴무가 바뀌어", 12);
+    }
+
+    [Fact]
+    public async Task Generate_NextMonthWantedOffOfAStaffNotWorkingNextMonth_IsNotAChange()
+    {
+        // 만들기를 시작하기 전에 5월까지만 일하는 직원으로 만든다. 다음 달 희망 휴무는 다음 달에 일하는 직원의 것만 견준다.
+        var retiredId = _db.GetAllStaff().First(s => s.Role == NurseRole.General).Id;
+        Assert.Null(_db.RetireStaff(retiredId, Year, Month));
+        var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(retiredId, Year, Month + 1, 1);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
         Assert.False(vm.HasError);
+        Assert.Equal(Cells(Alternative()), Saved());
     }
 
     [Fact]
