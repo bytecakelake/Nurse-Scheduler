@@ -7,20 +7,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: default, env: "X=1" }
-          - { name: tc0, env: "DOTNET_TieredCompilation=0" }
-          - { name: osr0, env: "DOTNET_TC_OnStackReplacement=0" }
-          - { name: tiered_no_qjl, env: "DOTNET_TC_QuickJitForLoops=0" }
-          - { name: r2r0, env: "DOTNET_ReadyToRun=0" }
-    runs-on: windows-11-arm
+        os: [windows-11-arm, windows-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: global.json
-      - name: Stress
+      - name: Repro
         shell: bash
+        working-directory: repro
         run: |
-          export ${{ matrix.env }}
-          dotnet test NurseScheduler.slnx -c Release --filter "FullyQualifiedName~StressTmp" --logger "console;verbosity=detailed"
+          dotnet --info | grep -E "Version|Host|RID|Architecture" | head -12
+          dotnet build -c Release -v q | tail -2
+          echo "--- default"; dotnet bin/Release/net10.0/repro.dll
+          echo "--- TC=0"; DOTNET_TieredCompilation=0 dotnet bin/Release/net10.0/repro.dll
+          echo "--- TC=1 TieredPGO=0"; DOTNET_TieredPGO=0 dotnet bin/Release/net10.0/repro.dll
+          echo "--- JitMinOpts"; DOTNET_JITMinOpts=1 dotnet bin/Release/net10.0/repro.dll
