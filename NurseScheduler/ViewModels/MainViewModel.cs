@@ -67,7 +67,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다.</param>
     /// <param name="folderOpener">폴더를 여는 방법. 없으면 운영체제의 파일 관리 프로그램.</param>
-    /// <param name="generate">근무표를 만드는 동작. 없으면 CP-SAT 엔진. 테스트가 솔버 대신 정해 둔 결과를 돌려주려고 바꿔 끼운다.</param>
+    /// <param name="generate">근무표를 만드는 동작. 없으면 CP-SAT 엔진(앱이 쓰는 경로). 테스트는 같은 입력을 한 번만 푸는 진짜 솔버(<c>TestRosters.Generate</c>)나 정해 둔 결과를 돌려주는 동작을 넣어 만들기 시간을 줄인다.</param>
     internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null, Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult>? generate = null)
     {
         _databaseService = databaseService;
