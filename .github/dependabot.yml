@@ -38,7 +38,7 @@ updates:
       time: "09:00"
       timezone: Asia/Seoul
     ignore:
-      # Google.OrTools는 release.yml의 ORTOOLS_TAG(CP-SAT 전용 native 소스 태그)와
+      # Google.OrTools는 native/ortools-sat/ORTOOLS_VERSION(CP-SAT 전용 native 소스 태그)와
       # 함께 올려야 하므로 자동 업데이트하지 않는다.
       - dependency-name: Google.OrTools
     groups:

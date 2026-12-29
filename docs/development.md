@@ -143,11 +143,14 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 
 배포 파일에는 공식 runtime 패키지(SCIP, HiGHS 등 포함, RID당 약 55~76MB) 대신, OR-Tools를 같은 버전으로 다시 빌드해 CP-SAT에 필요한 부분만 담은 `google-ortools-native`(약 7~11MB)가 들어갑니다. 공식 패키지가 없는 win-arm64도 이 방식으로 지원합니다.
 
-- 빌드: `native/ortools-sat/build.sh`(Linux, macOS), `build.ps1`(Windows). CI의 `ortools-sat` job이 RID별로 빌드해 캐시합니다. 처음부터 빌드하면 Linux 4코어 기준 약 1시간, Windows는 더 걸리고, `native/ortools-sat/` 안의 파일을 하나라도 바꾸면 캐시가 무효가 되어 5개 RID를 모두 다시 빌드합니다.
+- 빌드: `native/ortools-sat/build.sh`(Linux, macOS), `build.ps1`(Windows)가 RID별로 빌드합니다. 처음부터 빌드하면 Linux 4코어 기준 약 1시간, Windows는 더 걸립니다. CI는 캐시를 쓰지 않고, OR-Tools 버전마다 한 번 빌드해 GitHub 릴리즈 `ortools-native-<버전>`(예: `ortools-native-v9.15`)의 에셋(`google-ortools-native-<버전>-<rid>.tar.gz`, `SHA256SUMS`)으로 게시합니다.
+- 받기: `release.yml`의 `test`와 `package` job은 `native/ortools-sat/fetch.sh`로 그 에셋을 받아 저장소에 커밋된 `native/ortools-sat/SHA256SUMS`와 SHA-256을 대조합니다. 에셋이 없거나 해시가 다르면 실패하고 다시 빌드하지 않습니다. 로컬에서도 `native/ortools-sat/fetch.sh <rid>`로 같은 파일을 받을 수 있습니다.
+- 버전은 `native/ortools-sat/ORTOOLS_VERSION` 한 곳에서 고정합니다(빌드 스크립트 기본값, `fetch.sh`, 워크플로가 읽습니다). 태그별 기대 커밋은 `native/ortools-sat/ORTOOLS_COMMITS`에 둡니다.
+- 게시: Actions의 `OR-Tools native`(`.github/workflows/ortools-native.yml`)를 수동 실행합니다. 릴리즈 게시는 master에서 실행한 경우에만 하며(다른 브랜치는 아티팩트까지만), 5개 RID를 빌드해 Pre-release(Latest 아님)로 올리며, 같은 태그의 공개 릴리즈가 있으면 덮어쓰지 않고 실패합니다. 실행 요약에 나오는 `SHA256SUMS`를 `native/ortools-sat/SHA256SUMS`에 커밋해야 CI가 통과합니다. 앱 릴리즈가 아니므로 `v*` 태그와 `releases.<채널>.json`이 없고, 앱 업데이트는 이 릴리즈를 건너뜁니다. 다만 앱이 보는 최근 10개 릴리즈에는 포함되므로 `releasing.md`의 개수 한도에 함께 셉니다.
 - 로컬 확인: `native/ortools-sat/build.sh`(Windows는 `build.ps1`)로 만든 뒤 `dotnet test NurseScheduler.slnx -p:OrToolsSatOnly=true`.
 - 사용: `-p:OrToolsSatOnly=true`로 빌드하면 `NurseScheduler/OrToolsSatOnly.targets`가 공식 runtime 자산 대신 `NurseScheduler/native/<RID>/`의 파일을 씁니다. 기본값은 `false`(공식 패키지)입니다.
 - `osx-x64`는 교차 빌드를 지원하지 않아 공식 runtime 패키지를 씁니다.
-- `Google.OrTools`를 올릴 때는 csproj, `OrToolsSatOnly.targets`의 `OrToolsVersion`, `release.yml`의 `ORTOOLS_TAG`, `build.sh`·`build.ps1`의 기본 태그, 커밋 확인 조건의 태그, 커밋 고정값을 함께 바꿉니다.
+- `Google.OrTools`를 올리는 순서: ① PR로 `native/ortools-sat/ORTOOLS_COMMITS`에 새 `태그 커밋` 줄을 추가합니다(build.sh·build.ps1은 이 표에 없는 태그를 빌드하지 않고, 커밋이 다르면 실패합니다). ② master에서 `OR-Tools native` 워크플로를 새 버전 입력으로 실행해 에셋을 게시합니다. ③ PR로 csproj, `OrToolsSatOnly.targets`의 `OrToolsVersion`, `ORTOOLS_VERSION`을 바꾸고 `SHA256SUMS`에 새 줄을 더합니다(이전 버전 줄과 함께 있어도 됩니다).
 - Windows native는 MSVC 동적 런타임(`/MD`)을 써서 VC++ 2015–2022 재배포 패키지(`VCRUNTIME140`, `MSVCP140`)가 필요합니다. 공식 패키지와 같은 조건입니다.
 - 지원 CPU 하한은 x86-64-v2(SSE4.2, POPCNT)이고, 현재 빌드는 컴파일러 기본값(x86-64-v1)입니다. v3(AVX2) 이상을 요구하도록 올리지 않습니다. 병원 사무용 저가 CPU에는 AVX2가 없는 경우가 많아 앱이 시작하자마자 종료됩니다.
 
