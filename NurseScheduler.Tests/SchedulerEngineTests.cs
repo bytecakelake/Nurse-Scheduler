@@ -63,7 +63,8 @@ public class SchedulerEngineTests
             Month = 6,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1234
+            RandomSeed = 1234,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -130,7 +131,8 @@ public class SchedulerEngineTests
             Month = 7,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 777
+            RandomSeed = 777,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -179,7 +181,8 @@ public class SchedulerEngineTests
             Month = 8,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 888
+            RandomSeed = 888,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -225,7 +228,8 @@ public class SchedulerEngineTests
             StaffMembers = staff,
             WantedRequests = wanted,
             LeaderNightDelegates = delegates,
-            RandomSeed = 999
+            RandomSeed = 999,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -256,7 +260,8 @@ public class SchedulerEngineTests
             StaffMembers = staff,
             WantedRequests = wanted,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1001
+            RandomSeed = 1001,
+            Options = TestRosters.Quick()
         });
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
@@ -277,7 +282,8 @@ public class SchedulerEngineTests
             Month = 9,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1002
+            RandomSeed = 1002,
+            Options = TestRosters.Quick()
         });
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
@@ -298,7 +304,8 @@ public class SchedulerEngineTests
             Month = 5,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 42
+            RandomSeed = 42,
+            Options = TestRosters.Quick()
         });
 
         Assert.True(result.IsFeasible, result.ErrorMessage);
@@ -335,7 +342,8 @@ public class SchedulerEngineTests
             Month = 10,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1010
+            RandomSeed = 1010,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -389,7 +397,8 @@ public class SchedulerEngineTests
             Month = 11,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1111
+            RandomSeed = 1111,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -435,7 +444,8 @@ public class SchedulerEngineTests
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
             Carryover = carryover,
-            RandomSeed = 1212
+            RandomSeed = 1212,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);
@@ -469,7 +479,8 @@ public class SchedulerEngineTests
             Month = 5,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 1
+            RandomSeed = 1,
+            Options = TestRosters.Quick()
         };
 
         var req2 = new ScheduleRequest
@@ -478,7 +489,8 @@ public class SchedulerEngineTests
             Month = 5,
             StaffMembers = staff,
             LeaderNightDelegates = delegates,
-            RandomSeed = 99999
+            RandomSeed = 99999,
+            Options = TestRosters.Quick()
         };
 
         var res1 = engine.GenerateSchedule(req1);
@@ -515,7 +527,8 @@ public class SchedulerEngineTests
             Month = 5,
             StaffMembers = staff,
             Teams = [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }],
-            RandomSeed = 42
+            RandomSeed = 42,
+            Options = TestRosters.Quick()
         };
 
         var result = engine.GenerateSchedule(request);

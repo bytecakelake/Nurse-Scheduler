@@ -142,16 +142,16 @@ public class WantedOffPageTests : IDisposable
     [Fact]
     public void TheMainViewModelShareItsToastWithThePage()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Same(main.Toast, main.WantedOffVm.Toast);
         Assert.Same(main.Toast, main.StaffManagementVm.Toast);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_OpensTheRosterPagesDialogOverThePage_AndCancelingStaysOnThePage()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.ShowWantedOffCommand.Execute(null);
@@ -163,17 +163,17 @@ public class WantedOffPageTests : IDisposable
         Assert.Equal(AppPage.WantedOff, main.Page);
         Assert.Equal((Year, Month + 1), (main.RosterVm.SelectedYear, main.RosterVm.SelectedMonth)); // 희망 휴무 화면의 달로 만든다.
         setup.Cancel();
-        await TestRosters.WaitUntil(() => !main.Dialog.IsOpen);
+        await TestRosters.WaitUntil(() => !main.Dialog.IsOpen, main.Dialog);
 
         Assert.Equal(AppPage.WantedOff, main.Page);
         Assert.False(main.WantedOffVm.HasRoster);
         Assert.False(_db.HasSavedSchedule(Year, Month + 1));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ThatSavesARoster_GoesToTheRosterPageWithThatRoster()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.ShowWantedOffCommand.Execute(null);
         main.WantedOffVm.ShowMonth(Year, Month);
         main.WantedOffVm.WantedOffRows[0].Cells[4].ToggleCommand.Execute(null);
@@ -182,10 +182,26 @@ public class WantedOffPageTests : IDisposable
         var setup = await TestRosters.SetupDialogAsync(main.RosterVm);
         setup.FairnessIndex = 0; // 빠르게
         setup.Start();
-        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster);
+        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster, main.RosterVm.Dialog);
 
         Assert.True(_db.HasSavedSchedule(Year, Month));
         Assert.True(main.RosterVm.HasRoster);
         Assert.Equal((Year, Month), (main.RosterVm.SelectedYear, main.RosterVm.SelectedMonth));
+    }
+
+    [UiFact]
+    public async Task Generate_UsesTheGeneratorGivenToTheMainViewModel()
+    {
+        var gen = new ControlledGenerator();
+        var main = new MainViewModel(() => { }, _db, generate: gen.Generate);
+        main.ShowWantedOffCommand.Execute(null);
+        main.WantedOffVm.ShowMonth(Year, Month);
+
+        main.WantedOffVm.GenerateCommand.Execute(null);
+        (await TestRosters.SetupDialogAsync(main.RosterVm)).Start();
+        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster, main.RosterVm.Dialog);
+
+        Assert.Equal(1, gen.Calls);
+        Assert.True(_db.HasSavedSchedule(Year, Month));
     }
 }

@@ -47,7 +47,7 @@ public class StaffRetirementRosterTests : IDisposable
 
     // ── 근무표 만들기 ───────────────────────────────────────────────────────
 
-    [Fact]
+    [UiFact]
     public async Task Generate_SendsOnlyWhoWorksThatMonth_ToTheEngineWithCarryoverAndNightWorkers()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month - 1)); // 4월까지 일했다.
@@ -69,13 +69,13 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Contains(4u, request.LeaderNightDelegates);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_WithSomeoneWhoLeftInAnEarlierMonth_ReturnsAResultAndSavesIt()
     {
         var left = new StaffMemberEntity { Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1 };
         Assert.Null(_db.AddStaff(left));
         Assert.Null(_db.RetireStaff(left.Id, Year, Month - 1));
-        var vm = new RosterViewModel(_db, new CpSatSchedulerEngine().GenerateSchedule) { SelectedYear = Year, SelectedMonth = Month };
+        var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = Month };
 
         await Within(TestRosters.GenerateAsync(vm), vm);
 
@@ -84,7 +84,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.DoesNotContain(_db.GetSavedSchedule(Year, Month), c => c.StaffMemberId == left.Id);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_MinimumStaffCountsOnlyWhoWorks()
     {
         foreach (uint id in new uint[] { 2, 3, 4, 5, 7 }) // 열 명 중 다섯이 4월까지 일했다: 5명 < 팀 둘 × 3명
@@ -112,7 +112,7 @@ public class StaffRetirementRosterTests : IDisposable
         return (await TestRosters.SetupDialogAsync(vm), generation);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExtraNightStaffNeed_UsesTheLeadersOfTheSelectedMonth()
     {
         var vm = NewVm(new ControlledGenerator());
@@ -129,7 +129,7 @@ public class StaffRetirementRosterTests : IDisposable
         await Within(generation, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task NightStaffChoices_FollowTheSelectedMonth_AndAreRemembered()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month - 1));
@@ -167,7 +167,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Contains(vm.ValidationWarnings, w => w.StaffMemberId == 3 && w.Message.Contains("퇴사한 직원"));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ThatMeetsARetirementEnteredWhileCalculating_IsDiscardedAndKeepsTheSavedRoster()
     {
         TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
@@ -176,7 +176,7 @@ public class StaffRetirementRosterTests : IDisposable
         var vm = NewVm(gen);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => vm.IsGenerating);
+        await TestRosters.WaitUntil(() => vm.IsGenerating, vm.Dialog);
 
         Assert.Null(_db.RetireStaff(3, Year, Month)); // 5월에는 그대로 일하지만, 6월부터 빠지므로 다음 달 이어 가기 확인이 달라진다.
         gen.Let();
@@ -319,7 +319,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Single(result.UnmatchedRows);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_OfAnOldMonthThroughTheScreen_SavesTheRetiredPersonsRow()
     {
         var gen = new ControlledGenerator();
@@ -337,7 +337,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Contains(vm.RosterRows, r => r.Staff.Id == 3);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_ThroughTheScreen_GivesTheRetiredPersonsRowToNobodyWithTheSameName()
     {
         var successor = new StaffMemberEntity { Name = _db.GetAllStaff().Single(s => s.Id == 2).Name, Role = NurseRole.General, TeamId = 1 };
@@ -358,7 +358,7 @@ public class StaffRetirementRosterTests : IDisposable
     }
 
     // 이미 퇴사한 직원이 있어도 가져오기 도중 직원이 바뀐 것으로 보지 않는다.
-    [Fact]
+    [UiFact]
     public async Task Import_WithSomeoneWhoAlreadyLeft_IsNotTakenForAChangeOfStaff()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month - 1));
@@ -413,7 +413,7 @@ public class StaffRetirementRosterTests : IDisposable
 
     // ── 직원 관리 화면 ──────────────────────────────────────────────────────
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_RetireUndoAndList_WorkTogether()
     {
         var prompt = new PromptViewModel();
@@ -440,7 +440,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Equal(active, _db.GetAllStaff().Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_SavingTheEditFormAfterRetiring_KeepsTheRetirement()
     {
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
@@ -457,7 +457,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Equal(202612, stored.LastWorkMonth);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_SavingTheEditFormAfterReinstating_KeepsThePersonWorking()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month));
@@ -474,7 +474,7 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Null(stored.LastWorkMonth);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffPage_DeleteQuestion_SaysHowManySavedMonthsLoseThePerson()
     {
         var prompt = new PromptViewModel();
