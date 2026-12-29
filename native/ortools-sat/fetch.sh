@@ -40,7 +40,7 @@ trap 'rm -rf "${tmp}"' EXIT
 
 for rid in "${rids[@]}"; do
   asset="google-ortools-native-${VERSION}-${rid}.tar.gz"
-  expected="$(awk -v a="${asset}" '$2 == a {print $1}' "${SUMS}")"
+  expected="$(awk -v a="${asset}" '{sub(/\r$/,"")} $2 == a {print $1}' "${SUMS}")"
   [[ "${expected}" =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS에 ${asset} 줄이 없습니다."
   url="https://github.com/${REPO}/releases/download/ortools-native-${VERSION}/${asset}"
   echo "받는 중: ${url}"

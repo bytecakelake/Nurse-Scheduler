@@ -1,2 +1,5 @@
 * text=auto
 *.sh text eol=lf
+native/ortools-sat/SHA256SUMS text eol=lf
+native/ortools-sat/ORTOOLS_VERSION text eol=lf
+native/ortools-sat/ORTOOLS_COMMITS text eol=lf
