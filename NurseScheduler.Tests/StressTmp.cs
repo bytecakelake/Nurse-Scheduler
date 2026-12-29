@@ -19,7 +19,7 @@ public sealed class StressTmp
             for (int k = 0; k < 200; k++)
             {
                 n++;
-                var members = Enumerable.Range(1, 10).Select(id => new StaffMemberEntity { Id = (uint)id, Name = "n" + id, Role = NurseRole.General, TeamId = (uint)(1 + id % 2) }).ToList();
+                var members = Enumerable.Range(1, 10).Select(id => new StaffMemberEntity { Id = (uint)id, Name = "n" + id, Role = NurseRole.General, TeamId = 1 + id % 2 }).ToList();
                 members.Add(new StaffMemberEntity { Id = 11, Name = "x", Role = NurseRole.General, TeamId = 3, LastWorkMonth = 202604 });
                 members[0].LastWorkMonth = 202604;
                 var req = new ScheduleRequest { Year = 2026, Month = 5, StaffMembers = members,
