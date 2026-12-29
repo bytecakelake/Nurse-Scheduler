@@ -735,19 +735,26 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
-    public void StaffScreen_ShownErrorsAreRecordedToo()
+    public async Task StaffScreen_ShownErrorsAreRecordedToo()
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "staff.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
         using var db = TestRosters.OpenWithStaff(dbPath);
         using var log = Open();
-        var vm = new StaffManagementViewModel(db, new PromptViewModel(), log) { NameInput = "  " };
+        var vm = new StaffManagementViewModel(db, new PromptViewModel(), log);
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.NameInput = "새 직원";
+        using (var raw = new SQLite.Framework.SQLiteDatabase(new SQLite.Framework.SQLiteOptionsBuilder(dbPath).Build()))
+        {
+            raw.OpenConnection();
+            raw.Execute("CREATE TRIGGER RefuseStaffAdd BEFORE INSERT ON StaffMemberEntity BEGIN SELECT RAISE(ABORT, '저장 거부 시험'); END");
+        }
 
         vm.SaveStaffCommand.Execute(null);
 
         Assert.True(log.Flush());
-        Assert.Contains(" ERROR staff.name-missing ", Assert.Single(Lines()));
-        Assert.NotEmpty(vm.StatusMessage);
+        Assert.Contains(" ERROR staff.save-failed ", Assert.Single(Lines()));
+        Assert.NotEmpty(vm.SaveError);
     }
 
     // ---- 업데이트 ----

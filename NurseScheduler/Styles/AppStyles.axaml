@@ -20,6 +20,9 @@
     <Style Selector="ScrollBar">
         <Setter Property="Theme" Value="{StaticResource FlatScrollBarTheme}" />
     </Style>
+    <Style Selector="CheckBox">
+        <Setter Property="Theme" Value="{StaticResource FlatCheckBoxTheme}" />
+    </Style>
     <Style Selector="ComboBox">
         <Setter Property="Theme" Value="{StaticResource FlatComboBoxTheme}" />
     </Style>
@@ -48,6 +51,23 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- 시안의 줄 간격(글자 크기의 1.45배)을 쓰는 화면과 대화상자. 글자 높이가 시안과 같아야 입력칸과 줄의 자리가 같다. -->
+    <Style Selector=".lines TextBlock">
+        <Setter Property="LineHeight" Value="20" />
+    </Style>
+    <Style Selector=".lines TextBlock.sub, .lines TextBlock.error">
+        <Setter Property="LineHeight" Value="19" />
+    </Style>
+    <Style Selector=".lines TextBlock.section">
+        <Setter Property="LineHeight" Value="22" />
+    </Style>
+    <Style Selector=".lines TextBlock.title">
+        <Setter Property="LineHeight" Value="26" />
+    </Style>
+    <Style Selector=".lines Border.tag TextBlock">
+        <Setter Property="LineHeight" Value="18" />
     </Style>
 
     <!-- 위쪽 막대 -->
@@ -125,12 +145,6 @@
         <Setter Property="Foreground" Value="{DynamicResource SubBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.list-row">
-        <Setter Property="MinHeight" Value="44" />
-        <Setter Property="Padding" Value="20,0,12,0" />
-        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
-    </Style>
     <Style Selector="Border.tag">
         <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
         <Setter Property="Padding" Value="9,1" />
@@ -140,6 +154,14 @@
     </Style>
     <Style Selector="Border.tag TextBlock">
         <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Border.tag.leader">
+        <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnPrimaryContainerBrush}" />
+    </Style>
+    <Style Selector="Border.tag.newbie">
+        <Setter Property="Background" Value="{DynamicResource NewbieTagBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource OnNewbieTagBrush}" />
     </Style>
 
     <!-- 폼의 항목: 이름 줄 아래에 입력 -->

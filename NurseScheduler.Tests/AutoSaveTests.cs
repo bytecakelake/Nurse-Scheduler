@@ -744,6 +744,28 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveFailure_RetryThatSucceeds_RaisesSavedLikeTheFirstSaveDoes()
+    {
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        gen.Result = Alternative();
+        MakeSavingFailAtDay20();
+        int saved = 0;
+        vm.Saved += () => saved++;
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
+        Assert.Equal(0, saved); // 저장하지 못했으므로 근무표 화면으로 옮기지 않는다.
+
+        FixSaving();
+        failed.Buttons[1].Invoke(); // 다시 저장
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.Equal(1, saved);
+    }
+
+    [Fact]
     public async Task SaveFailure_DiscardKeepsTheOldRoster_AndRetryingAgainShowsTheNewCause()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();

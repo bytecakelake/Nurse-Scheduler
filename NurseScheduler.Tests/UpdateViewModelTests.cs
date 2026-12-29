@@ -12,6 +12,12 @@ public class UpdateViewModelTests
 {
     private sealed class FakeUpdater(bool installed, string? latest) : IAppUpdater
     {
+        /// <summary>다음 확인이 찾을 새 버전. 없으면 최신이다.</summary>
+        public string? Latest { get; set; } = latest;
+
+        /// <summary>정해 두면 내려받기가 이것이 끝날 때까지 기다린다.</summary>
+        public TaskCompletionSource? DownloadGate { get; init; }
+
         public int Checks { get; private set; }
         public int Downloads { get; private set; }
         public int Applies { get; private set; }
@@ -24,22 +30,26 @@ public class UpdateViewModelTests
         public Task<UpdateInfo?> CheckAsync(CancellationToken cancellationToken)
         {
             Checks++;
-            UpdateInfo? info = latest is null
+            UpdateInfo? info = Latest is null
                 ? null
-                : new UpdateInfo(new VelopackAsset { Version = SemanticVersion.Parse(latest) }, false, null, []);
+                : new UpdateInfo(new VelopackAsset { Version = SemanticVersion.Parse(Latest) }, false, null, []);
             return Task.FromResult(info);
         }
 
-        public Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken)
+        public async Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken)
         {
             Downloads++;
+            if (DownloadGate is not null)
+            {
+                await DownloadGate.Task;
+            }
+
             if (DownloadError is not null)
             {
                 throw DownloadError;
             }
 
             progress(100);
-            return Task.CompletedTask;
         }
 
         public void ApplyAfterExit(UpdateInfo update) => Applies++;
@@ -139,5 +149,115 @@ public class UpdateViewModelTests
         Assert.Equal(0, exits);
         Assert.False(vm.IsBusy);
         Assert.Contains("연결 끊김", vm.Message);
+    }
+
+    [Fact]
+    public async Task StartCheck_WhileTheQuestionIsOpen_LeavesTheQuestionAndTheOfferedVersionAlone()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        string question = vm.Message;
+        updater.Latest = "1.3.0";
+
+        await vm.CheckAsync();
+
+        Assert.True(vm.IsConfirming);
+        Assert.Equal(question, vm.Message);
+        Assert.False(vm.CanOfferInstall);
+        vm.CancelInstallCommand.Execute(null);
+        Assert.Contains("v1.2.0", vm.Message); // 시작할 때의 확인은 질문 중에 결과를 바꾸지 않는다.
+    }
+
+    [Fact]
+    public async Task StartCheck_WhileDownloading_LeavesTheProgressMessageAlone()
+    {
+        var gate = new TaskCompletionSource();
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0") { DownloadGate = gate };
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        var installing = vm.ConfirmInstallCommand.ExecuteAsync(null);
+        Assert.True(vm.IsBusy);
+        string message = vm.Message;
+        updater.Latest = "1.3.0";
+
+        await vm.CheckAsync();
+
+        Assert.True(vm.IsBusy);
+        Assert.Equal(message, vm.Message);
+        Assert.Contains("v1.2.0", vm.Message);
+        gate.SetResult();
+        await installing;
+    }
+
+    [Fact]
+    public async Task ManualCheck_FindingANewerVersionWhileTheQuestionIsOpen_ShowsThatVersionAfterCancelling()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        string question = vm.Message;
+        updater.Latest = "1.3.0";
+
+        var result = await vm.CheckNowAsync();
+
+        Assert.Equal(new UpdateCheckResult(UpdateCheckOutcome.Available, "1.3.0"), result);
+        Assert.Equal(question, vm.Message); // 질문은 그대로다.
+        Assert.True(vm.IsConfirming);
+
+        vm.CancelInstallCommand.Execute(null);
+
+        Assert.False(vm.IsConfirming);
+        Assert.True(vm.IsVisible);
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v1.3.0", vm.Message);
+        Assert.EndsWith("/releases/tag/v1.3.0", vm.ReleaseUrl);
+
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+        Assert.Equal(1, updater.Downloads);
+    }
+
+    [Fact]
+    public async Task ManualCheck_FindingLatestWhileTheQuestionIsOpen_RemovesTheOutdatedOfferAfterCancelling()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        updater.Latest = null;
+
+        var result = await vm.CheckNowAsync();
+
+        Assert.Equal(UpdateCheckOutcome.Latest, result.Outcome);
+        Assert.True(vm.IsConfirming);
+
+        vm.CancelInstallCommand.Execute(null);
+
+        Assert.False(vm.IsConfirming);
+        Assert.False(vm.IsVisible);
+        Assert.False(vm.CanOfferInstall);
+        Assert.False(vm.RequestInstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ManualCheckWhileTheQuestionIsOpen_IsForgottenOnceTheQuestionIsConfirmedOrAnsweredAgain()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        updater.Latest = "1.3.0";
+        await vm.CheckNowAsync();
+        vm.CancelInstallCommand.Execute(null);
+        Assert.Contains("v1.3.0", vm.Message);
+
+        // 반영한 결과는 한 번만 쓴다. 다음 질문을 취소하면 그때의 안내로 돌아간다.
+        vm.RequestInstallCommand.Execute(null);
+        vm.CancelInstallCommand.Execute(null);
+
+        Assert.Contains("v1.3.0", vm.Message);
+        Assert.True(vm.CanOfferInstall);
     }
 }

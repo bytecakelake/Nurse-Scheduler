@@ -39,6 +39,11 @@
     <SolidColorBrush x:Key="ErrorContainerBrush" Color="#FFE0E0" />
     <SolidColorBrush x:Key="OnErrorContainerBrush" Color="#8A0000" />
 
+    <!-- 직원 목록: 퇴사한 직원의 글자와 신규 역할의 표시 -->
+    <SolidColorBrush x:Key="RetiredInkBrush" Color="#6B6F7D" />
+    <SolidColorBrush x:Key="NewbieTagBrush" Color="#C9F2D6" />
+    <SolidColorBrush x:Key="OnNewbieTagBrush" Color="#0B4A24" />
+
     <!-- 포커스 표시와 근무표의 강조 -->
     <SolidColorBrush x:Key="FocusBrush" Color="#0066FF" />
     <SolidColorBrush x:Key="HoverHighlightBrush" Color="#CFD8FF" />
