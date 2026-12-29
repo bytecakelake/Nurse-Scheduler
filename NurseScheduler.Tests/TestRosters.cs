@@ -206,8 +206,18 @@ internal static class TestRosters
         Seed = source.Seed,
     };
 
-    // 대답을 기다리는 대화상자가 이만큼 그대로이면 아무도 대답하지 않는 것으로 본다. 계산이 느린 것과 상관없다: 계산 중 대화상자는 대답을 기다리는 것이 아니다.
-    private static readonly TimeSpan Unanswered = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// 흐름이 멈춘 것으로 보는 한도. 시험이 PC 속도에 기대지 않도록 정상으로 끝나는 시험은 이 한도에 닿지 않고,
+    /// 닿으면 어딘가 영영 기다리는 것이므로 실패한다.
+    /// </summary>
+    public static readonly TimeSpan Stalled = TimeSpan.FromMinutes(5);
+
+    // 대답을 기다리는 대화상자가 이만큼 살펴보는 동안 그대로이면 아무도 대답하지 않는 것으로 본다.
+    // 시간이 아니라 살펴본 횟수로 센다: 화면 스레드가 바빠 살펴보지 못한 시간이나 계산이 느린 것은 세지 않는다. 계산 중 대화상자는 대답을 기다리는 것이 아니다.
+    private const int UnansweredChecks = 250;
+
+    /// <summary>쌓여 있던 화면 스레드의 코드가 모두 실행된 뒤에 돌아온다(알림은 받은 차례대로 실행되므로).</summary>
+    public static async Task SettleAsync() => await Task.Yield();
 
     /// <summary>
     /// 흐름이 끝나기를 기다린다. 대답이 필요한 대화상자가 떠 있는데 아무도 대답하지 않으면 5분을 기다리지 않고
@@ -217,17 +227,17 @@ internal static class TestRosters
     {
         var overall = Stopwatch.StartNew();
         object? seen = null;
-        var since = Stopwatch.StartNew();
+        int unchanged = 0;
         while (!task.IsCompleted)
         {
-            Assert.True(overall.Elapsed < TimeSpan.FromMinutes(5), "흐름이 5분 안에 끝나지 않았습니다.");
+            Assert.True(overall.Elapsed < Stalled, "흐름이 5분 안에 끝나지 않았습니다.");
             var current = vm?.Dialog.Current;
             if (current is null or RunningDialogViewModel || !ReferenceEquals(current, seen))
             {
                 seen = current is RunningDialogViewModel ? null : current;
-                since.Restart();
+                unchanged = 0;
             }
-            else if (since.Elapsed > Unanswered)
+            else if (++unchanged > UnansweredChecks)
             {
                 Assert.Fail($"{current.GetType().Name} 대화상자가 떠 있는데 시험이 대답하지 않았습니다(제목: {current.Title}).");
             }
@@ -251,7 +261,7 @@ internal static class TestRosters
         var timer = Stopwatch.StartNew();
         while (!condition())
         {
-            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), "기다리던 상태가 되지 않았습니다.");
+            Assert.True(timer.Elapsed < Stalled, "기다리던 상태가 되지 않았습니다.");
             await Task.Delay(5);
         }
     }
@@ -377,7 +387,7 @@ internal sealed class HeldExcelService : RosterExcelService
 
     public override RosterImportResult ImportScheduleFromExcel(string filePath, int year, int month, IReadOnlyList<StaffMemberEntity> staffMembers)
     {
-        Assert.True(_release.Wait(TimeSpan.FromSeconds(30)));
+        Assert.True(_release.Wait(TestRosters.Stalled));
         return base.ImportScheduleFromExcel(filePath, year, month, staffMembers);
     }
 }
@@ -438,11 +448,11 @@ internal sealed class ControlledGenerator
 
         if (_untilStopped)
         {
-            cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+            cancellationToken.WaitHandle.WaitOne(TestRosters.Stalled);
         }
         else
         {
-            _release.Wait(TimeSpan.FromSeconds(30));
+            _release.Wait(TestRosters.Stalled);
         }
 
         var result = Result is null ? TestRosters.Solved(request.Month) : TestRosters.Copy(Result);

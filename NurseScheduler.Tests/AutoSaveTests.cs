@@ -415,7 +415,7 @@ public class AutoSaveTests : IDisposable
         var rows = vm.RosterRows;
 
         gen.LastProgress!(new ScheduleProgress { SolutionCount = 5, Assignments = TestRosters.Solved(Month, seed: 9).Assignments });
-        await Task.Delay(50);
+        await TestRosters.SettleAsync(); // 알림은 화면 스레드에 쌓였다가 차례로 실행된다.
 
         Assert.Same(rows, vm.RosterRows);
         Assert.Equal(Cells(Alternative()), Shown(vm));

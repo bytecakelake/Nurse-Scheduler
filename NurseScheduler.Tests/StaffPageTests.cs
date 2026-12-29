@@ -52,7 +52,7 @@ public class StaffPageTests : IDisposable
         raw.Execute(sql);
     }
 
-    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromSeconds(30));
+    private static Task Within(Task task) => task.WaitAsync(TestRosters.Stalled);
 
     // ---- 목록과 검색 ----
 

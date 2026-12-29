@@ -11,6 +11,16 @@ using Xunit.Sdk;
 namespace NurseScheduler.Tests;
 
 /// <summary>
+/// 시험이 같은 입력의 계산(<see cref="TestRosters.SolveOnce"/>)이 끝나기를 스레드 풀 스레드로 기다리는 동안에도
+/// 알림과 타이머가 돌 스레드가 모자라지 않게 한다. 모자라면 스레드가 천천히 늘어 느린 PC에서 시험이 굶는다.
+/// </summary>
+internal static class TestThreadPool
+{
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Prepare() => ThreadPool.SetMinThreads(Math.Max(64, Environment.ProcessorCount * 4), 64);
+}
+
+/// <summary>
 /// 시험 본문, await 뒤의 코드, 솔버가 알리는 중간 결과를 앱의 화면 스레드처럼 한 스레드에서 차례로 실행하는 시험.
 /// 뷰모델은 <c>Progress&lt;T&gt;</c>와 await로 화면 스레드에 일을 돌려보내므로, 시험도 같은 규칙에서 돌려야 시험 본문과 뒤처리가 겹치지 않는다.
 /// 시험마다 스레드 하나와 <see cref="UiContext"/>를 따로 쓰므로 다른 시험과는 병렬로 돌 수 있다.
@@ -92,12 +102,12 @@ internal sealed class UiContext : SynchronizationContext
         return task.GetAwaiter().GetResult();
     }
 
-    /// <summary>쌓이는 코드를 실행하며 <paramref name="task"/>가 끝나기를 기다린다. 한참 아무 코드도 쌓이지 않으면 멈춘 것으로 보고 실패한다.</summary>
+    /// <summary>쌓이는 코드를 실행하며 <paramref name="task"/>가 끝나기를 기다린다. 5분 동안 아무 코드도 쌓이지 않으면 멈춘 것으로 보고 실패한다.</summary>
     public void RunUntil(Task task)
     {
         while (!task.IsCompleted)
         {
-            Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
+            Assert.True(_queue.TryTake(out var next, TestRosters.Stalled));
             next!();
         }
     }
