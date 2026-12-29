@@ -188,4 +188,20 @@ public class WantedOffPageTests : IDisposable
         Assert.True(main.RosterVm.HasRoster);
         Assert.Equal((Year, Month), (main.RosterVm.SelectedYear, main.RosterVm.SelectedMonth));
     }
+
+    [UiFact]
+    public async Task Generate_UsesTheGeneratorGivenToTheMainViewModel()
+    {
+        var gen = new ControlledGenerator();
+        var main = new MainViewModel(() => { }, _db, generate: gen.Generate);
+        main.ShowWantedOffCommand.Execute(null);
+        main.WantedOffVm.ShowMonth(Year, Month);
+
+        main.WantedOffVm.GenerateCommand.Execute(null);
+        (await TestRosters.SetupDialogAsync(main.RosterVm)).Start();
+        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster);
+
+        Assert.Equal(1, gen.Calls);
+        Assert.True(_db.HasSavedSchedule(Year, Month));
+    }
 }
