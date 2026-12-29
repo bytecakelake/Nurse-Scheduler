@@ -278,7 +278,7 @@ public class TeamDeletionRosterTests : IDisposable
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var started = await TestRosters.SetupDialogAsync(vm);
         started.Start();
-        await TestRosters.WaitUntil(() => gen.Calls == 1);
+        await TestRosters.WaitUntil(() => gen.Calls == 1, vm.Dialog);
         Assert.Equal([1, 2, team.Id], gen.LastRequest!.MonthTeams.Select(t => t.Id));
 
         foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == team.Id))
@@ -311,7 +311,7 @@ public class TeamDeletionRosterTests : IDisposable
         vm.LoadStaffAndSetupMonth();
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => gen.Calls == 1);
+        await TestRosters.WaitUntil(() => gen.Calls == 1, vm.Dialog);
         Assert.False(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
 
         Assert.Null(_db.DeleteTeam(team.Id)); // 2월까지 일하므로 2월의 팀은 그대로다.

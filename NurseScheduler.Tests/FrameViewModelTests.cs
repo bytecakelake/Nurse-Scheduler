@@ -9,7 +9,7 @@ using Xunit;
 
 namespace NurseScheduler.Tests;
 
-/// <summary>쪽 틀, 달 이동, 상태 버튼, 격자에 넣는 내용을 확인한다. 솔버는 쓰지 않는다.</summary>
+/// <summary>쪽 틀, 달 이동, 상태 버튼, 격자에 넣는 내용을 확인한다. 계산은 가짜 계산기로 대신한다.</summary>
 public class FrameViewModelTests : IDisposable
 {
     private const int Year = 2026;

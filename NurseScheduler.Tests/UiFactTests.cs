@@ -78,6 +78,7 @@ public class UiFactTests
 
         // 다른 두 시험이 이미 끝났으면 기록된 스레드가 서로, 그리고 이 시험과 달라야 한다(시험 하나에 스레드 하나).
         var seen = ThreadOfTest.Values.ToList();
+        Assert.Equal(2, seen.Count); // 앞선 두 시험이 실제로 돌았어야 아래 확인이 뜻이 있다.
         Assert.Equal(seen.Count, seen.Distinct().Count());
         Assert.DoesNotContain(mine, seen);
         Assert.All(seen, t => Assert.Equal("UiFact", t.Name));

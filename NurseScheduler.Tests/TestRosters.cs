@@ -287,18 +287,26 @@ internal static class TestRosters
     /// <summary>시작한 만들기가 끝나기를 기다리며 결과 대화상자를 닫는다.</summary>
     public static async Task FinishAsync(RosterViewModel vm, Task running)
     {
+        var timer = Stopwatch.StartNew();
+        var watch = new UnansweredDialogWatch(checksBeforeFail: UnansweredChecks * 10); // 2ms 간격이므로 5초
         while (!running.IsCompleted)
         {
+            Assert.True(timer.Elapsed < Stalled, "만들기가 5분 안에 끝나지 않았습니다.");
             switch (vm.Dialog.Current)
             {
                 case GenerationFailedDialogViewModel failed:
                     failed.Cancel();
+                    watch.Check(null); // 여기서 대답하는 대화상자이므로 대답 없음으로 세지 않는다.
                     break;
                 case NoticeDialogViewModel notice:
                     notice.Cancel();
+                    watch.Check(null);
                     break;
                 case SaveFailedDialogViewModel:
                     return;
+                default:
+                    watch.Check(vm.Dialog);
+                    break;
             }
 
             await Task.Delay(2);

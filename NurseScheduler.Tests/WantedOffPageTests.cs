@@ -182,7 +182,7 @@ public class WantedOffPageTests : IDisposable
         var setup = await TestRosters.SetupDialogAsync(main.RosterVm);
         setup.FairnessIndex = 0; // 빠르게
         setup.Start();
-        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster);
+        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster, main.RosterVm.Dialog);
 
         Assert.True(_db.HasSavedSchedule(Year, Month));
         Assert.True(main.RosterVm.HasRoster);
@@ -199,7 +199,7 @@ public class WantedOffPageTests : IDisposable
 
         main.WantedOffVm.GenerateCommand.Execute(null);
         (await TestRosters.SetupDialogAsync(main.RosterVm)).Start();
-        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster);
+        await TestRosters.WaitUntil(() => main.Page == AppPage.Roster, main.RosterVm.Dialog);
 
         Assert.Equal(1, gen.Calls);
         Assert.True(_db.HasSavedSchedule(Year, Month));

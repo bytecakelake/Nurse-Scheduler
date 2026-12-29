@@ -379,7 +379,7 @@ public class AutoSaveTests : IDisposable
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
         var running = await TestRosters.RunningDialogAsync(vm);
-        await TestRosters.WaitUntil(() => running.HasRoster);
+        await TestRosters.WaitUntil(() => running.HasRoster, vm.Dialog);
         var saveNow = running.Buttons[1];
         Assert.True(saveNow.IsEnabled);
         Assert.Equal(old, Saved());

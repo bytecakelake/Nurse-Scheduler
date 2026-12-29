@@ -79,26 +79,38 @@ public sealed class UiTheoryTestCase : XunitTheoryTestCase
     }
 
     public override Task<RunSummary> RunAsync(IMessageSink diagnosticMessageSink, IMessageBus messageBus, object[] constructorArguments, ExceptionAggregator aggregator, CancellationTokenSource cancellationTokenSource)
-        => UiThread.RunAsync(() => base.RunAsync(diagnosticMessageSink, messageBus, constructorArguments, aggregator, cancellationTokenSource));
+        => UiThread.RunAsync(this, messageBus, () => base.RunAsync(diagnosticMessageSink, messageBus, constructorArguments, aggregator, cancellationTokenSource));
 }
 
 /// <summary>전용 스레드를 만들어 <see cref="UiContext"/>를 걸고 시험을 실행한다.</summary>
 internal static class UiThread
 {
-    public static Task<RunSummary> RunAsync(Func<Task<RunSummary>> run)
+    public static Task<RunSummary> RunAsync(IXunitTestCase testCase, IMessageBus messageBus, Func<Task<RunSummary>> run)
     {
         var done = new TaskCompletionSource<RunSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
         var context = new UiContext();
+
+        // 멈춘 시험은 시험 이름을 달아 그 시험의 실패로 알린다. 예외로 던지면 실행 전체가 죽는다.
+        void Fail(Exception ex)
+        {
+            var wrapped = new TimeoutException($"[{testCase.DisplayName}] {ex.Message}", ex);
+            if (done.TrySetResult(new RunSummary { Total = 1, Failed = 1 }))
+            {
+                messageBus.QueueMessage(new TestFailed(new XunitTest(testCase, testCase.DisplayName), 0, null, wrapped));
+            }
+        }
+
         var thread = new Thread(() =>
         {
             SynchronizationContext.SetSynchronizationContext(context);
             try
             {
-                done.TrySetResult(context.Run(run()));
+                var summary = context.Run(run());
+                done.TrySetResult(summary);
             }
             catch (Exception ex)
             {
-                done.TrySetException(ex);
+                Fail(ex);
             }
         })
         {
@@ -113,7 +125,7 @@ internal static class UiThread
             var stuck = context.BusyFor;
             if (stuck > TestRosters.Stalled)
             {
-                done.TrySetException(new TimeoutException($"[UiFact] 화면 스레드가 {stuck.TotalMinutes:0}분 넘게 코드 하나에 막혀 있습니다. 시험 본문에서 .Wait()·.Result·.GetAwaiter().GetResult()로 막지 말고 await를 쓰세요."));
+                Fail(new TimeoutException($"화면 스레드가 {stuck.TotalMinutes:0}분 넘게 코드 하나에 막혀 있습니다. 시험 본문에서 .Wait()·.Result·.GetAwaiter().GetResult()로 막지 말고 await를 쓰세요."));
             }
         }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         return done.Task.ContinueWith(t => { watchdog.Dispose(); return t.GetAwaiter().GetResult(); }, TaskScheduler.Default);
@@ -134,7 +146,7 @@ public sealed class UiTestCase : XunitTestCase
     }
 
     public override Task<RunSummary> RunAsync(IMessageSink diagnosticMessageSink, IMessageBus messageBus, object[] constructorArguments, ExceptionAggregator aggregator, CancellationTokenSource cancellationTokenSource)
-        => UiThread.RunAsync(() => base.RunAsync(diagnosticMessageSink, messageBus, constructorArguments, aggregator, cancellationTokenSource));
+        => UiThread.RunAsync(this, messageBus, () => base.RunAsync(diagnosticMessageSink, messageBus, constructorArguments, aggregator, cancellationTokenSource));
 }
 
 /// <summary>화면 스레드처럼 Post된 코드를 받은 차례대로, 한 스레드에서만 실행하는 동기화 문맥.</summary>

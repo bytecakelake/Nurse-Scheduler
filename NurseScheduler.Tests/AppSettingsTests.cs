@@ -598,7 +598,7 @@ public class AppSettingsTests : IDisposable
 
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         (await TestRosters.SetupDialogAsync(vm)).Start();
-        await TestRosters.WaitUntil(() => generator.Calls == 1);
+        await TestRosters.WaitUntil(() => generator.Calls == 1, vm.Dialog);
         Assert.True(settings.SetWorkers(2));
         Assert.True(settings.SetDefaultFairness(FairnessEffort.Fast));
         generator.Let();
