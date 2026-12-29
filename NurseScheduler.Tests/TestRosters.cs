@@ -282,12 +282,17 @@ internal static class TestRosters
     /// 파일을 불러온다. 읽은 내용을 보이는 대화상자가 뜨면 <paramref name="accept"/>로 대답한다.
     /// 파일을 읽지 못해 대화상자가 뜨지 않으면 그대로 끝난다.
     /// </summary>
-    public static async Task ImportAsync(RosterViewModel vm, string path, bool accept = true)
+    public static async Task ImportAsync(RosterViewModel vm, string path, bool accept = true, Action<ImportDialogViewModel>? inspect = null)
     {
-        var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await FinishImportAsync(vm, vm.ImportFromExcelCommand.ExecuteAsync(path), accept, inspect);
+    }
+
+    public static async Task FinishImportAsync(RosterViewModel vm, Task running, bool accept = true, Action<ImportDialogViewModel>? inspect = null)
+    {
         await WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel);
         if (vm.Dialog.Current is ImportDialogViewModel dialog)
         {
+            inspect?.Invoke(dialog);
             if (accept)
             {
                 dialog.Save();
