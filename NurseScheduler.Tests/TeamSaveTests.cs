@@ -87,6 +87,9 @@ public class TeamSaveTests : IDisposable
     public void ANewTeamCanTakeTheNameOfATeamKeptForRetiredPeople()
     {
         AddPeople(1, 1, retired: true);
+        var retired = Assert.Single(_db.GetAllStaff());
+        _db.ReplaceSavedSchedule(2026, 3, new() { [retired.Id] = new() { [2] = ShiftCodes.Day } });
+        _db.SetWantedOff(retired.Id, 2026, 3, 3);
 
         Assert.Null(_db.SaveTeams([new(2, "2팀"), new(null, "1팀")]));
 
@@ -94,6 +97,9 @@ public class TeamSaveTests : IDisposable
         Assert.Contains((1, "1팀", true), teams);
         Assert.Equal(2, teams.Count(t => t.Name == "1팀"));
         Assert.True(_db.IsKeptWhenDeleted(1));
+        Assert.Equal(1, Assert.Single(_db.GetAllStaff()).TeamId);
+        Assert.Equal(retired.Id, Assert.Single(_db.GetSavedSchedule(2026, 3)).StaffMemberId);
+        Assert.Equal(retired.Id, Assert.Single(_db.GetWantedOffs(2026, 3)).StaffMemberId);
     }
 
     [Fact]

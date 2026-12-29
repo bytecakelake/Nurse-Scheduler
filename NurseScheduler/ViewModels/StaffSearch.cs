@@ -105,15 +105,16 @@ internal static class StaffSearch
     /// </summary>
     public static List<StaffSuggestion> Suggest(string text, IReadOnlyList<StaffMemberEntity> shown, IEnumerable<(string Label, bool IsDeleted)> teams)
     {
-        int at = LastKey(text);
+        var teamValues = teams.GroupBy(t => t.Label, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Label: g.Key, Count: shown.Count(s => string.Equals(s.TeamLabel, g.Key, StringComparison.OrdinalIgnoreCase)), Keep: g.Any(t => !t.IsDeleted)))
+            .ToList();
+        var (at, start) = LastFragment(text, teamValues);
         if (at >= 0)
         {
             string key = Keys.First(k => string.CompareOrdinal(text, at, k, 0, k.Length) == 0);
             string fragment = text[(at + key.Length)..];
             var values = key == TeamKey
-                ? teams.GroupBy(t => t.Label, StringComparer.OrdinalIgnoreCase)
-                    .Select(g => (Label: g.Key, Count: shown.Count(s => string.Equals(s.TeamLabel, g.Key, StringComparison.OrdinalIgnoreCase)), Keep: g.Any(t => !t.IsDeleted)))
-                    .Where(v => v.Keep || v.Count > 0)
+                ? teamValues.Where(v => v.Keep || v.Count > 0)
                     .Select(v => (v.Label, v.Count))
                 : Roles.Select(r => (Label: r, Count: shown.Count(s => s.RoleDisplayName == r)));
             var found = values
@@ -126,12 +127,6 @@ internal static class StaffSearch
             }
         }
 
-        int start = text.Length;
-        while (start > 0 && !char.IsWhiteSpace(text[start - 1]))
-        {
-            start--;
-        }
-
         string last = text[start..];
         return Keys
             .Where(k => k.StartsWith(last, StringComparison.Ordinal) && k != last)
@@ -142,17 +137,45 @@ internal static class StaffSearch
     /// <summary>제안을 골랐을 때의 새 글.</summary>
     public static string Apply(string text, StaffSuggestion suggestion) => text[..suggestion.ReplaceFrom] + suggestion.Insert;
 
-    // 낱말 맨 앞에 있는 마지막 조건 이름의 자리. 없으면 -1.
-    private static int LastKey(string text)
+    // 팀 이름에 든 `역할:`이나 `팀:`은 별개 조건이 아니다. 검색과 같이 가장 긴 팀 이름부터 읽는다.
+    private static (int Key, int Start) LastFragment(string text, List<(string Label, int Count, bool Keep)> teams)
     {
-        for (int i = text.Length - 1; i >= 0; i--)
+        int key = -1, start = 0;
+        for (int i = 0; i < text.Length;)
         {
-            if ((i == 0 || char.IsWhiteSpace(text[i - 1])) && Keys.Any(k => string.CompareOrdinal(text, i, k, 0, k.Length) == 0))
+            if (char.IsWhiteSpace(text[i]))
             {
-                return i;
+                start = ++i;
+                continue;
             }
+
+            start = i;
+            if (string.CompareOrdinal(text, i, TeamKey, 0, TeamKey.Length) == 0)
+            {
+                key = i;
+                int valueStart = i + TeamKey.Length;
+                string fragment = text[valueStart..];
+                if (teams.Any(t => (t.Keep || t.Count > 0) && t.Label.Length > fragment.Length
+                    && t.Label.StartsWith(fragment, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return (key, start);
+                }
+
+                int length = teams.Where(t => IsWholeValue(text, valueStart, t.Label)).Select(t => t.Label.Length).DefaultIfEmpty().Max();
+                if (length > 0)
+                {
+                    i = valueStart + length;
+                    continue;
+                }
+            }
+            else if (string.CompareOrdinal(text, i, RoleKey, 0, RoleKey.Length) == 0)
+            {
+                key = i;
+            }
+
+            i = TokenEnd(text, i);
         }
 
-        return -1;
+        return (key, start);
     }
 }

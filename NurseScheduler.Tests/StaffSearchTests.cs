@@ -123,6 +123,17 @@ public class StaffSearchTests
         Assert.Equal(["역할:"], StaffSearch.Suggest("팀:1팀 역", Shown, Teams).Select(s => s.Label));
     }
 
+    [Fact]
+    public void Suggest_AConditionKeyInsideATeamNameIsNotASeparateCondition()
+    {
+        (string Label, bool IsDeleted)[] teams = [("내과 역할:연구", false)];
+
+        var partial = Assert.Single(StaffSearch.Suggest("홍 팀:내과 역할:", Shown, teams));
+        Assert.Equal("홍 팀:내과 역할:연구 ", StaffSearch.Apply("홍 팀:내과 역할:", partial));
+        Assert.Empty(StaffSearch.Suggest("팀:내과 역할:연구", Shown, teams));
+        Assert.Equal(["리더"], StaffSearch.Suggest("팀:내과 역할:연구 역할:리", Shown, teams).Select(s => s.Label));
+    }
+
     [Theory]
     [InlineData("팀:", "내과 병동", "팀:내과 병동 ")]
     [InlineData("홍 팀:내", "내과 병동", "홍 팀:내과 병동 ")]
