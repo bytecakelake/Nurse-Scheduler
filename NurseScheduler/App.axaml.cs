@@ -11,6 +11,7 @@ public partial class App : Application
 {
     public override void Initialize()
     {
+        SegmentGuard.Register();
         AvaloniaXamlLoader.Load(this);
     }
 

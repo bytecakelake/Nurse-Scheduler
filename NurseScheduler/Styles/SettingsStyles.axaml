@@ -126,6 +126,7 @@
     <Style Selector="ListBox.seg">
         <Setter Property="Theme" Value="{StaticResource FlatSegmentedTheme}" />
         <Setter Property="ItemContainerTheme" Value="{StaticResource FlatSegmentItemTheme}" />
+        <!-- SelectionMode는 스타일의 Setter로 적용되지 않으므로 컨트롤마다 SelectionMode="AlwaysSelected"를 적는다(SegmentGuard 참고). -->
     </Style>
 
     <!-- 옆 창의 선택지 묶음: 칸 너비를 똑같이 나눠 옆 창을 가득 채운다. -->

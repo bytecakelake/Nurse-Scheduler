@@ -82,7 +82,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <TextBlock Text="공정성 수준" FontWeight="Bold" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" Text="바꾸면 이번에만 적용됩니다" />
-                        <ListBox Grid.Column="2" Classes="seg" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준">
+                        <ListBox Grid.Column="2" Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준">
                             <ListBoxItem Content="빠르게" />
                             <ListBoxItem Content="보통" />
                             <ListBoxItem Content="꼼꼼하게" />

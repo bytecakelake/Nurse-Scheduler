@@ -145,7 +145,7 @@
                             </StackPanel>
                             <StackPanel Classes="field" Margin="16,10,16,2">
                                 <TextBlock Text="역할" FontWeight="SemiBold" />
-                                <ListBox Classes="seg fill" SelectedIndex="{Binding RoleIndex}" AutomationProperties.Name="역할">
+                                <ListBox Classes="seg fill" SelectionMode="AlwaysSelected" SelectedIndex="{Binding RoleIndex}" AutomationProperties.Name="역할">
                                     <ListBoxItem Content="리더" />
                                     <ListBoxItem Content="일반" />
                                     <ListBoxItem Content="신규" />
@@ -153,7 +153,7 @@
                             </StackPanel>
                             <StackPanel Classes="field" Margin="16,10,16,2">
                                 <TextBlock Text="최대 연속 근무일" FontWeight="SemiBold" />
-                                <ListBox Classes="seg fill" SelectedIndex="{Binding MaxDaysIndex}" AutomationProperties.Name="최대 연속 근무일">
+                                <ListBox Classes="seg fill" SelectionMode="AlwaysSelected" SelectedIndex="{Binding MaxDaysIndex}" AutomationProperties.Name="최대 연속 근무일">
                                     <ListBoxItem Content="1일" />
                                     <ListBoxItem Content="2일" />
                                     <ListBoxItem Content="3일" />
