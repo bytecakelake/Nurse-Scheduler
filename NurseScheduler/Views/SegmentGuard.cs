@@ -29,9 +29,37 @@ internal static class SegmentGuard
 
     private static void OnKeyDown(ListBox box, KeyEventArgs e)
     {
-        if (box.Classes.Contains("seg") && (e.Key is Key.Space or Key.Enter) && (e.KeyModifiers & Toggle) != 0)
+        if (!box.Classes.Contains("seg"))
+        {
+            return;
+        }
+
+        if ((e.Key is Key.Space or Key.Enter) && (e.KeyModifiers & Toggle) != 0)
         {
             e.Handled = true;
+            return;
         }
+
+        if (e.KeyModifiers != KeyModifiers.None || box.ItemCount == 0)
+        {
+            return;
+        }
+
+        // 라디오 묶음처럼 방향키는 선택을 옮기고 그 칸에 포커스를 둔다. 끝에서는 멈춘다.
+        int current = box.SelectedIndex;
+        if (TopLevel.GetTopLevel(box)?.FocusManager?.GetFocusedElement() is Control focused
+            && box.IndexFromContainer(focused) is var at and >= 0)
+        {
+            current = at;
+        }
+
+        if (SegmentKeys.Target(e.Key, current, box.ItemCount) is not int next)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        box.SelectedIndex = next;
+        box.ContainerFromIndex(next)?.Focus(NavigationMethod.Directional);
     }
 }
