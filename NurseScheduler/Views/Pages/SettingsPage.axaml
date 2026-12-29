@@ -141,7 +141,7 @@
                                 <TextBlock Text="공정성 수준 기본값" FontWeight="Bold" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="1" Classes="sub" Text="생성하기 팝업에서 그때만 바꿀 수도 있습니다" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </Grid>
-                            <ListBox Classes="seg" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준 기본값">
+                            <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding FairnessIndex}" AutomationProperties.Name="공정성 수준 기본값">
                                 <ListBoxItem Content="빠르게" />
                                 <ListBoxItem Content="보통" />
                                 <ListBoxItem Content="꼼꼼하게" />
@@ -164,7 +164,7 @@
                                 <TextBlock Grid.Column="1" Classes="sub" Text="계산에 쓸 코어 수" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ListBox Classes="seg" SelectedIndex="{Binding WorkersChoice}" AutomationProperties.Name="CPU 코어" VerticalAlignment="Top">
+                                <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding WorkersChoice}" AutomationProperties.Name="CPU 코어" VerticalAlignment="Top">
                                     <ListBoxItem Content="자동" />
                                     <ListBoxItem Content="직접 정하기" />
                                 </ListBox>
@@ -189,7 +189,7 @@
                                 <TextBlock Grid.Column="1" Classes="sub" Text="고정하면 같은 조건에서 비슷한 결과가 나옵니다" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ListBox Classes="seg" SelectedIndex="{Binding SeedChoice}" AutomationProperties.Name="난수 시드" VerticalAlignment="Top">
+                                <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding SeedChoice}" AutomationProperties.Name="난수 시드" VerticalAlignment="Top">
                                     <ListBoxItem Content="매번 다르게" />
                                     <ListBoxItem Content="고정" />
                                 </ListBox>
@@ -205,7 +205,7 @@
                                 <TextBlock Grid.Column="1" Classes="sub" Text="공정성 수준별로 정합니다" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ListBox Classes="seg" SelectedIndex="{Binding BudgetChoice}" AutomationProperties.Name="계산량" VerticalAlignment="Top">
+                                <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding BudgetChoice}" AutomationProperties.Name="계산량" VerticalAlignment="Top">
                                     <ListBoxItem Content="기본값" />
                                     <ListBoxItem Content="직접 정하기" />
                                 </ListBox>
