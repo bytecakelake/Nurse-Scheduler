@@ -42,6 +42,11 @@ public static class GenerationErrorTexts
             names.Add(("희망 휴무", "가"));
         }
 
+        if (changed.HasFlag(GenerationErrors.ChangedInput.NextMonthWantedOffs))
+        {
+            names.Add(("다음 달 희망 휴무", "가"));
+        }
+
         if (changed.HasFlag(GenerationErrors.ChangedInput.NightDelegates))
         {
             names.Add(("추가 밤 근무자 선택", "이"));

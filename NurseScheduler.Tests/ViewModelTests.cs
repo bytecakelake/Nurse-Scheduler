@@ -22,68 +22,51 @@ public class ViewModelTests : IDisposable
         _dbService = TestRosters.OpenWithStaff(_testDbPath);
     }
 
-    [Fact]
-    public void StaffManagementViewModel_InvalidInput_ShowsTheExactErrorAndSavesNothing()
-    {
-        var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
-        int count = vm.StaffList.Count;
-
-        vm.NameInput = "  ";
-        vm.SaveStaffCommand.Execute(null);
-        Assert.Equal("간호사 이름을 입력해 주세요.", vm.StatusMessage);
-
-        vm.NameInput = "새로운간호사";
-        vm.MaxConsecutiveDaysInput = 0;
-        vm.SaveStaffCommand.Execute(null);
-        Assert.Equal($"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다.", vm.StatusMessage);
-
-        vm.MaxConsecutiveDaysInput = StaffMemberEntity.ConsecutiveDaysLimit + 1;
-        vm.SaveStaffCommand.Execute(null);
-        Assert.Equal("최대 연속 근무일은 1~4일 사이여야 합니다.", vm.StatusMessage);
-        Assert.Equal(count, vm.StaffList.Count);
-    }
+    // 직원 화면의 새 직원 양식을 연다. 직원이 없고 양식이 닫혀 있으면 묻지 않으므로 바로 끝난다.
+    private static async Task OpenNewFormAsync(StaffManagementViewModel vm) => await vm.AddCommand.ExecuteAsync(null);
 
     [Fact]
     public async Task StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
     {
         var prompt = new PromptViewModel();
         var vm = new StaffManagementViewModel(_dbService, prompt);
-        int initialCount = vm.StaffList.Count;
+        int initialCount = vm.Rows.Count;
 
         // Add
+        await OpenNewFormAsync(vm);
         vm.NameInput = "새로운간호사";
-        vm.SelectedRole = NurseRole.General;
+        vm.RoleIndex = 1;
         vm.SelectedTeam = vm.AvailableTeams.Single(team => team.Id == 2);
-        vm.MaxConsecutiveDaysInput = 4;
+        vm.MaxDaysIndex = 3;
 
         vm.SaveStaffCommand.Execute(null);
 
-        Assert.Equal(initialCount + 1, vm.StaffList.Count);
-        var added = vm.StaffList.First(s => s.Name == "새로운간호사");
+        Assert.Equal(initialCount + 1, vm.Rows.Count);
+        var added = vm.Rows.Select(r => r.Staff).First(s => s.Name == "새로운간호사");
         Assert.Equal(NurseRole.General, added.Role);
         Assert.Equal(2, added.TeamId);
         Assert.Equal("2팀", added.TeamDisplayName);
+        Assert.False(vm.IsFormOpen);
 
         // Edit
-        vm.StartEditCommand.Execute(added);
-        Assert.True(vm.IsEditing);
+        await vm.PickCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == added.Id));
+        Assert.True(vm.IsFormOpen);
         Assert.Equal("새로운간호사", vm.NameInput);
 
         vm.NameInput = "변경된이름";
         vm.SaveStaffCommand.Execute(null);
 
-        Assert.False(vm.IsEditing);
-        Assert.Contains(vm.StaffList, s => s.Name == "변경된이름");
+        Assert.False(vm.IsFormOpen);
+        Assert.Contains(vm.Rows, r => r.Name == "변경된이름");
 
         // Delete: 재직 중인 직원은 바로 지울 수 없으므로 퇴사 처리한 뒤 지운다.
-        Assert.True(vm.RetireStaff(vm.StaffList.First(s => s.Name == "변경된이름"), 2026, 5));
+        Assert.True(vm.RetireStaff(vm.Rows.Select(r => r.Staff).First(s => s.Name == "변경된이름"), 2026, 5));
         vm.ShowRetired = true;
-        var toDelete = vm.StaffList.First(s => s.Name == "변경된이름");
+        var toDelete = vm.Rows.Select(r => r.Staff).First(s => s.Name == "변경된이름");
         var deleting = vm.DeleteStaffCommand.ExecuteAsync(toDelete);
-        Assert.True(prompt.IsOpen);
-        prompt.AcceptCommand.Execute(null);
+        ((DeleteStaffDialogViewModel)prompt.Host.Current!).Buttons.Last().Invoke();
         await deleting;
-        Assert.Equal(initialCount, vm.StaffList.Count);
+        Assert.Equal(initialCount, vm.Rows.Count);
     }
 
     // 지우기 시험의 직원: 2026년 5월까지 근무하고 퇴사 처리했으며, 4월과 5월 근무표와 희망 휴무가 있다.
@@ -91,8 +74,8 @@ public class ViewModelTests : IDisposable
     {
         var prompt = new PromptViewModel();
         var vm = new StaffManagementViewModel(_dbService, prompt);
-        var target = vm.StaffList.First(s => s.Role == NurseRole.General);
-        var other = vm.StaffList.First(s => s.Role == NurseRole.Newbie);
+        var target = vm.Rows.Select(r => r.Staff).First(s => s.Role == NurseRole.General);
+        var other = vm.Rows.Select(r => r.Staff).First(s => s.Role == NurseRole.Newbie);
         foreach (int month in new[] { 4, 5 })
         {
             _dbService.SetWantedOff(target.Id, 2026, month, 3);
@@ -106,48 +89,51 @@ public class ViewModelTests : IDisposable
 
         Assert.True(vm.RetireStaff(target, 2026, 5));
         vm.ShowRetired = true;
-        target = vm.StaffList.First(s => s.Id == target.Id);
+        target = vm.Rows.Select(r => r.Staff).First(s => s.Id == target.Id);
         return (vm, prompt, target);
     }
+
+    private static DeleteStaffDialogViewModel DeleteDialog(PromptViewModel prompt) => Assert.IsType<DeleteStaffDialogViewModel>(prompt.Host.Current);
 
     [Fact]
     public async Task DeleteStaff_AsksFirstNamingThePersonAndWhatDisappears_AndCancelDeletesNothing()
     {
         var (vm, prompt, target) = StaffWithHistory();
-        int count = vm.StaffList.Count;
+        int count = vm.Rows.Count;
 
         var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
 
-        Assert.True(prompt.IsOpen);
-        Assert.Equal("직원을 삭제할까요?", prompt.Title);
-        Assert.Equal($"'{target.Name}'의 희망 휴무와\n저장된 2개 달의 근무 기록도 함께 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.\n계속할까요?", prompt.Message);
-        Assert.Equal("삭제", prompt.AcceptLabel);
+        var dialog = DeleteDialog(prompt);
+        Assert.Equal($"{target.Name} 님을 삭제할까요?", dialog.Title);
+        Assert.Equal("저장된 근무표 2개에서 이 직원의 근무가 지워지고, 희망 휴무도 함께 지워집니다. 되돌릴 수 없습니다.", dialog.Warning);
+        Assert.Equal(["취소", "삭제"], dialog.Buttons.Select(b => b.Text));
+        Assert.Same(dialog.Buttons[0], dialog.InitialFocus); // 기본 동작은 취소다.
         Assert.Equal(count, _dbService.GetAllStaff().Count); // 묻는 동안에는 아무것도 지우지 않았다.
 
-        prompt.CancelCommand.Execute(null);
+        dialog.Cancel();
         await deleting;
 
-        Assert.False(prompt.IsOpen);
+        Assert.False(prompt.Host.IsOpen);
         Assert.Equal(count, _dbService.GetAllStaff().Count);
-        Assert.Equal(count, vm.StaffList.Count);
+        Assert.Equal(count, vm.Rows.Count);
         Assert.Equal(2, _dbService.GetWantedOffs(2026, 4).Count);
         Assert.Equal(2, _dbService.GetWantedOffs(2026, 5).Count);
         Assert.Contains(_dbService.GetSavedSchedule(2026, 4), c => c.StaffMemberId == target.Id);
         Assert.Contains(_dbService.GetSavedSchedule(2026, 5), c => c.StaffMemberId == target.Id);
-        Assert.DoesNotContain("삭제되었습니다", vm.StatusMessage);
+        Assert.False(vm.Toast.IsOpen);
     }
 
     [Fact]
     public async Task DeleteStaff_Accepted_RemovesThePersonWantedOffsAndEveryMonthsRecords_ButNobodyElses()
     {
         var (vm, prompt, target) = StaffWithHistory();
-        int count = vm.StaffList.Count;
+        int count = vm.Rows.Count;
 
         var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
-        prompt.AcceptCommand.Execute(null);
+        DeleteDialog(prompt).Buttons.Last().Invoke();
         await deleting;
 
-        Assert.Equal(count - 1, vm.StaffList.Count);
+        Assert.Equal(count - 1, vm.Rows.Count);
         Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Id == target.Id);
         foreach (int month in new[] { 4, 5 })
         {
@@ -157,7 +143,7 @@ public class ViewModelTests : IDisposable
             Assert.Single(_dbService.GetSavedSchedule(2026, month));
         }
 
-        Assert.Contains("삭제되었습니다", vm.StatusMessage);
+        Assert.Equal("직원을 삭제했습니다", vm.Toast.Text);
     }
 
     [Fact]
@@ -190,96 +176,102 @@ public class ViewModelTests : IDisposable
         }
 
         var deleting = vm.DeleteStaffCommand.ExecuteAsync(target);
-        prompt.AcceptCommand.Execute(null);
+        DeleteDialog(prompt).Buttons.Last().Invoke();
         await deleting;
 
-        Assert.Equal($"'{target.Name}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 직원 삭제 거부 시험)", vm.StatusMessage);
-        Assert.Contains(vm.StaffList, s => s.Id == target.Id);
+        var notice = Assert.IsType<NoticeDialogViewModel>(prompt.Host.Current);
+        Assert.Equal($"'{target.Name}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: 직원 삭제 거부 시험)", notice.Message);
+        Assert.Contains(vm.Rows, r => r.Staff.Id == target.Id);
         Assert.Equal(2, _dbService.GetSavedSchedule(2026, 5).Count);
     }
 
     [Fact]
-    public void DeleteStaff_UsesTheSameDialogAsTheRoster_SoTheRosterWaitsForTheAnswer()
+    public void DeleteStaff_UsesTheSameDialogHostAsTheRoster_SoTheRosterWaitsForTheAnswer()
     {
         var main = new MainViewModel(() => { }, _dbService);
-        Assert.True(main.StaffManagementVm.RetireStaff(main.StaffManagementVm.StaffList[0], 2026, 5));
+        Assert.True(main.StaffManagementVm.RetireStaff(main.StaffManagementVm.Rows[0].Staff, 2026, 5));
         main.StaffManagementVm.ShowRetired = true;
-        var target = main.StaffManagementVm.StaffList.First(s => s.IsRetired);
+        var target = main.StaffManagementVm.Rows.Select(r => r.Staff).First(s => s.IsRetired);
         Assert.False(main.RosterVm.IsBusy);
 
         _ = main.StaffManagementVm.DeleteStaffCommand.ExecuteAsync(target);
 
-        Assert.True(main.Prompt.IsOpen);
+        Assert.IsType<DeleteStaffDialogViewModel>(main.Dialog.Current);
         Assert.True(main.RosterVm.IsBusy);
         Assert.False(main.RosterVm.CanImport);
         Assert.False(main.RosterVm.StepMonthCommand.CanExecute(1));
-        main.Prompt.CancelCommand.Execute(null);
+        main.Dialog.Current!.Cancel();
         Assert.False(main.RosterVm.IsBusy);
         Assert.True(main.RosterVm.StepMonthCommand.CanExecute(1));
     }
 
     [Fact]
-    public void StaffManagementViewModel_ListsTheStoredTeamsAndSavesStaffIntoANewTeam()
+    public async Task StaffManagementViewModel_ListsTheStoredTeamsAndSavesStaffIntoANewTeam()
     {
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
-        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
+        await OpenNewFormAsync(vm);
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Label));
 
         Assert.Null(_dbService.AddTeam("내과"));
         var added = _dbService.GetTeams().Single(t => t.Name == "내과");
         vm.LoadStaffList();
-        Assert.Equal(["1팀", "2팀", "내과"], vm.AvailableTeams.Select(t => t.Name));
+        vm.CancelFormCommand.Execute(null);
+        await OpenNewFormAsync(vm);
+        Assert.Equal(["1팀", "2팀", "내과"], vm.AvailableTeams.Select(t => t.Label));
 
         vm.NameInput = "내과간호사";
         vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
         vm.SaveStaffCommand.Execute(null);
 
-        var saved = vm.StaffList.Single(s => s.Name == "내과간호사");
+        var saved = vm.Rows.Select(r => r.Staff).Single(s => s.Name == "내과간호사");
         Assert.Equal(added.Id, saved.TeamId);
         Assert.Equal("내과", saved.TeamDisplayName);
 
-        // 이름을 바꾸면 목록의 직원도 바뀐 이름을 보인다. 선택한 팀은 같은 번호의 팀으로 남는다.
-        vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
+        // 이름을 바꾸면 목록의 직원도 바뀐 이름을 보인다.
         _dbService.RenameTeam(added.Id, "순환기내과");
         vm.LoadStaffList();
-        Assert.Equal("순환기내과", vm.StaffList.Single(s => s.Name == "내과간호사").TeamDisplayName);
-        Assert.Equal("순환기내과", vm.SelectedTeam!.Name);
+        Assert.Equal("순환기내과", vm.Rows.Select(r => r.Staff).Single(s => s.Name == "내과간호사").TeamDisplayName);
     }
 
     [Fact]
-    public void StaffManagementViewModel_EditedStaffMovedToATeamDeletedBehindItsBack_ShowsTheErrorAndKeepsTheOldTeam()
+    public async Task StaffManagementViewModel_EditedStaffMovedToATeamDeletedBehindItsBack_ShowsTheErrorAndKeepsTheOldTeam()
     {
         Assert.Null(_dbService.AddTeam("내과"));
         var extra = _dbService.GetTeams().Single(t => t.Name == "내과");
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
-        var member = vm.StaffList.First(s => s.TeamId == 1);
-        vm.StartEditCommand.Execute(member);
+        var member = vm.Rows.Select(r => r.Staff).First(s => s.TeamId == 1);
+        await vm.PickCommand.ExecuteAsync(vm.Rows.First(r => r.Staff.Id == member.Id));
         vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == extra.Id);
         Assert.Null(_dbService.DeleteTeam(extra.Id)); // 다른 화면에서 지웠다.
 
         vm.SaveStaffCommand.Execute(null);
 
-        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.StatusMessage);
+        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.SaveError);
         Assert.Equal(1, _dbService.GetAllStaff().Single(s => s.Id == member.Id).TeamId);
-        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name));
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Label));
+        Assert.True(vm.IsFormOpen); // 입력은 그대로 남는다.
     }
 
     [Fact]
-    public void StaffManagementViewModel_TeamDeletedBehindItsBack_SavesNothingAndSaysSo()
+    public async Task StaffManagementViewModel_TeamDeletedBehindItsBack_SavesNothingAndSaysSo()
     {
         Assert.Null(_dbService.AddTeam("내과"));
         var added = _dbService.GetTeams().Single(t => t.Name == "내과");
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
+        await OpenNewFormAsync(vm);
         vm.NameInput = "내과간호사";
         vm.SelectedTeam = vm.AvailableTeams.Single(t => t.Id == added.Id);
-        int count = vm.StaffList.Count;
+        int count = vm.Rows.Count;
         Assert.Null(_dbService.DeleteTeam(added.Id)); // 다른 화면에서 지웠다.
 
         vm.SaveStaffCommand.Execute(null);
 
-        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.StatusMessage);
-        Assert.Equal(count, vm.StaffList.Count);
+        Assert.Equal("팀을 찾을 수 없습니다. 다른 곳에서 지워졌는지 확인해 주세요.", vm.SaveError);
+        Assert.Equal("내과간호사", vm.NameInput);
+        Assert.Equal(count, vm.Rows.Count);
         Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Name == "내과간호사");
-        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Name)); // 지워진 팀은 선택지에서 사라진다.
+        Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Label)); // 지워진 팀은 선택지에서 사라진다.
+        Assert.Null(vm.SelectedTeam); // 다른 팀으로 바꾸지 않고 다시 고르게 한다.
     }
 
     [Fact]
@@ -1065,16 +1057,13 @@ public class ViewModelTests : IDisposable
     }
 
     [Fact]
-    public void NurseNames_AreKoreanOnScreenExcelAndDropdowns()
+    public void NurseNames_AreKoreanOnScreenAndExcel()
     {
         var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" };
-        var convert = Views.NurseNameConverter.Instance;
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
 
         Assert.Equal("신규", staff.RoleDisplayName);
         Assert.Equal("2팀", staff.TeamDisplayName);
-        Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(role => convert.Convert(role, typeof(string), null, culture)));
-        Assert.Equal(["1팀", "2팀"], new StaffManagementViewModel(_dbService).AvailableTeams.Select(team => team.Name));
+        Assert.Equal(["리더", "일반", "신규"], new StaffManagementViewModel(_dbService).AvailableRoles.Select(NurseNames.Role));
     }
 
     public void Dispose()

@@ -144,6 +144,50 @@
             <Setter Property="BorderThickness" Value="3" />
         </Style>
 
+        <!-- 직원 목록의 줄과 팀 구성의 칸: 왼쪽 정렬, 고른 줄은 연한 파란 면과 왼쪽 막대, 모자란 팀은 노란 면 -->
+        <Style Selector="^.row">
+            <Setter Property="Height" Value="NaN" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="^.row:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.row:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource FillBrush}" />
+        </Style>
+        <Style Selector="^.row.out">
+            <Setter Property="Foreground" Value="{DynamicResource RetiredInkBrush}" />
+        </Style>
+        <Style Selector="^.row.w /template/ ContentPresenter#PART_ContentPresenter, ^.row.w:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.row.w:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource WarnBrush}" />
+        </Style>
+        <Style Selector="^.row.on">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="^.row.on /template/ ContentPresenter#PART_ContentPresenter, ^.row.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.row.on:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        </Style>
+        <Style Selector="^.row:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderThickness" Value="3" />
+        </Style>
+
+        <!-- 검색 상자 아래의 제안 한 줄 -->
+        <Style Selector="^.sg">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="^.sg:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.sg:pressed /template/ ContentPresenter#PART_ContentPresenter, ^.sg.on /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryContainerBrush}" />
+        </Style>
+
         <!-- 알림 위의 버튼 -->
         <Style Selector="^.toast">
             <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
@@ -250,6 +294,42 @@
         </Style>
         <Style Selector="^.swatch:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Opacity" Value="0.85" />
+        </Style>
+    </ControlTheme>
+
+    <!-- 체크 상자: 18픽셀 네모와 글자 사이 7픽셀. 고르면 주요 색으로 채운다. 포커스는 3픽셀 테두리로 보인다. -->
+    <ControlTheme x:Key="FlatCheckBoxTheme" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Height" Value="{DynamicResource SmallButtonHeight}" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Panel Background="Transparent">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <Panel Width="18" Height="18">
+                            <Border x:Name="PART_Box" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource StrongLineBrush}"
+                                    BorderThickness="2" CornerRadius="{DynamicResource CellCornerRadius}" />
+                            <Path x:Name="PART_Check" Data="M4,9 L7.5,12.5 L14,5.5" Stroke="{DynamicResource OnPrimaryBrush}" StrokeThickness="2" IsVisible="False" />
+                        </Panel>
+                        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <Border x:Name="PART_Focus" BorderThickness="3" BorderBrush="Transparent" CornerRadius="{DynamicResource ControlCornerRadius}" IsHitTestVisible="False" />
+                </Panel>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#PART_Box">
+            <Setter Property="BorderBrush" Value="{DynamicResource SubBrush}" />
+        </Style>
+        <Style Selector="^:checked /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+        </Style>
+        <Style Selector="^:checked /template/ Path#PART_Check">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#PART_Focus">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         </Style>
     </ControlTheme>
 

@@ -18,6 +18,9 @@ namespace NurseScheduler.ViewModels;
 // 근무표 만들기: 생성하기 대화상자(확인과 고르기) → 계산하는 중 → 결과(저장, 만들 수 없음, 저장 실패). 모든 단계가 같은 대화상자 자리를 쓴다.
 public partial class RosterViewModel
 {
+    /// <summary>만든 근무표를 저장했다. 희망 휴무 화면에서 시작한 만들기가 끝나면 근무표 화면으로 가는 데 쓴다.</summary>
+    public event Action? Saved;
+
     private CancellationTokenSource? _generationCts;
     private RunningChoice _runningChoice;
     private SaveFailedDialogViewModel? _keptDialog;
@@ -343,12 +346,25 @@ public partial class RosterViewModel
             changed |= GenerationErrors.ChangedInput.WantedOffs;
         }
 
+        // 다음 달 첫 며칠(미리 보는 날)의 희망 휴무도 엔진이 쓰는 것과 같은 기준으로 견준다. 근무표를 찾지 못했다면 결과가 남지 않으므로 이 검사는 이유를 가리기만 한다. 그날 이후와 다음 달에 일하지 않는 직원의 것은 쓰이지 않으므로 보지 않는다.
+        var following = new DateTime(request.Year, request.Month, 1).AddMonths(1);
+        if (feasible && !IsSameWantedOffs(LookaheadWantedOffs(request.WantedRequests, request.StaffMembers, following), LookaheadWantedOffs(_databaseService.GetWantedOffs(following.Year, following.Month), request.StaffMembers, following)))
+        {
+            changed |= GenerationErrors.ChangedInput.NextMonthWantedOffs;
+        }
+
         if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds(request.Year, request.Month)))
         {
             changed |= GenerationErrors.ChangedInput.NightDelegates;
         }
 
         return changed;
+    }
+
+    private static IEnumerable<WantedOffEntity> LookaheadWantedOffs(IEnumerable<WantedOffEntity> wanted, IEnumerable<StaffMemberEntity> staff, DateTime following)
+    {
+        var working = staff.Where(s => StaffRoster.WorksIn(s, following.Year, following.Month)).Select(s => s.Id).ToHashSet();
+        return wanted.Where(w => w.Year == following.Year && w.Month == following.Month && w.Day >= 1 && w.Day <= CpSatSolverSettings.LookaheadDays && working.Contains(w.StaffMemberId));
     }
 
     private void DiscardAfterChange(ScheduleRequest request, GenerationErrors.ChangedInput changed)
@@ -456,6 +472,7 @@ public partial class RosterViewModel
         {
             Dialog.Close(shown);
             Announce(successMessage);
+            Saved?.Invoke();
             return true;
         }
 
@@ -486,6 +503,7 @@ public partial class RosterViewModel
                     RefreshPanel();
                     Dialog.Close(dialog);
                     Announce(successMessage);
+                    Saved?.Invoke(); // 처음 저장했을 때와 같이 알려, 희망 휴무 화면에서 만들었다면 근무표 화면으로 옮긴다.
                     return true;
                 }
 

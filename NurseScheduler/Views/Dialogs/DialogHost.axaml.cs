@@ -31,6 +31,20 @@ public partial class DialogHost : UserControl
         };
     }
 
+    // 팀 관리에서 방금 더한 줄은 이름 입력칸이 선택되어 바로 고칠 수 있다.
+    private void TeamNameLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: TeamRowViewModel { WantsFocus: true } row } box)
+        {
+            row.WantsFocus = false;
+            Dispatcher.UIThread.Post(() =>
+            {
+                box.Focus(NavigationMethod.Tab);
+                box.SelectAll();
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
     private DialogContent? _watched;
 
     /// <summary>같은 내용이 버튼을 바꿔 끼우면(저장 실패의 닫기 질문) 포커스가 있던 버튼이 사라지므로 새 버튼으로 옮긴다.</summary>
@@ -71,6 +85,13 @@ public partial class DialogHost : UserControl
         // 내용이 배치된 뒤에 포커스를 줘야 받는다.
         Dispatcher.UIThread.Post(() =>
         {
+            // 고르는 칸 하나뿐인 질문은 그 칸에서 시작한다.
+            if (content.FocusesInput && this.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsEffectivelyVisible) is { } input)
+            {
+                input.Focus(NavigationMethod.Tab);
+                return;
+            }
+
             var buttons = Footer.GetVisualDescendants().OfType<Button>().ToList();
             var target = buttons.FirstOrDefault(b => ReferenceEquals(b.Tag, content.InitialFocus) && b.IsEffectivelyEnabled)
                 ?? buttons.FirstOrDefault(b => b.Tag is DialogButton { IsPrimary: true } && b.IsEffectivelyEnabled)

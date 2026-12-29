@@ -19,7 +19,7 @@ public static class GenerationErrors
     public const string InputChangedWhileAskingCode = "generation.input-changed-while-asking";
     public const string InputChangedWhileCalculatingCode = "generation.input-changed-while-calculating";
 
-    /// <summary>근무표를 계산하는 동안 바뀐 입력. 문구에는 여기 적은 순서대로 나온다.</summary>
+    /// <summary>근무표를 계산하는 동안 바뀐 입력. 문구의 나열 순서는 이 enum의 순서와 다르다. 직원 정보, 팀, 희망 휴무, 다음 달 희망 휴무, 추가 밤 근무자 선택, 전월 말 근무 순이며 <c>ViewModels/Errors/GenerationErrorTexts.cs</c>가 정한다.</summary>
     [Flags]
     public enum ChangedInput
     {
@@ -28,6 +28,7 @@ public static class GenerationErrors
         NightDelegates = 4,
         Teams = 8,
         Carryover = 16,
+        NextMonthWantedOffs = 32,
     }
 
     /// <summary>솔버를 부르기 전에 만들기 설정의 범위를 확인해 막았다. 어느 설정이 틀렸는지는 원인 목록에 따로 담긴다.</summary>

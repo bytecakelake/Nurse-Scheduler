@@ -43,6 +43,10 @@ public partial class UpdateViewModel : ViewModelBase
     private readonly DiagnosticLog _log;
     private UpdateInfo? _update;
 
+    // 종료 확인 질문이 떠 있는 동안 직접 확인이 찾은 결과. 질문을 취소하면 낡은 안내 대신 이 결과를 보인다.
+    private bool _checkedWhileConfirming;
+    private UpdateInfo? _foundWhileConfirming;
+
     public UpdateViewModel(IAppUpdater updater, Action exitApp, DiagnosticLog? log = null)
     {
         _updater = updater;
@@ -136,8 +140,15 @@ public partial class UpdateViewModel : ViewModelBase
         }
 
         // 확인하는 동안 사용자가 이미 업데이트를 시작했으면 종료 확인 질문, 내려받는 중 메시지, 받을 파일을 건드리지 않는다.
+        // 질문이 떠 있었다면 찾은 결과를 적어 두었다가 질문을 취소할 때 안내에 반영한다.
         if (IsBusy || IsConfirming)
         {
+            if (IsConfirming)
+            {
+                _checkedWhileConfirming = true;
+                _foundWhileConfirming = found;
+            }
+
             return found is null
                 ? new UpdateCheckResult(UpdateCheckOutcome.Latest)
                 : new UpdateCheckResult(UpdateCheckOutcome.Available, found.TargetFullRelease.Version.ToString());
@@ -193,6 +204,25 @@ public partial class UpdateViewModel : ViewModelBase
     private void CancelInstall()
     {
         IsConfirming = false;
+        if (_checkedWhileConfirming)
+        {
+            // 질문이 떠 있는 동안 직접 확인이 더 새 버전이나 최신이라는 결과를 찾았다. 낡은 안내를 되살리지 않고 그 결과를 보인다.
+            _checkedWhileConfirming = false;
+            _update = _foundWhileConfirming;
+            _foundWhileConfirming = null;
+            if (_update is null)
+            {
+                IsVisible = false;
+                NotifyOfferChanged();
+            }
+            else
+            {
+                Offer();
+            }
+
+            return;
+        }
+
         if (_update is not null)
         {
             Message = OfferMessage;
@@ -210,6 +240,8 @@ public partial class UpdateViewModel : ViewModelBase
         }
 
         IsConfirming = false;
+        _checkedWhileConfirming = false;
+        _foundWhileConfirming = null;
         IsBusy = true;
         Progress = 0;
         Message = $"v{NewVersion}을 내려받는 중입니다...";

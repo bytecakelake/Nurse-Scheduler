@@ -44,7 +44,7 @@
                                 <TextBlock Text="표 밀도" FontWeight="Bold" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="1" Classes="sub" Text="자동은 창 크기와 직원 수에 맞춥니다" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </Grid>
-                            <ListBox Classes="seg" SelectedIndex="{Binding DensityIndex}" AutomationProperties.Name="표 밀도">
+                            <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding DensityIndex}" AutomationProperties.Name="표 밀도">
                                 <ListBoxItem Content="자동" />
                                 <ListBoxItem Content="넓게" />
                                 <ListBoxItem Content="보통" />

@@ -1,20 +1,14 @@
+using System;
+
 namespace NurseScheduler.Services.Errors;
 
 /// <summary>직원을 등록하고 고치다 난 오류의 코드와 값. 문구는 <c>ViewModels/Errors/StaffErrorTexts.cs</c>가 만든다.</summary>
 public static class StaffErrors
 {
-    public const string NameMissingCode = "staff.name-missing";
-    public const string MaxConsecutiveDaysOutOfRangeCode = "staff.max-consecutive-days-out-of-range";
     public const string NotFoundCode = "staff.not-found";
     public const string LastWorkMonthInvalidCode = "staff.last-work-month-invalid";
     public const string DeleteActiveCode = "staff.delete-active";
-
-    public static AppError NameMissing() => new(NameMissingCode);
-
-    public static AppError MaxConsecutiveDaysOutOfRange(int entered, int limit) =>
-        new(MaxConsecutiveDaysOutOfRangeCode,
-            screen: AppError.Values(("limit", limit)),
-            log: AppError.Values(("entered", entered), ("limit", limit)));
+    public const string SaveFailedCode = "staff.save-failed";
 
     /// <summary>다른 곳에서 이미 지워져 직원을 찾을 수 없다.</summary>
     public static AppError NotFound(uint staffId) =>
@@ -31,4 +25,8 @@ public static class StaffErrors
         new(DeleteActiveCode,
             screen: AppError.Values(("staffName", staffName)),
             log: AppError.Values(("staffId", staffId)));
+
+    /// <summary>저장소가 직원 등록, 수정, 퇴사 처리, 되돌리기를 거부했다. 아무것도 바뀌지 않았다.</summary>
+    public static AppError SaveFailed(Exception cause) =>
+        new(SaveFailedCode, cause: cause);
 }

@@ -38,6 +38,9 @@ public partial class PromptViewModel : DialogContent
 
     public bool IsOpen => ReferenceEquals(_host.Current, this);
 
+    /// <summary>이 질문이 뜨는 대화상자 자리. 같은 자리에 다른 대화상자도 띄울 수 있게 한다.</summary>
+    internal DialogHostViewModel Host => _host;
+
     /// <summary>질문. 낱말이 중간에서 꺾이지 않도록 문장마다 줄을 나눠 적는다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Description))]
