@@ -8,12 +8,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: default, pgo: "" }
-          - { name: default2, pgo: "" }
-          - { name: nopgo, pgo: "0" }
+          - { name: default, env: "X=1" }
+          - { name: tc0, env: "DOTNET_TieredCompilation=0" }
+          - { name: osr0, env: "DOTNET_TC_OnStackReplacement=0" }
+          - { name: tiered_no_qjl, env: "DOTNET_TC_QuickJitForLoops=0" }
+          - { name: r2r0, env: "DOTNET_ReadyToRun=0" }
     runs-on: windows-11-arm
-    env:
-      DOTNET_TieredPGO: ${{ matrix.pgo }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -21,4 +21,6 @@ jobs:
           global-json-file: global.json
       - name: Stress
         shell: bash
-        run: dotnet test NurseScheduler.slnx -c Release --filter "FullyQualifiedName~StressTmp" --logger "console;verbosity=detailed"
+        run: |
+          export ${{ matrix.env }}
+          dotnet test NurseScheduler.slnx -c Release --filter "FullyQualifiedName~StressTmp" --logger "console;verbosity=detailed"

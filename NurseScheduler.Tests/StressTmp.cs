@@ -13,8 +13,8 @@ public sealed class StressTmp
     {
         var sb = new StringBuilder();
         int bad = 0, n = 0;
-        var end = DateTime.UtcNow.AddSeconds(150);
-        while (DateTime.UtcNow < end && bad < 3)
+        var end = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < end && bad < 1)
         {
             for (int k = 0; k < 200; k++)
             {
@@ -32,6 +32,19 @@ public sealed class StressTmp
                 int extra = req.LeaderNightDelegates.Count(ids.Contains);
                 if (staff != 9 || teams != 2 || wanted != 0 || extra != 2)
                 {
+                    sb.AppendLine("DETAIL monthTeams=" + string.Join(',', req.MonthTeams.Select(t => t.Id + ":" + t.Name)));
+                    sb.AppendLine("DETAIL teamsIn=" + string.Join(',', StaffRoster.TeamsIn(req.Teams, members, 2026, 5).Select(t => t.Id + ":" + t.Name)));
+                    var wi = StaffRoster.WorkingIn(members, 2026, 5);
+                    sb.AppendLine("DETAIL workingIn=" + string.Join(',', wi.Select(t => t.Id + "/t" + t.TeamId)));
+                    var res = StaffRoster.TeamsIn(req.Teams, members, 2026, 5);
+                    var known = res.Select(t => t.Id).ToHashSet();
+                    sb.AppendLine("DETAIL known=" + string.Join(',', known.OrderBy(x => x)));
+                    var unk = wi.Where(x => !known.Contains(x.TeamId)).ToList();
+                    sb.AppendLine("DETAIL unknownStaff=" + string.Join(',', unk.Select(x => x.Id + "/t" + x.TeamId)));
+                    sb.AppendLine("DETAIL groups=" + string.Join(',', unk.GroupBy(x => x.TeamId).OrderBy(g => g.Key).Select(g => g.Key)));
+                    sb.AppendLine("DETAIL resolve2=" + string.Join(',', NurseScheduler.Services.Scheduler.TeamRoster.Resolve(req.Teams, members, 2026, 5).Select(t => t.Id + ":" + t.Name)));
+                    sb.AppendLine("DETAIL resolveNullTeams=" + NurseScheduler.Services.Scheduler.TeamRoster.Resolve(null, members, 2026, 5).Count);
+                    bad += 0;
                     bad++; sb.AppendLine($"BAD iter={n} staff={staff} teams={teams} wanted={wanted} extra={extra} wsIds={string.Join(',', w.Select(s => s.Id))} ids={string.Join(',', ids.OrderBy(x=>x))}");
                 }
             }
