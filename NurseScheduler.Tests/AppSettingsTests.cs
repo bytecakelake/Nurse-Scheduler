@@ -665,7 +665,7 @@ public class AppSettingsTests : IDisposable
     public void MainViewModel_ExposesTheSettingsOfTheSameDatabase()
     {
         _db.SetSetting(AppSettings.TableDensityName, "wide");
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Equal(TableDensity.Wide, main.SettingsVm.TableDensity);
     }
@@ -673,7 +673,7 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void MainViewModel_RosterAndSettingsPageShareTheSameSettings()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Same(main.SettingsVm, main.RosterVm.Settings);
     }

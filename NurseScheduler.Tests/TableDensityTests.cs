@@ -46,7 +46,7 @@ public class TableDensityTests : IDisposable
     [Fact]
     public void RosterAndWantedOffPages_ShareTheOneSettingsOfTheWindow_AndTheDensityNotifiesAtOnce()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         Assert.Same(main.SettingsVm, main.RosterVm.Settings);
         Assert.Same(main.SettingsVm, main.WantedOffVm.Settings);
 

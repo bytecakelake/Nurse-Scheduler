@@ -228,7 +228,7 @@ public class StaffPageTests : IDisposable
 
     // ---- 양식 ----
 
-    [Fact]
+    [UiFact]
     public async Task PickingAPersonOpensTheirFormAndPickingThemAgainClosesIt()
     {
         await Pick(3);
@@ -247,7 +247,7 @@ public class StaffPageTests : IDisposable
         Assert.False(Row(3).IsSelected);
     }
 
-    [Fact]
+    [UiFact]
     public async Task AddingAPerson_ChecksTheNameAtTheField_AndKeepsWhatWasTyped()
     {
         await _vm.AddCommand.ExecuteAsync(null);
@@ -276,7 +276,7 @@ public class StaffPageTests : IDisposable
         Assert.Contains(_vm.Rows, r => r.Name == "새로운 간호사");
     }
 
-    [Fact]
+    [UiFact]
     public async Task APersonIsEditedWithoutChangingWhoHasRetiredOrTheirOtherData()
     {
         await Pick(3);
@@ -293,7 +293,7 @@ public class StaffPageTests : IDisposable
         Assert.Null(stored.LastWorkMonth);
     }
 
-    [Fact]
+    [UiFact]
     public async Task LeavingAFormWithChangedInput_Asks_AndKeepingItLosesNothing()
     {
         await Pick(3);
@@ -317,7 +317,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal("박간호 (G2)", _db.GetAllStaff().Single(s => s.Id == 3).Name); // 버린 입력은 저장되지 않았다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task EscapeAddAndTheCloseButtonAskBeforeDroppingChangedInput_ButAFormWithoutChangesClosesAtOnce()
     {
         await Pick(3);
@@ -345,10 +345,10 @@ public class StaffPageTests : IDisposable
         Assert.False(_prompt.IsOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task LeavingThePageKeepsTheFormAndItsInput()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         var staff = main.StaffManagementVm;
         main.ShowStaffCommand.Execute(null);
         await staff.PickCommand.ExecuteAsync(staff.Rows.First(r => r.Staff.Id == 3));
@@ -364,7 +364,7 @@ public class StaffPageTests : IDisposable
         Assert.True(staff.IsDirty);
     }
 
-    [Fact]
+    [UiFact]
     public async Task WhenSavingFails_TheReasonShowsInTheForm_TheInputStays_AndTheNextSaveSucceeds()
     {
         await _vm.AddCommand.ExecuteAsync(null);
@@ -389,7 +389,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal("저장", _vm.SaveLabel);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffManagementViewModel_InvalidInput_ShowsTheExactErrorAndSavesNothing()
     {
         await Pick(3);
@@ -429,7 +429,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal((NurseRole.Newbie, 1), (_db.GetAllStaff().Single(s => s.Id == 3).Role, _db.GetAllStaff().Single(s => s.Id == 3).MaxConsecutiveDays));
     }
 
-    [Fact]
+    [UiFact]
     public async Task WhenThePersonWasDeletedElsewhere_TheFormShowsWhy_AndKeepsTheTypedInput()
     {
         await Pick(3);
@@ -453,7 +453,7 @@ public class StaffPageTests : IDisposable
         Assert.False(_vm.IsFormOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task WhenTheChosenTeamIsGoneAfterAFailedSave_NoTeamIsPickedForThePerson_AndOneMustBeChosen()
     {
         Assert.Null(_db.AddTeam("3팀"));
@@ -482,7 +482,7 @@ public class StaffPageTests : IDisposable
         Assert.False(_vm.IsFormOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task AfterSaving_ARosterMadeWithOtherDataIsMentionedWithAWayToTheRosterPage()
     {
         int requested = 0;
@@ -508,7 +508,7 @@ public class StaffPageTests : IDisposable
 
     // ---- 퇴사 처리, 되돌리기, 삭제 ----
 
-    [Fact]
+    [UiFact]
     public async Task Retiring_ChoosesTheLastMonthInADialog_ThenOffersUndoInTheToast()
     {
         await Pick(3);
@@ -538,7 +538,7 @@ public class StaffPageTests : IDisposable
         Assert.Contains(_vm.Rows, r => r.Staff.Id == 3);
     }
 
-    [Fact]
+    [UiFact]
     public async Task TheRetireDialogOffersEveryMonthOfEveryYear_AndTheToastNamesOnlyTheMonthInTheShownYear()
     {
         await Pick(3);
@@ -566,7 +566,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal(new RetireMonth(2024, 1), dialog.Months[0]);
     }
 
-    [Fact]
+    [UiFact]
     public async Task CancellingTheRetireDialogChangesNothing_AndTheNeighbouringRetireNeedsASelectedPerson()
     {
         await Pick(3);
@@ -584,7 +584,7 @@ public class StaffPageTests : IDisposable
         Assert.False(Host.IsOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task RetiringAPersonWhoseFormHasChangedInputAsksBeforeDroppingTheInput()
     {
         await Pick(3);
@@ -601,7 +601,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal("쓰던 이름", _vm.NameInput);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ARetiredPersonShowsTheirInfo_CanBeTakenBack_AndDeletedAfterAQuestionNamingTheMonths()
     {
         Assert.Null(_db.RetireStaff(3, 2026, 4));
@@ -631,7 +631,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal("박간호 (G2) 님을 재직으로 되돌렸습니다", _vm.Toast.Text);
     }
 
-    [Fact]
+    [UiFact]
     public async Task UntickingTheRetiredBoxClosesTheInfoOfARetiredPerson()
     {
         Assert.Null(_db.RetireStaff(3, 2026, 4));
@@ -653,7 +653,7 @@ public class StaffPageTests : IDisposable
         return (Assert.IsType<TeamsDialogViewModel>(Host.Current), opened);
     }
 
-    [Fact]
+    [UiFact]
     public async Task TheTeamDialogListsTheTeamsWithTheirNumbers_AndWhyATeamCannotBeDeleted()
     {
         var (dialog, opened) = OpenTeams();
@@ -670,7 +670,7 @@ public class StaffPageTests : IDisposable
         Assert.False(Host.IsOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task TheLastTeamCannotBeDeleted_AndATeamWithNobodyCan()
     {
         foreach (uint id in new uint[] { 6, 7, 8, 9, 10 })
@@ -695,7 +695,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal(2, _db.GetTeams().Count(t => !t.IsDeleted));
     }
 
-    [Fact]
+    [UiFact]
     public async Task TheTeamDialogSavesAddRenameAndDeleteTogether_AndTheToastMentionsTheRosterWhenTheSetOfTeamsChanged()
     {
         foreach (uint id in new uint[] { 6, 7, 8, 9, 10 })
@@ -735,7 +735,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal(3, _vm.TeamCards.Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ADeletedTeamIsNamedByItsStoredName_EvenIfTheRowWasRenamedBeforeDeleting()
     {
         foreach (uint id in new uint[] { 6, 7, 8, 9, 10 })
@@ -754,7 +754,7 @@ public class StaffPageTests : IDisposable
         await Within(opened);
     }
 
-    [Fact]
+    [UiFact]
     public async Task TwoTeamsCanSwapNamesInTheDialog()
     {
         var (dialog, opened) = OpenTeams();
@@ -768,7 +768,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal("2팀", _db.GetAllStaff().Single(s => s.Id == 1).TeamDisplayName);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ABadNameKeepsTheDialogOpenWithTheReason_AndNothingIsSaved()
     {
         var (dialog, opened) = OpenTeams();
@@ -793,7 +793,7 @@ public class StaffPageTests : IDisposable
         Assert.Equal(["외과", "내과"], _db.GetTeams().Select(t => t.Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task WhenTheStoreRefusesTheTeamSave_TheDialogStaysWithTheReasonAndNothingChanged()
     {
         var (dialog, opened) = OpenTeams();

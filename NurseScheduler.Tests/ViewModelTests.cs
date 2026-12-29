@@ -25,7 +25,7 @@ public class ViewModelTests : IDisposable
     // 직원 화면의 새 직원 양식을 연다. 직원이 없고 양식이 닫혀 있으면 묻지 않으므로 바로 끝난다.
     private static async Task OpenNewFormAsync(StaffManagementViewModel vm) => await vm.AddCommand.ExecuteAsync(null);
 
-    [Fact]
+    [UiFact]
     public async Task StaffManagementViewModel_AddEditDelete_UpdatesStateAndDatabase()
     {
         var prompt = new PromptViewModel();
@@ -95,7 +95,7 @@ public class ViewModelTests : IDisposable
 
     private static DeleteStaffDialogViewModel DeleteDialog(PromptViewModel prompt) => Assert.IsType<DeleteStaffDialogViewModel>(prompt.Host.Current);
 
-    [Fact]
+    [UiFact]
     public async Task DeleteStaff_AsksFirstNamingThePersonAndWhatDisappears_AndCancelDeletesNothing()
     {
         var (vm, prompt, target) = StaffWithHistory();
@@ -123,7 +123,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.Toast.IsOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task DeleteStaff_Accepted_RemovesThePersonWantedOffsAndEveryMonthsRecords_ButNobodyElses()
     {
         var (vm, prompt, target) = StaffWithHistory();
@@ -165,7 +165,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(2, _dbService.GetSavedSchedule(2026, 5).Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task DeleteStaff_WhenTheDatabaseRefuses_SaysNothingWasDeletedAndDoesNotCrash()
     {
         var (vm, prompt, target) = StaffWithHistory();
@@ -188,7 +188,7 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void DeleteStaff_UsesTheSameDialogHostAsTheRoster_SoTheRosterWaitsForTheAnswer()
     {
-        var main = new MainViewModel(() => { }, _dbService);
+        var main = new MainViewModel(() => { }, _dbService, generate: TestRosters.Generate);
         Assert.True(main.StaffManagementVm.RetireStaff(main.StaffManagementVm.Rows[0].Staff, 2026, 5));
         main.StaffManagementVm.ShowRetired = true;
         var target = main.StaffManagementVm.Rows.Select(r => r.Staff).First(s => s.IsRetired);
@@ -205,7 +205,7 @@ public class ViewModelTests : IDisposable
         Assert.True(main.RosterVm.StepMonthCommand.CanExecute(1));
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffManagementViewModel_ListsTheStoredTeamsAndSavesStaffIntoANewTeam()
     {
         var vm = new StaffManagementViewModel(_dbService, new PromptViewModel());
@@ -233,7 +233,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal("순환기내과", vm.Rows.Select(r => r.Staff).Single(s => s.Name == "내과간호사").TeamDisplayName);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffManagementViewModel_EditedStaffMovedToATeamDeletedBehindItsBack_ShowsTheErrorAndKeepsTheOldTeam()
     {
         Assert.Null(_dbService.AddTeam("내과"));
@@ -252,7 +252,7 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.IsFormOpen); // 입력은 그대로 남는다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffManagementViewModel_TeamDeletedBehindItsBack_SavesNothingAndSaysSo()
     {
         Assert.Null(_dbService.AddTeam("내과"));
@@ -299,13 +299,13 @@ public class ViewModelTests : IDisposable
         Assert.Empty(_dbService.GetWantedOffs(2026, 7));
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_GenerationDisplaysWantedOffAsW()
     {
         var staff = _dbService.GetAllStaff().First();
         _dbService.SetWantedOff(staff.Id, 2026, 5, 10);
 
-        var vm = new RosterViewModel(_dbService)
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate)
         {
             SelectedYear = 2026,
             SelectedMonth = 5,
@@ -354,7 +354,7 @@ public class ViewModelTests : IDisposable
     private static RosterCellViewModel CellOf(RosterViewModel vm, Func<StaffMemberEntity, bool> staff, int day) =>
         vm.RosterRows.First(row => staff(row.Staff)).Cells.First(cell => cell.Day == day);
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_GenerationStart_ClearsError()
     {
         var gen = new ControlledGenerator();
@@ -372,7 +372,7 @@ public class ViewModelTests : IDisposable
         Assert.False(errorAtStart);
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_GenerationSuccess_ClearsError()
     {
         var gen = new ControlledGenerator();
@@ -390,7 +390,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_ExportSuccess_ClearsError()
     {
         var vm = await GenerateAsync(6);
@@ -409,7 +409,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_ImportSuccess_ClearsError()
     {
         var vm = await GenerateAsync(6);
@@ -429,7 +429,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_ShowsTheSavedRosterOfThatMonthAtOnce()
     {
         await GenerateAsync(6); // 같은 저장소의 6월 근무표
@@ -452,7 +452,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(31, vm.RosterRows[0].Cells.Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_ToAMonthWithoutARoster_ShowsTheEmptyMonth()
     {
         var vm = await GenerateAsync(5);
@@ -469,7 +469,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_ClosesTheSidePanel()
     {
         var vm = await GenerateAsync(5);
@@ -480,7 +480,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.IsStatePanelOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_CrossesTheYearAndStopsAtTheLastAvailableYear()
     {
         var vm = await GenerateAsync(5);
@@ -496,7 +496,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal((vm.AvailableYears[^1], 12), (vm.SelectedYear, vm.SelectedMonth));
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_CannotRunWhileGeneratingOrAsking_AndTheCommandSaysSo()
     {
         var gen = new ControlledGenerator();
@@ -522,7 +522,7 @@ public class ViewModelTests : IDisposable
         Assert.True(changes[^1]);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StepMonth_BringsBackTheFailureOfThatMonthWhenItIsShownAgain()
     {
         var generator = new ControlledGenerator { Result = new ScheduleResult { Year = 2026, Month = 5, ErrorMessage = "만들 수 없습니다.", DiagnosticBottlenecks = ["- 원인"] } };
@@ -540,7 +540,7 @@ public class ViewModelTests : IDisposable
         Assert.False(vm.IsStatePanelOpen); // 달을 옮기면 옆 창은 닫힌 채로 있다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_ExportAfterPickerChange_WritesTheShownMonth()
     {
         var vm = await GenerateAsync(5);
@@ -560,10 +560,10 @@ public class ViewModelTests : IDisposable
         }
     }
 
-    [Fact]
+    [UiFact]
     public async Task RosterViewModel_ExportFailure_ShowsMessageInsteadOfThrowing()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         string source = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}.xlsx");
         string blockedTarget = Path.Combine(Path.GetTempPath(), $"test_vm_{Guid.NewGuid():N}_dir");
         try
@@ -620,7 +620,7 @@ public class ViewModelTests : IDisposable
     private List<string> StaffSnapshot() =>
         _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.TeamId}|{s.MaxConsecutiveDays}").ToList();
 
-    [Fact]
+    [UiFact]
     public async Task Import_SavesTheFileAtOnce_EvenWhenItBreaksRules_AndRefreshesWarningsTotalsAndSummary()
     {
         var vm = await GenerateAsync(5);
@@ -642,7 +642,7 @@ public class ViewModelTests : IDisposable
             _dbService.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).OrderBy(c => c.StaffMemberId).ThenBy(c => c.Day).ToList());
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_AfterPickerChange_AppliesToChosenMonthAndBecomesShownRoster()
     {
         var june = await GenerateAsync(6);
@@ -662,7 +662,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(vm.StaffList.Count * 30, _dbService.GetSavedSchedule(2026, 6).Count);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_IsDisabledWhileFileIsBeingRead()
     {
         var excel = new HeldExcelService();
@@ -684,7 +684,7 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.CanImport);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_IsRefusedWhileGenerating_AndKeepsRoster()
     {
         var vm = await GenerateAsync(5);
@@ -700,7 +700,7 @@ public class ViewModelTests : IDisposable
         Assert.Contains("계산하는 중", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_UnreadableFile_NamesTheWholePathAndKeepsRoster()
     {
         var generated = await GenerateAsync(5);
@@ -719,7 +719,7 @@ public class ViewModelTests : IDisposable
             vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_FileOfAnotherMonth_SaysHowManyDaysEachHas()
     {
         var vm = await GenerateAsync(5);
@@ -736,7 +736,7 @@ public class ViewModelTests : IDisposable
             vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_MissingFile_KeepsRosterAndShowsError()
     {
         var vm = await GenerateAsync(5);
@@ -749,7 +749,7 @@ public class ViewModelTests : IDisposable
         Assert.Contains("존재하지 않습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_LockedFile_KeepsRosterAndShowsError()
     {
         if (!OperatingSystem.IsWindows())
@@ -772,7 +772,7 @@ public class ViewModelTests : IDisposable
         Assert.Contains("읽지 못했습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_ReadOnlyOrUnreadableFile_KeepsRosterAndShowsError()
     {
         if (OperatingSystem.IsWindows())
@@ -839,7 +839,7 @@ public class ViewModelTests : IDisposable
         Assert.EndsWith("화면의 스케줄은 그대로 두었습니다.", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_UnusableFile_KeepsTheSavedRoster()
     {
         var vm = await GenerateAsync(5);
@@ -851,10 +851,10 @@ public class ViewModelTests : IDisposable
         Assert.Equal(saved, _dbService.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).ToList());
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_WithoutRoster_AndUnusableFile_LeavesScreenEmpty()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         vm.LoadSavedSchedule();
 
         await vm.ImportFromExcelCommand.ExecuteAsync(WriteRosterFile(30));
@@ -864,10 +864,10 @@ public class ViewModelTests : IDisposable
         Assert.True(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_PartialFile_ImportsAndTellsWhatWasSkipped()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         var (a, b) = (vm.StaffList[0], vm.StaffList[1]);
         string path = WriteRosterFile(31,
             (a.Id.ToString(), a.Name, ["D", "X"]),
@@ -889,20 +889,20 @@ public class ViewModelTests : IDisposable
         Assert.All(vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells, c => Assert.Equal(ShiftCodes.Off, c.ShiftCode));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_ManyMissingStaff_ListsFirstThreeAndCount()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         var a = vm.StaffList[0];
 
         await TestRosters.ImportAsync(vm, WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D"])),
             inspect: dialog => Assert.Contains(dialog.Notes, note => note.Contains($"외 {vm.StaffList.Count - 1 - 3}건")));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_W_IsKeptOnRequestedDayAndReadAsOffOtherwise()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         var a = vm.StaffList[0];
         _dbService.SetWantedOff(a.Id, 2026, 5, 2);
         string path = WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "W", "W"]));
@@ -914,10 +914,10 @@ public class ViewModelTests : IDisposable
         Assert.Equal([ShiftCodes.Day, ShiftCodes.WantedOff, ShiftCodes.Off], cells.Take(3).Select(c => c.ShiftCode));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_OffOnRequestedDay_IsShownAsW()
     {
-        var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var vm = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         var a = vm.StaffList[0];
         _dbService.SetWantedOff(a.Id, 2026, 5, 2);
 
@@ -926,7 +926,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(ShiftCodes.WantedOff, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[1].ShiftCode);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_NeverCreatesOrChangesStaff()
     {
         var vm = await GenerateAsync(5);
@@ -938,7 +938,7 @@ public class ViewModelTests : IDisposable
             ("9999", "새직원", ["N"]),
             ("", "또새직원", ["E"])), inspect: dialog => Assert.Contains(dialog.Notes,
                 note => note.Contains($"이름이 달라도 ID가 같아 그 직원으로 읽은 행: 엑셀 2행 다른이름→{a.Name}")));
-        await TestRosters.ImportAsync(new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }, WriteRosterFile(30), accept: true);
+        await TestRosters.ImportAsync(new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 }, WriteRosterFile(30), accept: true);
 
         Assert.Equal(before, StaffSnapshot());
         Assert.Equal(before.Count, vm.StaffList.Count);
@@ -958,12 +958,12 @@ public class ViewModelTests : IDisposable
         Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells[0].ShiftCode);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportThenImport_RoundTripsShiftsIncludingWAndOff()
     {
         _dbService.SetWantedOff(_dbService.GetAllStaff()[0].Id, 2026, 5, 10);
         // 희망 휴무를 지키는 근무표여야 하므로 실제 솔버로 만든다.
-        var source = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5, RandomSeed = 42 };
+        var source = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5, RandomSeed = 42 };
         await TestRosters.GenerateAsync(source);
         Assert.True(source.HasRoster);
         var expected = Snapshot(source);
@@ -972,7 +972,7 @@ public class ViewModelTests : IDisposable
         string path = NewXlsx();
 
         source.ExportScheduleToExcel(path);
-        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
+        var target = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 5 };
         await TestRosters.ImportAsync(target, path, accept: true);
 
         Assert.Equal(expected, Snapshot(target));
@@ -984,20 +984,20 @@ public class ViewModelTests : IDisposable
         Assert.False(target.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ImportedRoster_IsSavedAtOnceAndShownAgainAfterRestart()
     {
         // 원본은 5월이고 가져오는 곳은 아직 근무표가 없는 7월(31일)이라, 저장된 것은 가져온 것뿐이다.
         var source = await GenerateAsync(5);
         string path = NewXlsx();
         source.ExportScheduleToExcel(path);
-        var target = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
+        var target = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 7 };
         Assert.False(_dbService.HasSavedSchedule(2026, 7));
 
         await TestRosters.ImportAsync(target, path, accept: true);
 
         Assert.Equal(source.StaffList.Count * 31, _dbService.GetSavedSchedule(2026, 7).Count);
-        var restarted = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 7 };
+        var restarted = new RosterViewModel(_dbService, TestRosters.Generate) { SelectedYear = 2026, SelectedMonth = 7 };
         restarted.LoadSavedSchedule();
         Assert.Equal(Snapshot(target), Snapshot(restarted));
         Assert.Equal(
@@ -1014,7 +1014,7 @@ public class ViewModelTests : IDisposable
         var vm = new RosterViewModel(_dbService, new ControlledGenerator().Generate, excel) { SelectedYear = 2026, SelectedMonth = 5 };
         string path = WriteRosterFile(31, (vm.StaffList[0].Id.ToString(), vm.StaffList[0].Name, ["D"]));
         var previous = System.Threading.SynchronizationContext.Current;
-        var ui = new QueuedContext();
+        var ui = new UiContext();
         var refreshEnabled = new List<bool>();
         vm.StepMonthCommand.CanExecuteChanged += (_, _) => refreshEnabled.Add(vm.StepMonthCommand.CanExecute(1));
         System.Threading.SynchronizationContext.SetSynchronizationContext(ui);

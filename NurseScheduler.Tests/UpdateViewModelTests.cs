@@ -78,7 +78,7 @@ public class UpdateViewModelTests
         Assert.Equal(expected, VelopackAppUpdater.CreateSource(channel).Prerelease);
     }
 
-    [Fact]
+    [UiFact]
     public async Task NotInstalled_DoesNotCheck()
     {
         var updater = new FakeUpdater(installed: false, latest: "1.2.0");
@@ -90,7 +90,7 @@ public class UpdateViewModelTests
         Assert.False(vm.IsVisible);
     }
 
-    [Fact]
+    [UiFact]
     public async Task NoUpdate_StaysHidden()
     {
         var vm = new UpdateViewModel(new FakeUpdater(installed: true, latest: null), () => { });
@@ -101,7 +101,7 @@ public class UpdateViewModelTests
         Assert.False(vm.CanOfferInstall);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Update_AsksBeforeExitingThenAppliesAndExits()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0");
@@ -135,7 +135,7 @@ public class UpdateViewModelTests
         Assert.Equal(100, vm.Progress);
     }
 
-    [Fact]
+    [UiFact]
     public async Task DownloadFailure_KeepsAppRunningAndExplains()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0") { DownloadError = new IOException("연결 끊김") };
@@ -151,7 +151,7 @@ public class UpdateViewModelTests
         Assert.Contains("연결 끊김", vm.Message);
     }
 
-    [Fact]
+    [UiFact]
     public async Task StartCheck_WhileTheQuestionIsOpen_LeavesTheQuestionAndTheOfferedVersionAlone()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0");
@@ -170,7 +170,7 @@ public class UpdateViewModelTests
         Assert.Contains("v1.2.0", vm.Message); // 시작할 때의 확인은 질문 중에 결과를 바꾸지 않는다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task StartCheck_WhileDownloading_LeavesTheProgressMessageAlone()
     {
         var gate = new TaskCompletionSource();
@@ -191,7 +191,7 @@ public class UpdateViewModelTests
         await installing;
     }
 
-    [Fact]
+    [UiFact]
     public async Task ManualCheck_FindingANewerVersionWhileTheQuestionIsOpen_ShowsThatVersionAfterCancelling()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0");
@@ -219,7 +219,7 @@ public class UpdateViewModelTests
         Assert.Equal(1, updater.Downloads);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ManualCheck_FindingLatestWhileTheQuestionIsOpen_RemovesTheOutdatedOfferAfterCancelling()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0");
@@ -241,7 +241,7 @@ public class UpdateViewModelTests
         Assert.False(vm.RequestInstallCommand.CanExecute(null));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ManualCheckWhileTheQuestionIsOpen_IsForgottenOnceTheQuestionIsConfirmedOrAnsweredAgain()
     {
         var updater = new FakeUpdater(installed: true, latest: "1.2.0");

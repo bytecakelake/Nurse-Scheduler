@@ -53,7 +53,7 @@ public class FrameViewModelTests : IDisposable
             SaveRoster(Year, Month);
         }
 
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();
@@ -192,7 +192,7 @@ public class FrameViewModelTests : IDisposable
         }
 
         _db.ReplaceSavedSchedule(Year, Month, assignments);
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();

@@ -142,16 +142,16 @@ public class WantedOffPageTests : IDisposable
     [Fact]
     public void TheMainViewModelShareItsToastWithThePage()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
 
         Assert.Same(main.Toast, main.WantedOffVm.Toast);
         Assert.Same(main.Toast, main.StaffManagementVm.Toast);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_OpensTheRosterPagesDialogOverThePage_AndCancelingStaysOnThePage()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.ShowWantedOffCommand.Execute(null);
@@ -170,10 +170,10 @@ public class WantedOffPageTests : IDisposable
         Assert.False(_db.HasSavedSchedule(Year, Month + 1));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ThatSavesARoster_GoesToTheRosterPageWithThatRoster()
     {
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.ShowWantedOffCommand.Execute(null);
         main.WantedOffVm.ShowMonth(Year, Month);
         main.WantedOffVm.WantedOffRows[0].Cells[4].ToggleCommand.Execute(null);

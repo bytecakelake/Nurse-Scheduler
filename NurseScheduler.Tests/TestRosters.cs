@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.OrTools.Sat;
@@ -18,8 +20,7 @@ namespace NurseScheduler.Tests;
 /// <summary>뷰모델 테스트가 쓰는 근무표와 대기 도구. 솔버는 월마다 한 번만 돌린다.</summary>
 internal static class TestRosters
 {
-    private static readonly Lock Gate = new();
-    private static readonly Dictionary<(int Month, int Seed), ScheduleResult> SolvedByMonth = [];
+    private static readonly ConcurrentDictionary<(int Month, int Seed), Lazy<ScheduleResult>> SolvedByMonth = new();
 
     /// <summary>데이터베이스를 열고, 직원이 없으면 테스트용 직원 10명(번호 1~10, 팀마다 리더 1·일반 3·신규 1)을 등록한다. 앱의 새 데이터베이스에는 직원이 없다.</summary>
     public static DatabaseService OpenWithStaff(string path)
@@ -56,41 +57,84 @@ internal static class TestRosters
     }
 
     /// <summary>테스트용 직원(희망 휴무 없음, 전월 없음)의 2026년 <paramref name="month"/>월 근무표. 규칙을 모두 지키고, 시드가 다르면 배치도 다르다.</summary>
-    public static ScheduleResult Solved(int month, int seed = 42)
+    public static ScheduleResult Solved(int month, int seed = 42) => Copy(SolvedByMonth.GetOrAdd((month, seed), key => new Lazy<ScheduleResult>(() => SolveMonth(key.Month, key.Seed))).Value);
+
+    private static ScheduleResult SolveMonth(int month, int seed)
     {
-        lock (Gate)
+        string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
+        ScheduleResult solved;
+        try
         {
-            if (!SolvedByMonth.TryGetValue((month, seed), out var solved))
+            using var db = TestRosters.OpenWithStaff(path);
+            var staff = db.GetAllStaff();
+            solved = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
             {
-                string path = Path.Combine(Path.GetTempPath(), $"test_rosters_{Guid.NewGuid()}.db");
-                try
-                {
-                    using var db = TestRosters.OpenWithStaff(path);
-                    var staff = db.GetAllStaff();
-                    solved = new CpSatSchedulerEngine().GenerateSchedule(new ScheduleRequest
-                    {
-                        Year = 2026,
-                        Month = month,
-                        StaffMembers = staff,
-                        LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
-                        Carryover = db.GetCarryover(2026, month, staff),
-                        RandomSeed = seed,
-                        Options = Repeatable(),
-                    });
-                }
-                finally
-                {
-                    File.Delete(path);
-                }
-
-                Assert.True(solved.IsFeasible);
-                Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
-                solved.IsFairnessSkipped = false; // 화면 테스트에는 공정성 단계까지 마친 결과로 준다.
-                SolvedByMonth[(month, seed)] = solved;
-            }
-
-            return Copy(solved);
+                Year = 2026,
+                Month = month,
+                StaffMembers = staff,
+                LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+                Carryover = db.GetCarryover(2026, month, staff),
+                RandomSeed = seed,
+                Options = Repeatable(),
+            });
         }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        Assert.True(solved.IsFeasible);
+        Assert.DoesNotContain(solved.Warnings, w => w.IsHardViolation);
+        solved.IsFairnessSkipped = false; // 화면 테스트에는 공정성 단계까지 마친 결과로 준다.
+        return solved;
+    }
+
+    // 같은 입력은 한 번만 풀고 나머지 시험은 그 결과를 쓴다. 입력마다 따로 계산하므로 서로 다른 입력은 병렬로 푼다.
+    private static readonly ConcurrentDictionary<string, Lazy<ScheduleResult>> SolvedByRequest = new();
+
+    /// <summary>
+    /// 실제 CP-SAT로 푼 결과. 시험 입력이 완전히 같으면(직원, 팀, 희망 휴무, 이월, 추가 밤 근무자, 시드, 설정) 한 번만 풀고 복사본을 준다.
+    /// 시험이 이미 규칙을 지키는 근무표만 필요할 때 쓴다. 솔버 자체를 시험하는 곳에서는 쓰지 않는다.
+    /// </summary>
+    public static ScheduleResult SolveOnce(ScheduleRequest request)
+    {
+        string key = JsonSerializer.Serialize(new
+        {
+            request.Year,
+            request.Month,
+            request.StaffMembers,
+            request.Teams,
+            request.WantedRequests,
+            request.LeaderNightDelegates,
+            request.Carryover,
+            request.RandomSeed,
+            request.Options,
+        });
+        var lazy = SolvedByRequest.GetOrAdd(key, _ => new Lazy<ScheduleResult>(() => new CpSatSchedulerEngine().GenerateSchedule(request, null, CancellationToken.None)));
+        return Copy(lazy.Value);
+    }
+
+    /// <summary>
+    /// 뷰모델의 만들기 동작으로 쓰는 진짜 솔버. 앱이 매번 새로 뽑는 시드와 설정 대신 같은 시드와 <see cref="Repeatable"/> 설정으로 풀어
+    /// 같은 입력이면 어느 시험에서나 같은 근무표가 나오고 한 번만 계산한다. 취소와 중간 결과는 다루지 않는다(그런 시험은 <see cref="ControlledGenerator"/>를 쓴다).
+    /// </summary>
+    public static ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken)
+    {
+        var fixedRequest = new ScheduleRequest
+        {
+            Year = request.Year,
+            Month = request.Month,
+            StaffMembers = request.StaffMembers,
+            Teams = request.Teams,
+            WantedRequests = request.WantedRequests,
+            LeaderNightDelegates = request.LeaderNightDelegates,
+            Carryover = request.Carryover,
+            RandomSeed = 42,
+            Options = Repeatable(),
+        };
+        var result = SolveOnce(fixedRequest);
+        result.StoppedByUser = cancellationToken.IsCancellationRequested && result.IsFeasible;
+        return result;
     }
 
     // 작업 하나와 정해진 계산량으로 풀어 같은 환경에서는 PC 속도와 상관없이 같은 근무표가 나온다.
@@ -315,32 +359,6 @@ internal static class TestRosters
 
         await running;
         CloseNotice(vm);
-    }
-}
-
-/// <summary>화면 스레드처럼 await 뒤의 코드를 모아 두었다가, 꺼내 실행할 때만 이어 간다.</summary>
-internal sealed class QueuedContext : SynchronizationContext
-{
-    private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = [];
-
-    public override void Post(SendOrPostCallback d, object? state) => _queue.Add(() => d(state));
-
-    public void RunUntil(Task task)
-    {
-        while (!task.IsCompleted)
-        {
-            Assert.True(_queue.TryTake(out var next, TimeSpan.FromSeconds(30)));
-            next!();
-        }
-    }
-
-    /// <summary>지금 쌓여 있는 코드를 모두 실행한다. 기다리지 않는다.</summary>
-    public void RunPending()
-    {
-        while (_queue.TryTake(out var next))
-        {
-            next();
-        }
     }
 }
 

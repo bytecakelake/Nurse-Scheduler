@@ -125,7 +125,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 생성하기 대화상자 ---------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task Generate_AlwaysShowsTheDialogFirst_AndNothingStartsBeforeStart()
     {
         var gen = new ControlledGenerator();
@@ -150,7 +150,7 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(Saved());
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_SavesAtOnce_WithTheInfoOfHowItWasMade()
     {
         var gen = new ControlledGenerator { Result = Alternative() };
@@ -172,7 +172,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal("모든 비교 그룹에서 차이가 1회 이하", vm.Panel.EndReasonText);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_OverASavedRoster_WarnsAndNamesTheButton_AndKeepsTheOldRosterUntilTheNewOneExists()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -199,7 +199,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(Saved(), Shown(vm));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ExportFirst_ReturnsToTheDialogAfterwards()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -218,7 +218,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
     }
 
-    [Fact]
+    [UiFact]
     public async Task GenerateDialog_FairnessStartsFromTheStoredDefaultEveryTime_AndIsUsedOnlyOnce()
     {
         var gen = new ControlledGenerator();
@@ -241,7 +241,7 @@ public class AutoSaveTests : IDisposable
         await Within(second, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task GenerateDialog_BlocksStartWhenPeopleAreMissing_AndLeadsToTheStaffPage()
     {
         foreach (var staff in _db.GetAllStaff())
@@ -275,7 +275,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(0, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task GenerateDialog_WarnsWhenThePreviousMonthIsMissing_AndStillStarts()
     {
         var gen = new ControlledGenerator();
@@ -293,7 +293,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(1, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task GenerateDialog_PreviousMonthFileCanBeImportedWithoutChangingTheShownMonth()
     {
         var gen = new ControlledGenerator();
@@ -321,7 +321,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(RosterOrigin.Imported, _db.GetSavedRosterInfo(Year, 4)!.Origin);
     }
 
-    [Fact]
+    [UiFact]
     public async Task GenerateDialog_NightStaffChoicesAreCountedAgainstTheNeed_AndGenerationReadsThem()
     {
         var gen = new ControlledGenerator();
@@ -348,7 +348,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 계산하는 중 ---------------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task Running_CancelChangesNothing_AndTheGridReturnsToTheSavedRoster()
     {
         var (vm, gen, old, generation, running) = await RunningOverSavedRosterAsync();
@@ -367,7 +367,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsBusy);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Running_SaveNowIsOnlyAvailableOnceAValidRosterExists_AndSavesThatResult()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -393,7 +393,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Running_SaveNowIsDisabledBeforeAnyRoster()
     {
         var (vm, gen, old, generation, running) = await RunningOverSavedRosterAsync();
@@ -406,7 +406,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(old, Saved());
     }
 
-    [Fact]
+    [UiFact]
     public async Task Running_ProgressThatArrivesAfterTheEnd_IsIgnored()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -423,7 +423,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 만들 수 없음 ------------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task Failure_ShowsTheReasonsInTheDialog_KeepsTheSavedRoster_AndStaysAvailableThroughThePanel()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -454,7 +454,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsStatePanelOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Failure_WithoutASavedRoster_SavesNothing_AndTheStateButtonOffersTheReason()
     {
         var gen = new ControlledGenerator { Result = Infeasible() };
@@ -490,7 +490,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal([expected], requested);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Failure_GoNightStaff_ReopensTheGenerateDialog()
     {
         var gen = new ControlledGenerator { Result = Infeasible() };
@@ -508,7 +508,7 @@ public class AutoSaveTests : IDisposable
         await Within(generation, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Failure_IsForgottenAfterALaterSuccess()
     {
         var gen = new ControlledGenerator { Result = Infeasible() };
@@ -523,7 +523,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasRoster);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ResultBreakingAHardRule_IsNotSavedAndKeepsTheSavedRoster()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -571,7 +571,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(savedWhileRunning, Shown(vm));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_WantedOffChangedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -584,7 +584,7 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어", worker);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_WantedOffOnSavedDayOffWhileRunning_ShowsWantedOffButKeepsSavedRoster()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -601,7 +601,7 @@ public class AutoSaveTests : IDisposable
 
     private uint NextMonthWorker() => Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code)).Staff;
 
-    [Fact]
+    [UiFact]
     public async Task Generate_NextMonthWantedOffChangedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -613,7 +613,7 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "다음 달 희망 휴무가 바뀌어");
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_NextMonthDay1WantedOffChangedWhileRunningAcrossTheYearBoundary_DiscardsTheResult()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync(12);
@@ -625,7 +625,7 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "다음 달 희망 휴무가 바뀌어", month: 12);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_NextMonthWantedOffOfAStaffNotWorkingNextMonth_IsNotAChange()
     {
         // 만들기를 시작하기 전에 5월까지만 일하는 직원으로 만든다. 다음 달 희망 휴무는 다음 달에 일하는 직원의 것만 견준다.
@@ -641,7 +641,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(Cells(Alternative()), Saved());
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_RetryRefusesChangedNextMonthWantedOffs_AndKeepsTheSavedRoster()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -663,7 +663,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("다음 달 희망 휴무가 바뀌어", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamAddedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -676,7 +676,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(["1팀", "2팀", "셋째팀"], vm.Teams.Select(t => t.Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamRenamedWhileRunning_KeepsTheResultAndShowsTheNewName()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -690,7 +690,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_NoRosterFoundAfterATeamWasRenamed_DoesNotShowReasonsWithTheOldName()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -704,7 +704,7 @@ public class AutoSaveTests : IDisposable
         Assert.DoesNotContain(vm.Panel.FailureCauses, b => b.Contains("2팀"));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_NightStaffChangedWhileRunning_DiscardsTheResult()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -716,7 +716,7 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "추가 밤 근무자");
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_StaffChangedWhileTheDialogIsOpen_DoesNotStart()
     {
         var gen = new ControlledGenerator();
@@ -735,7 +735,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(2, vm.StaffList.First(s => s.Id == edited.Id).MaxConsecutiveDays);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamRenamedWhileTheDialogIsOpen_StillGeneratesWithTheNewName()
     {
         var gen = new ControlledGenerator();
@@ -752,7 +752,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(["1팀", "외과"], gen.LastRequest!.Teams.Select(t => t.Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_GivesTheSolverTheWantedOffsOfTheNextMonthToo()
     {
         var gen = new ControlledGenerator();
@@ -767,7 +767,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 저장 실패 ------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_KeepsTheResultInMemory_ShowsTheCause_AndLocksTheMonth()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -807,7 +807,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(RosterOrigin.Generated, _db.GetSavedRosterInfo(Year, Month)!.Origin);
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_RetryThatSucceeds_RaisesSavedLikeTheFirstSaveDoes()
     {
         var (vm, gen, _) = await WithSavedRosterAsync();
@@ -829,7 +829,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(1, saved);
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_DiscardKeepsTheOldRoster_AndRetryingAgainShowsTheNewCause()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -853,7 +853,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.Dialog.IsOpen);
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_RetryChecksThatTheInputsAreUnchanged()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -876,7 +876,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("희망 휴무가 바뀌어", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task SaveFailure_WithoutASavedRoster_DoesNotClaimItWasSaved()
     {
         var gen = new ControlledGenerator { Result = Alternative() };
@@ -1004,7 +1004,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ConcurrentMonth_ExportFirstCannotAuthorizeANewerRosterOnReturn()
     {
         using var other = new DatabaseService(_dbPath);
@@ -1023,7 +1023,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("다른", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ConcurrentMonth_PreviousMonthImportConflictRemainsVisibleAndMayIsStillSelected()
     {
         using var other = new DatabaseService(_dbPath);
@@ -1050,7 +1050,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ConcurrentMonth_RetryRefusesChangedCarryoverEvenWhenMayWouldStillBeValid()
     {
         using var other = new DatabaseService(_dbPath);
@@ -1070,7 +1070,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 불러오기 ------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task Import_ShowsWhatWasReadBeforeSaving_AndCancelChangesNothing()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1094,7 +1094,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsBusy);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_Accepted_ReplacesTheSavedRoster_AndRecordsThatItWasImported()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1109,7 +1109,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal("파일에서 불러온 근무표입니다", vm.Panel.EndReasonText);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_WithoutASavedRoster_DoesNotWarnAboutReplacing()
     {
         var vm = NewVm(new ControlledGenerator());
@@ -1123,7 +1123,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasRoster);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_SaveError_ShowsTheCause_AndTheOldRosterStays()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1137,7 +1137,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("저장하지 못했습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_ChangedWhileTheDialogIsOpen_DoesNotImport()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1157,7 +1157,7 @@ public class AutoSaveTests : IDisposable
 
     // ---- 저장된 근무표 보기 --------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task SavedRoster_IsCheckedWithEveryNonLeaderAllowedToWorkNights_WhateverTheSelection()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1174,7 +1174,7 @@ public class AutoSaveTests : IDisposable
         Assert.All(vm.RosterRows.SelectMany(r => r.Cells), cell => Assert.False(cell.HasWarning));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ShownRoster_IsCheckedAgainstTheCurrentTeams_SoAnEmptyTeamShowsAsAnIssue()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1194,7 +1194,7 @@ public class AutoSaveTests : IDisposable
         var staff = _db.GetAllStaff();
         _db.ReplaceSavedSchedule(today.Year, today.Month, staff.ToDictionary(s => s.Id, s => new Dictionary<int, string> { [1] = ShiftCodes.Day }));
 
-        var restarted = new RosterViewModel(_db);
+        var restarted = new RosterViewModel(_db, TestRosters.Generate);
 
         Assert.True(restarted.HasRoster);
         Assert.Equal($"{today.Year}년 {today.Month}월 근무표", restarted.RosterTitle);
@@ -1207,7 +1207,7 @@ public class AutoSaveTests : IDisposable
     public void PageChangesAndReload_ShowTheSavedRosterOfTheMonth()
     {
         _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();
@@ -1229,7 +1229,7 @@ public class AutoSaveTests : IDisposable
     public void WantedOffEnteredAfterwards_ContradictingTheSavedRoster_ShowsInThePanel()
     {
         _db.ReplaceSavedSchedule(Year, Month, TestRosters.Solved(Month).Assignments);
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         var roster = main.RosterVm;
         roster.SelectedYear = Year;
         roster.SelectedMonth = Month;
@@ -1251,7 +1251,7 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public void NightChoices_SurviveReloadsForStaffWhoStillExist()
     {
-        var vm = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = Month };
+        var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = Month };
         var general = vm.StaffList.Where(s => s.Role != NurseRole.Leader).ToList();
         vm.SetNightChoice(general[0].Id, false);
         vm.SetNightChoice(general[1].Id, false);
@@ -1271,7 +1271,7 @@ public class AutoSaveTests : IDisposable
     private static readonly string[] AprilEndsThatMayContinues =
         ["ODOMDDD", "NNNOOEO", "OODDEOO", "DOENOOE", "EEOENNN", "DDDDODO", "MEOOENN", "OOEEOEE", "EONNNOO", "NNOODOD"];
 
-    [Fact]
+    [UiFact]
     public async Task Carryover_UsesAMonthThatWasSavedAutomatically()
     {
         var generator = new ControlledGenerator { Result = TestRosters.SolvedEndingWith(4, AprilEndsThatMayContinues) };
@@ -1289,7 +1289,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains(carryover.Values, c => c.ConsecutiveWorkDaysAtMonthEnd > 0 || c.OffDaysAfterLastNightAtMonthEnd > 0);
 
         // 실제 솔버가 4월 저장본을 이어받아 5월을 만든다. 규칙 검사기도 같은 이월로 위반이 없다고 본다.
-        var may = new RosterViewModel(_db) { SelectedYear = Year, SelectedMonth = Month, RandomSeed = 42 };
+        var may = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = Month, RandomSeed = 42 };
         await Within(TestRosters.GenerateAsync(may));
 
         Assert.True(may.HasRoster);
@@ -1348,7 +1348,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.IsBusy);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ImportSaveFailureOfAnyKind_NeverEscapesTheCommand()
     {
         using var db = TestRosters.OpenFailing(Path.Combine(_directory, "failing_import.db"), out var failing);
@@ -1365,7 +1365,7 @@ public class AutoSaveTests : IDisposable
         Assert.False(db.HasSavedSchedule(Year, Month));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_JanuaryNamesDecemberOfThePreviousYear()
     {
         var vm = NewVm(new ControlledGenerator(), month: 1);
@@ -1377,7 +1377,7 @@ public class AutoSaveTests : IDisposable
         await Within(generation, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_DialogWarnsAboutReplacingOnlyForAMonthThatHasARoster()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1391,7 +1391,7 @@ public class AutoSaveTests : IDisposable
         await Within(generation, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_WhenNextMonthIsNotGuaranteed_SavesAndTellsTheUser()
     {
         var gen = new ControlledGenerator { Result = TestRosters.Solved(Month) };
@@ -1405,7 +1405,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("6월 1~5일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다.", vm.Toast.Text);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ErrorObjectFromTheEngine_ShowsItsTextAndKeepsTheCausesAndTheSavedRoster()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -1434,7 +1434,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(["- 원인"], vm.Panel.FailureCauses);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_EverythingChangedWhileRunning_NamesEachChange()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -1448,7 +1448,7 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "희망 휴무, 추가 밤 근무자 선택이 바뀌어", worker);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ChangeWhileRunning_WithoutASavedRoster_SavesNothingAndDoesNotMentionOne()
     {
         var gen = new ControlledGenerator();
@@ -1469,7 +1469,7 @@ public class AutoSaveTests : IDisposable
         Assert.Empty(vm.RosterRows);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ChangeWhileRunning_ForgetsAnEarlierFailure()
     {
         var gen = new ControlledGenerator { Result = Infeasible() };
@@ -1490,7 +1490,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamRenamedAndWantedOffChangedWhileRunning_DiscardsForTheWantedOffAndShowsTheNewName()
     {
         var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
@@ -1507,7 +1507,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains(vm.StaffList, s => s.TeamId == 1 && s.TeamDisplayName == "내과");
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_WantedOffOfAnotherMonthBeyondTheLookaheadChangedWhileRunning_StillSaves()
     {
         var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
@@ -1520,7 +1520,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(Cells(Alternative()), Saved());
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ResultBreakingAHardRule_WithoutASavedRoster_SavesNothing()
     {
         var broken = Alternative();
@@ -1537,7 +1537,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("저장하지 않았습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ResultThatWorksAWantedOffDay_IsNotSaved()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -1552,7 +1552,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("저장하지 않았습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_ResultWithNightsForSomeoneNotChosen_IsNotSaved()
     {
         var gen = new ControlledGenerator { Result = Alternative() };
@@ -1567,7 +1567,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains("추가 밤 근무자로 선택하지 않은", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamAddedWhileTheDialogIsOpen_SaysTheInputChangedAndDoesNotStart()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();
@@ -1586,7 +1586,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains(vm.Teams, t => t.Name == "셋째팀");
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_StaffChangedWhileTheDialogIsOpen_DoesNotMentionTeams()
     {
         var gen = new ControlledGenerator();
@@ -1602,7 +1602,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(0, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generate_TeamRenamedWhileTheDialogIsOpen_ShowsTheNewName()
     {
         var (vm, gen, _) = await WithSavedRosterAsync();
@@ -1618,7 +1618,7 @@ public class AutoSaveTests : IDisposable
         Assert.Contains(vm.StaffList, s => s.TeamId == 2 && s.TeamDisplayName == "외과");
     }
 
-    [Fact]
+    [UiFact]
     public async Task ReloadRequestedWhileADialogIsOpen_IsDoneWhenItIsAnswered()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1639,7 +1639,7 @@ public class AutoSaveTests : IDisposable
         Assert.NotEqual(old, Saved()); // 지운 직원의 칸은 저장소에서도 사라졌다.
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_FinishedWhileAnotherDialogIsOpen_TellsTheUserAndKeepsTheRoster()
     {
         var (saved, _, old) = await WithSavedRosterAsync();
@@ -1660,7 +1660,7 @@ public class AutoSaveTests : IDisposable
         await question;
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_Dialog_NamesWhatTheFileWillNotBring()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1680,7 +1680,7 @@ public class AutoSaveTests : IDisposable
         await Within(importing, vm);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_Dialog_HasNoNotesWhenTheFileIsReadAsIs()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1707,7 +1707,7 @@ public class AutoSaveTests : IDisposable
         return path;
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_TeamAddedWhileTheDialogIsOpen_DoesNotImport()
     {
         var (vm, _, old) = await WithSavedRosterAsync();
@@ -1723,7 +1723,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(vm.HasError);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Import_TeamRenamedWhileTheDialogIsOpen_StillImportsAndShowsTheNewName()
     {
         var (vm, _, _) = await WithSavedRosterAsync();
@@ -1739,7 +1739,7 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(["내과", "2팀"], vm.Teams.Select(t => t.Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task ImportedRoster_IsCheckedWithEveryNonLeaderAllowedToWorkNights()
     {
         var vm = NewVm(new ControlledGenerator());
@@ -1756,7 +1756,7 @@ public class AutoSaveTests : IDisposable
         Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == "추가 밤 근무자 외 밤 근무 금지");
     }
 
-    [Fact]
+    [UiFact]
     public async Task Failure_IsStillShownAfterReturningFromAnotherPage()
     {
         var (vm, gen, _) = await WithSavedRosterAsync();
@@ -1764,7 +1764,7 @@ public class AutoSaveTests : IDisposable
         await Within(TestRosters.GenerateAsync(vm), vm);
         Assert.True(vm.Panel.HasFailure);
 
-        var main = new MainViewModel(() => { }, _db);
+        var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);
         main.RosterVm.SelectedYear = Year;
         main.RosterVm.SelectedMonth = Month;
         main.RosterVm.LoadSavedSchedule();

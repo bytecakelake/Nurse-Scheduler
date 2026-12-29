@@ -170,7 +170,7 @@ public class ExportSafetyTests : IDisposable
 
     // ---- 화면: 내보내기 --------------------------------------------------------------------------------------------
 
-    [Fact]
+    [UiFact]
     public async Task Export_OverAnExistingFile_AsksFirst_AndRefusalKeepsEveryByte()
     {
         var (vm, _) = await WithRosterAsync();
@@ -187,7 +187,7 @@ public class ExportSafetyTests : IDisposable
         Assert.DoesNotContain(".tmp", string.Concat(Directory.GetFiles(_directory)));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_OverAnExistingFile_ExplicitAcceptReplacesItWithAReadableWorkbook()
     {
         var (vm, _) = await WithRosterAsync();
@@ -205,7 +205,7 @@ public class ExportSafetyTests : IDisposable
         Assert.DoesNotContain(".tmp", string.Concat(Directory.GetFiles(_directory)));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_ToANewPath_NeedsNoQuestion()
     {
         var (vm, _) = await WithRosterAsync();
@@ -217,7 +217,7 @@ public class ExportSafetyTests : IDisposable
         Assert.Equal("파일로 내보냈습니다", vm.StatusMessage);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_FileCreatedAfterTheCheck_IsNotReplacedWithoutAsking()
     {
         var excel = new LateCreatingService(Precious);
@@ -234,7 +234,7 @@ public class ExportSafetyTests : IDisposable
         Assert.DoesNotContain(".tmp", string.Concat(Directory.GetFiles(_directory)));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_FileCreatedAfterTheCheck_ExplicitAcceptReplacesIt()
     {
         var excel = new LateCreatingService(Precious);
@@ -250,7 +250,7 @@ public class ExportSafetyTests : IDisposable
         Assert.Contains(Sheet(DefaultPath), row => row.Contains(_db.GetAllStaff()[0].Name));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_WriteFailure_ShowsTheErrorAndKeepsWhatIsThere()
     {
         var (vm, _) = await WithRosterAsync();
@@ -268,7 +268,7 @@ public class ExportSafetyTests : IDisposable
         Assert.DoesNotContain(".tmp", Directory.GetFiles(_directory).Concat(Directory.GetFiles(DefaultPath)).Select(Path.GetFileName).Aggregate("", (a, b) => a + b));
     }
 
-    [Fact]
+    [UiFact]
     public async Task Export_MissingFolder_ShowsTheErrorAndCreatesNothing()
     {
         var (vm, _) = await WithRosterAsync();
@@ -297,7 +297,7 @@ public class ExportSafetyTests : IDisposable
         return (vm, gen, generation, setup);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportFirst_WriteFailure_KeepsTheErrorOnScreenUntilConfirmed()
     {
         Directory.CreateDirectory(DefaultPath);
@@ -321,7 +321,7 @@ public class ExportSafetyTests : IDisposable
         Assert.Equal(calls, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportFirst_Cancel_ReturnsToTheDialogWithoutExportingOrGenerating()
     {
         var (vm, gen, generation, _) = await StartExportFirstAsync();
@@ -340,7 +340,7 @@ public class ExportSafetyTests : IDisposable
         Assert.Equal(calls, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportFirst_RefusedOverwrite_ReturnsToTheDialogWithoutGenerating()
     {
         File.WriteAllBytes(DefaultPath, Precious);
@@ -361,7 +361,7 @@ public class ExportSafetyTests : IDisposable
         Assert.Equal(calls, gen.Calls);
     }
 
-    [Fact]
+    [UiFact]
     public async Task ExportFirst_Success_ReturnsToTheDialog_AndTheSavedRosterIsUntouched()
     {
         var (vm, gen, generation, _) = await StartExportFirstAsync();

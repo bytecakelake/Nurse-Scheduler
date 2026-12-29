@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -66,14 +67,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     /// <param name="log">진단 로그. 없으면 아무것도 남기지 않는다.</param>
     /// <param name="folderOpener">폴더를 여는 방법. 없으면 운영체제의 파일 관리 프로그램.</param>
-    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null)
+    /// <param name="generate">근무표를 만드는 동작. 없으면 CP-SAT 엔진. 테스트가 솔버 대신 정해 둔 결과를 돌려주려고 바꿔 끼운다.</param>
+    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null, Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult>? generate = null)
     {
         _databaseService = databaseService;
         Prompt = new PromptViewModel(Dialog);
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log, Toast);
         SettingsVm = new SettingsViewModel(_databaseService, log);
-        RosterVm = new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast);
+        RosterVm = generate is null
+            ? new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast)
+            : new RosterViewModel(_databaseService, generate, dialog: Dialog, log: log, settings: SettingsVm, toast: Toast);
         RosterVm.NavigationRequested += target =>
         {
             if (target == RosterNavigation.Staff)

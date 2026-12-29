@@ -188,7 +188,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Contains("diagnostic.log", names);
     }
 
-    [Fact]
+    [UiFact]
     public async Task TwoWritersOnOneFolderLoseNothingAndNeverMixLines()
     {
         // 상대가 파일을 잡고 있어 열지 못하면 정해진 횟수만 다시 시도하고 버리는 것이 로그의 약속이다.
@@ -234,7 +234,7 @@ public sealed class DiagnosticLogTests : IDisposable
         }
     }
 
-    [Fact]
+    [UiFact]
     public async Task TwoWritersWithRollingKeepIntactLinesOnly()
     {
         using var a = Open(maxFileBytes: 1500, maxTotalBytes: 6000);
@@ -711,7 +711,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Contains(" staff=3 ", line);
     }
 
-    [Fact]
+    [UiFact]
     public async Task Generation_ViewModelRecordsTheSummaryAndShownErrors()
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "vm.db");
@@ -736,7 +736,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.DoesNotContain(vm.StatusMessage, AllText());
     }
 
-    [Fact]
+    [UiFact]
     public async Task StaffScreen_ShownErrorsAreRecordedToo()
     {
         string dbPath = Path.Combine(Path.GetDirectoryName(_folder)!, "staff.db");
@@ -774,7 +774,7 @@ public sealed class DiagnosticLogTests : IDisposable
         public void ApplyAfterExit(UpdateInfo update) => throw error;
     }
 
-    [Fact]
+    [UiFact]
     public async Task UpdateCheckFailure_IsRecordedWithoutItsMessage_AndStaysQuiet()
     {
         using var log = Open();
@@ -980,7 +980,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.True(log.Flush());
     }
 
-    [Fact]
+    [UiFact]
     public async Task ImportedRoster_IsRecordedWithCountsOnly()
     {
         string root = Path.GetDirectoryName(_folder)!;
