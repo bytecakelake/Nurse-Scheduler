@@ -791,6 +791,178 @@ public class AutoSaveTests : IDisposable
         Assert.DoesNotContain("저장했습니다", vm.Toast.Text);
     }
 
+    private void WriteCompetingMay(DatabaseService other) => other.ReplaceSavedSchedule(Year, Month,
+        other.GetAllStaff().ToDictionary(s => s.Id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Evening)),
+        new SavedRosterInfoEntity { Origin = RosterOrigin.Imported, MadeOn = "other-instance" });
+
+    private void AssertCompetingMaySurvived(RosterViewModel vm)
+    {
+        Assert.Equal("other-instance", _db.GetSavedRosterInfo(Year, Month)?.MadeOn);
+        Assert.NotEmpty(Saved());
+        Assert.All(Saved(), cell => Assert.Equal(ShiftCodes.Evening, cell.Code));
+        Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task ConcurrentMonth_GenerationSetupDoesNotAuthorizeLaterSave(bool existing, bool cancel)
+    {
+        using var other = new DatabaseService(_dbPath);
+        if (existing) _db.ReplaceSavedSchedule(Year, Month, Alternative().Assignments);
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Equal(existing, setup.Replaces);
+        WriteCompetingMay(other);
+        if (cancel) setup.Cancel(); else setup.Start();
+        await Within(flow, vm);
+        AssertCompetingMaySurvived(vm);
+        Assert.Equal(0, gen.Calls);
+        if (!cancel) Assert.Contains("다른", vm.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ConcurrentMonth_ImportPreviewDoesNotAuthorizeLaterSave(bool existing, bool cancel)
+    {
+        using var other = new DatabaseService(_dbPath);
+        if (existing) _db.ReplaceSavedSchedule(Year, Month, Alternative().Assignments);
+        var vm = NewVm(new ControlledGenerator());
+        await Within(TestRosters.ImportAsync(vm, ExportedAlternative(), !cancel, dialog =>
+        {
+            Assert.Equal(existing, dialog.Replaces);
+            WriteCompetingMay(other);
+        }), vm);
+        AssertCompetingMaySurvived(vm);
+        if (!cancel)
+        {
+            Assert.Equal(Saved(), Shown(vm));
+            Assert.Contains("다른", vm.StatusMessage);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentMonth_DuringGenerationOrBeforeRetryDoesNotReplaceOtherWriter(bool retry)
+    {
+        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
+        if (retry)
+        {
+            MakeSavingFailAtDay20();
+            gen.Let();
+            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+            FixSaving();
+        }
+        WriteCompetingMay(other);
+        if (retry) ((SaveFailedDialogViewModel)vm.Dialog.Current!).Buttons[1].Invoke(); else gen.Let();
+        await Within(generation, vm);
+        AssertCompetingMaySurvived(vm);
+        Assert.Equal(Saved(), Shown(vm));
+        Assert.Contains("다른", vm.StatusMessage);
+        Assert.False(vm.HasKeptResult);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentMonth_ChangedAprilCannotMakeAHardInvalidMayOnFirstSaveOrRetry(bool retry)
+    {
+        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
+        if (retry)
+        {
+            MakeSavingFailAtDay20();
+            gen.Let();
+            await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+            FixSaving();
+        }
+        var candidate = gen.Result!;
+        var worker = Cells(candidate).First(c => c.Day == 1 && ShiftCodes.IsWorking(c.Code)).Staff;
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = Enumerable.Range(27, 4).ToDictionary(d => d, _ => ShiftCodes.Day) });
+        var request = gen.LastRequest!;
+        Assert.Contains(RosterValidator.ValidateRoster(Year, Month, request.StaffMembers, candidate.Assignments,
+            request.WantedRequests, request.LeaderNightDelegates, other.GetCarryover(Year, Month, request.StaffMembers), request.Teams),
+            w => w.IsHardViolation && w.StaffMemberId == worker);
+        if (retry) ((SaveFailedDialogViewModel)vm.Dialog.Current!).Buttons[1].Invoke(); else gen.Let();
+        await Within(generation, vm);
+        Assert.Equal(old, Saved());
+        Assert.Equal(old, Shown(vm));
+        Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
+        Assert.True(vm.HasError);
+        Assert.False(vm.HasKeptResult);
+    }
+
+    [Fact]
+    public async Task ConcurrentMonth_ExportFirstCannotAuthorizeANewerRosterOnReturn()
+    {
+        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, _) = await WithSavedRosterAsync();
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.ExportFirstCommand.Execute(null);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ExportDialogViewModel);
+        WriteCompetingMay(other);
+        ((ExportDialogViewModel)vm.Dialog.Current!).Cancel();
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is GenerateDialogViewModel or NoticeDialogViewModel);
+        if (vm.Dialog.Current is GenerateDialogViewModel again) again.Start();
+        await Within(flow, vm);
+        AssertCompetingMaySurvived(vm);
+        Assert.Equal(1, gen.Calls); // 처음 저장한 근무표만 만들었다.
+        Assert.Contains("다른", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task ConcurrentMonth_PreviousMonthImportConflictRemainsVisibleAndMayIsStillSelected()
+    {
+        using var other = new DatabaseService(_dbPath);
+        var vm = NewVm(new ControlledGenerator());
+        string path = Path.Combine(_directory, "april.xlsx");
+        new RosterExcelService().ExportScheduleToExcel(path, Year, 4, _db.GetAllStaff(), TestRosters.Solved(4).Assignments);
+        vm.PickImportFile = () => Task.FromResult<string?>(path);
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.FixCommand.Execute(setup.Checks.Single(c => c.Fix == GenerateChoice.ImportPrevious));
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel);
+        other.ReplaceSavedSchedule(Year, 4, new() { [1] = new() { [30] = ShiftCodes.Day } });
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel);
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.Contains("4월", notice.Message);
+        await Task.Yield();
+        Assert.Same(notice, vm.Dialog.Current);
+        notice.Cancel();
+        (await TestRosters.SetupDialogAsync(vm)).Cancel();
+        await Within(flow, vm);
+        Assert.Equal(ShiftCodes.Day, Assert.Single(_db.GetSavedSchedule(Year, 4)).ShiftCode);
+        Assert.Empty(Saved());
+        Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
+    }
+
+    [Fact]
+    public async Task ConcurrentMonth_RetryRefusesChangedCarryoverEvenWhenMayWouldStillBeValid()
+    {
+        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+        MakeSavingFailAtDay20();
+        gen.Let();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        FixSaving();
+        var worker = Cells(gen.Result!).First(c => c.Day == 1 && ShiftCodes.IsOff(c.Code)).Staff;
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Day } });
+        ((SaveFailedDialogViewModel)vm.Dialog.Current!).Buttons[1].Invoke();
+        await Within(flow, vm);
+        Assert.Equal(old, Saved());
+        Assert.Contains("전월", vm.StatusMessage);
+        Assert.False(vm.HasKeptResult);
+    }
+
     // ---- 불러오기 ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -1028,14 +1200,15 @@ public class AutoSaveTests : IDisposable
         public Exception? SaveFailure { get; set; }
         public bool FailReadingTargetMonth { get; set; }
 
-        public override void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
+        public override AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+            SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
         {
             if (SaveFailure is not null)
             {
                 throw SaveFailure;
             }
 
-            base.ReplaceSavedSchedule(year, month, assignments, info);
+            return base.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate);
         }
 
         public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>

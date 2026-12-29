@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
+using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 
@@ -53,13 +54,26 @@ public partial class RosterViewModel
         }
     }
 
+    /// <summary>내보내기 흐름의 끝. 먼저 내보내기가 만들기로 돌아갈 때 오류를 놓치지 않으려고 알려 준다.</summary>
+    private enum ExportOutcome
+    {
+        /// <summary>파일을 썼다.</summary>
+        Exported,
+
+        /// <summary>사용자가 대화상자를 취소했거나 덮어쓰기를 거절해 아무것도 쓰지 않았다.</summary>
+        Cancelled,
+
+        /// <summary>쓰지 못했다. 이유는 확인 대화상자나 알림으로 이미 보였다.</summary>
+        Failed,
+    }
+
     // 내보내기 대화상자를 띄우고, 내보내기를 누르면 파일을 쓴다. 쓴 뒤에는 파일과 폴더를 열 수 있는 알림을 보인다.
-    private async Task ExportFlowAsync()
+    private async Task<ExportOutcome> ExportFlowAsync()
     {
         if (RosterRows.Count == 0)
         {
             ShowError(FileErrors.ExportEmpty());
-            return;
+            return ExportOutcome.Failed;
         }
 
         var palette = Colors.Palette;
@@ -72,14 +86,70 @@ public partial class RosterViewModel
         Dialog.Show(dialog);
         var choice = await dialog.Result;
         Dialog.Close(dialog);
-        if (choice == ExportChoice.Export)
+        return choice == ExportChoice.Export ? await WriteExportAsync(dialog.Path) : ExportOutcome.Cancelled;
+    }
+
+    // 이미 있는 파일은 사용자가 덮어쓰기를 고를 때만 바꾼다. 묻고 난 뒤에 생긴 파일도 같다(서비스가 있으면 쓰지 않고 알려 준다).
+    private async Task<ExportOutcome> WriteExportAsync(string path)
+    {
+        var mode = ExportWriteMode.CreateNew;
+        if (File.Exists(path))
         {
-            ExportToExcel(dialog.Path);
+            if (!await ConfirmReplaceExportAsync(path))
+            {
+                return ExportOutcome.Cancelled;
+            }
+
+            mode = ExportWriteMode.Replace;
+        }
+
+        while (true)
+        {
+            try
+            {
+                return WriteExport(path, mode);
+            }
+            catch (ExportTargetExistsException)
+            {
+                if (!await ConfirmReplaceExportAsync(path))
+                {
+                    return ExportOutcome.Cancelled;
+                }
+
+                mode = ExportWriteMode.Replace;
+            }
         }
     }
 
-    [RelayCommand]
-    private void ExportToExcel(string? targetPath = null)
+    private Task<bool> ConfirmReplaceExportAsync(string path) =>
+        new PromptViewModel(Dialog).AskAsync(
+            "같은 이름의 파일이 있습니다",
+            $"{Path.GetFileName(path)} 파일이 이미 있습니다.\n덮어쓰면 그 파일의 내용은 사라지고 지금 근무표로 바뀝니다.\n저장할 곳: {path}",
+            "덮어쓰기");
+
+    // 파일을 쓰고 알린다. 쓰지 못하면 이유를 알리고 기존 파일은 그대로 둔다. 이미 있는 파일을 mode가 허락하지 않으면 던진다.
+    private ExportOutcome WriteExport(string path, ExportWriteMode mode)
+    {
+        try
+        {
+            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, RosterRows.Select(row => row.Staff).ToList(), CurrentAssignments(), Colors.Palette, mode);
+        }
+        catch (ExportTargetExistsException)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowError(FileErrors.ExportWriteFailed(path, e));
+            return ExportOutcome.Failed;
+        }
+
+        Announce("파일로 내보냈습니다", false, ("파일 열기", () => OpenPath(path)), ("폴더 열기", () => OpenPath(Path.GetDirectoryName(Path.GetFullPath(path)) ?? path)));
+        return ExportOutcome.Exported;
+    }
+
+    /// <summary>화면에 보이는 근무표를 그 경로에 내보낸다. 이미 있는 파일은 바꾸지 않고 <see cref="ExportTargetExistsException"/>을 던진다.</summary>
+    public void ExportScheduleToExcel(string targetPath)
     {
         if (RosterRows.Count == 0)
         {
@@ -87,24 +157,17 @@ public partial class RosterViewModel
             return;
         }
 
-        string path = targetPath ?? Path.Combine(ExportFolder, SuggestedExportName);
-
-        try
-        {
-            _excelService.ExportScheduleToExcel(path, ShownYear, ShownMonth, RosterRows.Select(row => row.Staff).ToList(), CurrentAssignments(), Colors.Palette);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            ShowError(FileErrors.ExportWriteFailed(path, e));
-            return;
-        }
-
-        Announce("파일로 내보냈습니다", false, ("파일 열기", () => OpenPath(path)), ("폴더 열기", () => OpenPath(Path.GetDirectoryName(Path.GetFullPath(path)) ?? path)));
+        WriteExport(targetPath, ExportWriteMode.CreateNew);
     }
 
-    public void ExportScheduleToExcel(string targetPath)
+    // 방금 띄운 오류 확인 대화상자가 있으면 사용자가 확인할 때까지 기다린다. 닫는 것은 그 대화상자를 띄운 쪽(CloseNoticeAsync)이 한다.
+    private async Task AcknowledgeNoticeAsync()
     {
-        ExportToExcel(targetPath);
+        if (Dialog.Current is NoticeDialogViewModel notice)
+        {
+            await notice.Result;
+            Dialog.Close(notice);
+        }
     }
 
     // 운영체제로 파일이나 폴더를 연다. 열지 못하면 오류로 알린다.
@@ -244,8 +307,8 @@ public partial class RosterViewModel
                 return;
             }
 
-            bool replaces = _databaseService.HasSavedSchedule(year, month);
-            var dialog = new ImportDialogViewModel(month, Path.GetFileName(filePath), $"직원 {result.Assignments.Count}명의 근무를 읽었습니다", notes, replaces, PickImportFile is not null);
+            var expected = _databaseService.GetRosterRevision(year, month);
+            var dialog = new ImportDialogViewModel(month, Path.GetFileName(filePath), $"직원 {result.Assignments.Count}명의 근무를 읽었습니다", notes, expected.Count != 0, PickImportFile is not null);
             Dialog.Show(dialog);
             var choice = await dialog.Result;
             Dialog.Close(dialog);
@@ -270,13 +333,13 @@ public partial class RosterViewModel
                 return;
             }
 
-            SaveImported(result, year, month, staff, teams);
+            SaveImported(result, year, month, staff, teams, expected);
             return;
         }
     }
 
     // 읽은 근무표를 그 달의 근무표로 저장한다. 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일도 경고와 함께 저장한다.
-    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> staff, List<TeamEntity> teams)
+    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> staff, List<TeamEntity> teams, DatabaseService.RosterRevision expected)
     {
         bool shown = (year, month) == (SelectedYear, SelectedMonth);
         var assignments = result.Assignments;
@@ -293,7 +356,7 @@ public partial class RosterViewModel
             StopReason = ScheduleStopReason.None,
             Fingerprint = RosterFingerprint.Compute(year, month, staff, teams),
         };
-        var error = SaveRoster(year, month, assignments, info);
+        var error = SaveRoster(year, month, assignments, info, expected);
         if (error is not null)
         {
             RestoreAfterFailedSave(year, month);

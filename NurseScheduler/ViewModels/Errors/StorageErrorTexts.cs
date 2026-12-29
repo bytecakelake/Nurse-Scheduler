@@ -10,6 +10,8 @@ public static class StorageErrorTexts
     {
         StorageErrors.SaveRosterFailedCode =>
             $"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{Shown((StorageErrors.ShownAfterSaveFailure)error.Screen["shown"])} (원인: {error.Cause?.Message})",
+        StorageErrors.RosterChangedCode =>
+            $"다른 곳에서 {error.Screen["year"]}년 {error.Screen["month"]}월 근무표가 바뀌어 저장하지 않았습니다. 현재 근무표를 확인한 뒤 다시 시도해 주세요.",
         StorageErrors.DeleteStaffFailedCode =>
             $"'{error.Screen["staffName"]}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {error.Cause?.Message})",
         _ => null,

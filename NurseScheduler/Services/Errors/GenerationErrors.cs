@@ -27,6 +27,7 @@ public static class GenerationErrors
         WantedOffs = 2,
         NightDelegates = 4,
         Teams = 8,
+        Carryover = 16,
     }
 
     /// <summary>솔버를 부르기 전에 만들기 설정의 범위를 확인해 막았다. 어느 설정이 틀렸는지는 원인 목록에 따로 담긴다.</summary>

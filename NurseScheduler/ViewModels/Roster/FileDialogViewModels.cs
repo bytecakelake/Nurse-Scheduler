@@ -19,7 +19,8 @@ public enum ExportChoice
 }
 
 /// <summary>
-/// 내보내기 대화상자. 앞쪽 직원 몇 줄을 미리 보이고 저장할 곳을 알린다. 파일은 내보내기를 눌러야 쓴다.
+/// 내보내기 대화상자. 앞쪽 직원 몇 줄을 미리 보이고 저장할 곳을 알린다. 파일은 내보내기를 눌러야 쓰며,
+/// 같은 이름의 파일이 이미 있으면 흐름이 따로 덮어쓸지 묻는다(묻기 전에는 그 파일을 바꾸지 않는다).
 /// </summary>
 public sealed partial class ExportDialogViewModel : DialogContent<ExportChoice>
 {
@@ -92,8 +93,15 @@ public sealed class ImportDialogViewModel : DialogContent<ImportChoice>
         ReplaceText = replaces ? $"지금 있는 {month}월 근무표가 삭제되고 파일의 내용으로 바뀝니다." : string.Empty;
         Replaces = replaces;
         CanPickOtherFile = canPickOtherFile;
-        Buttons.Add(new DialogButton("취소", DialogButtonKind.Normal, () => Complete(ImportChoice.Cancel)));
+        var cancel = new DialogButton("취소", DialogButtonKind.Normal, () => Complete(ImportChoice.Cancel));
+        Buttons.Add(cancel);
         Buttons.Add(new DialogButton("불러와서 저장", DialogButtonKind.Primary, () => Complete(ImportChoice.Save)));
+
+        // 저장된 근무표가 파일 내용으로 바뀌는 불러오기는 열자마자 Enter를 눌러도 바꾸지 않는다. 없는 달이면 주요 버튼이 기본이다.
+        if (replaces)
+        {
+            InitialFocus = cancel;
+        }
     }
 
     protected override ImportChoice CancelResult => ImportChoice.Cancel;
