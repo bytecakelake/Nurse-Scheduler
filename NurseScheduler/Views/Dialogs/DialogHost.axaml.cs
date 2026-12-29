@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -22,6 +23,7 @@ public partial class DialogHost : UserControl
                 {
                     if (e.PropertyName == nameof(DialogHostViewModel.Current))
                     {
+                        WatchButtons(host.Current);
                         FocusInitialButton();
                     }
                 };
@@ -42,6 +44,23 @@ public partial class DialogHost : UserControl
             }, DispatcherPriority.Loaded);
         }
     }
+
+    private DialogContent? _watched;
+
+    /// <summary>같은 내용이 버튼을 바꿔 끼우면(저장 실패의 닫기 질문) 포커스가 있던 버튼이 사라지므로 새 버튼으로 옮긴다.</summary>
+    private void WatchButtons(DialogContent? content)
+    {
+        if (ReferenceEquals(_watched, content))
+        {
+            return;
+        }
+
+        _watched?.Buttons.CollectionChanged -= OnButtonsChanged;
+        _watched = content;
+        _watched?.Buttons.CollectionChanged += OnButtonsChanged;
+    }
+
+    private void OnButtonsChanged(object? sender, NotifyCollectionChangedEventArgs e) => FocusInitialButton();
 
     private void EscapeKeyDown(object? sender, KeyEventArgs e)
     {

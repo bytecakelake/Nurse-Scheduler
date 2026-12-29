@@ -156,6 +156,46 @@ internal static class TestRosters
         Seed = source.Seed,
     };
 
+    // 대답을 기다리는 대화상자가 이만큼 그대로이면 아무도 대답하지 않는 것으로 본다. 계산이 느린 것과 상관없다: 계산 중 대화상자는 대답을 기다리는 것이 아니다.
+    private static readonly TimeSpan Unanswered = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 흐름이 끝나기를 기다린다. 대답이 필요한 대화상자가 떠 있는데 아무도 대답하지 않으면 5분을 기다리지 않고
+    /// 어느 대화상자인지 밝히며 실패한다. 계산하는 중에는 얼마든지 기다린다.
+    /// </summary>
+    public static async Task Within(Task task, RosterViewModel? vm = null)
+    {
+        var overall = Stopwatch.StartNew();
+        object? seen = null;
+        var since = Stopwatch.StartNew();
+        while (!task.IsCompleted)
+        {
+            Assert.True(overall.Elapsed < TimeSpan.FromMinutes(5), "흐름이 5분 안에 끝나지 않았습니다.");
+            var current = vm?.Dialog.Current;
+            if (current is null or RunningDialogViewModel || !ReferenceEquals(current, seen))
+            {
+                seen = current is RunningDialogViewModel ? null : current;
+                since.Restart();
+            }
+            else if (since.Elapsed > Unanswered)
+            {
+                Assert.Fail($"{current.GetType().Name} 대화상자가 떠 있는데 시험이 대답하지 않았습니다(제목: {current.Title}).");
+            }
+
+            await Task.WhenAny(task, Task.Delay(20));
+        }
+
+        await task;
+    }
+
+    /// <summary>저장이나 읽기를 정한 대로 실패시키는 데이터베이스를 열고 직원을 채운다.</summary>
+    public static DatabaseService OpenFailing(string path, out AutoSaveTests.FailingDatabase failing)
+    {
+        failing = new AutoSaveTests.FailingDatabase(path);
+        AddStaffTo(failing);
+        return failing;
+    }
+
     public static async Task WaitUntil(Func<bool> condition)
     {
         var timer = Stopwatch.StartNew();
@@ -181,6 +221,7 @@ internal static class TestRosters
     {
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await SetupDialogAsync(vm);
+        Assert.True(setup.CanStart, "생성하기 대화상자가 시작을 막고 있습니다: " + string.Join(" / ", setup.Checks.Where(c => c.IsBlocking).Select(c => $"{c.Title}: {c.Detail}")));
         setup.Start();
         await FinishAsync(vm, running);
     }
@@ -241,12 +282,17 @@ internal static class TestRosters
     /// 파일을 불러온다. 읽은 내용을 보이는 대화상자가 뜨면 <paramref name="accept"/>로 대답한다.
     /// 파일을 읽지 못해 대화상자가 뜨지 않으면 그대로 끝난다.
     /// </summary>
-    public static async Task ImportAsync(RosterViewModel vm, string path, bool accept = true)
+    public static async Task ImportAsync(RosterViewModel vm, string path, bool accept = true, Action<ImportDialogViewModel>? inspect = null)
     {
-        var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await FinishImportAsync(vm, vm.ImportFromExcelCommand.ExecuteAsync(path), accept, inspect);
+    }
+
+    public static async Task FinishImportAsync(RosterViewModel vm, Task running, bool accept = true, Action<ImportDialogViewModel>? inspect = null)
+    {
         await WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel);
         if (vm.Dialog.Current is ImportDialogViewModel dialog)
         {
+            inspect?.Invoke(dialog);
             if (accept)
             {
                 dialog.Save();

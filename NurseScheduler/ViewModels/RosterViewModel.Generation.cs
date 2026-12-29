@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
+using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
@@ -51,15 +52,15 @@ public partial class RosterViewModel
     private async Task RunGenerationFlowAsync()
     {
         // 물을 때의 달과 직원을 적어 두고, 시작을 누른 뒤 바뀌었으면 만들지 않고 알린다. 직원은 그 달에 일하는 사람만이다.
+        int year = SelectedYear;
+        int month = SelectedMonth;
+        var expected = _databaseService.GetRosterRevision(year, month);
+        if (expected.Count != 0) LoadSavedSchedule(); // 먼저 내보내기도 지금 저장된 근무표를 써야 한다.
         while (true)
         {
-            int year = SelectedYear;
-            int month = SelectedMonth;
             var staff = WorkingStaff(year, month);
             var teams = MonthTeams(year, month);
-            bool replaces = _databaseService.HasSavedSchedule(year, month);
-
-            var setup = BuildSetupDialog(year, month, staff, replaces);
+            var setup = BuildSetupDialog(year, month, staff, expected.Count != 0);
             Dialog.Show(setup);
             var choice = await setup.Result;
             switch (choice)
@@ -77,23 +78,36 @@ public partial class RosterViewModel
                     return;
                 case GenerateChoice.ExportFirst:
                     Dialog.Close(setup);
-                    await ExportFlowAsync();
-                    continue;
+                    if (await ExportFlowAsync() == ExportOutcome.Failed)
+                    {
+                        await AcknowledgeNoticeAsync(); // 오류를 확인하기 전에 생성하기 대화상자가 덮지 않는다.
+                    }
+
+                    continue; // 취소하거나 거절해도 만들지 않고 이 대화상자로 돌아온다.
                 case GenerateChoice.ImportPrevious:
                     Dialog.Close(setup);
                     await ImportPreviousFlowAsync(year, month);
+                    await AcknowledgeNoticeAsync();
                     continue;
             }
 
             if (!IsUnchanged(year, month, staff, teams))
             {
                 Dialog.Close(setup);
-                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, MonthTeams(year, month))));
+                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, SavedMonthTeams(year, month))));
+                return;
+            }
+
+            if (expected != _databaseService.GetRosterRevision(year, month))
+            {
+                Dialog.Close(setup);
+                LoadSavedSchedule();
+                ShowError(StorageErrors.RosterChanged(year, month));
                 return;
             }
 
             OneTimeFairness = setup.Fairness;
-            if (!await RunSolverFlowAsync(year, month, staff))
+            if (!await RunSolverFlowAsync(year, month, staff, expected))
             {
                 return;
             }
@@ -180,7 +194,7 @@ public partial class RosterViewModel
     }
 
     // 계산하고 결과를 처리한다. 생성하기 대화상자를 다시 열어야 하면 true(추가 밤 근무자를 고치러 돌아옴).
-    private async Task<bool> RunSolverFlowAsync(int year, int month, List<StaffMemberEntity> staff)
+    private async Task<bool> RunSolverFlowAsync(int year, int month, List<StaffMemberEntity> staff, DatabaseService.RosterRevision expected)
     {
         _lastFailure = null;
         HasError = false;
@@ -300,7 +314,7 @@ public partial class RosterViewModel
             StopReason = result.StoppedByUser ? ScheduleStopReason.StoppedByUser : result.StopReason,
             Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.MonthTeams),
         };
-        var kept = new KeptResult(request, CurrentAssignments(), info, request.LeaderNightDelegates);
+        var kept = new KeptResult(request, CurrentAssignments(), info, expected);
         string message = $"{month}월 근무표를 만들어 저장했습니다{NextMonthNote(result)}";
         if (await SaveKeptAsync(kept, running, message))
         {
@@ -401,12 +415,46 @@ public partial class RosterViewModel
     }
 
     /// <summary>저장하지 못한 만든 결과. 입력이 바뀌지 않았는지 다시 확인한 뒤에야 다시 저장한다.</summary>
-    private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, HashSet<uint> NightDelegates);
+    private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, DatabaseService.RosterRevision Expected);
+
+    // 저장할 값 자체를 검사한다. 최초 저장과 재시도 모두 저장 트랜잭션의 쓰기 잠금 안에서 현재 이월 등 입력을 읽는다.
+    private AppError? SaveGenerated(KeptResult kept)
+    {
+        var request = kept.Request;
+        return SaveRoster(request.Year, request.Month, kept.Assignments, kept.Info, kept.Expected, () =>
+        {
+            var carryover = _databaseService.GetCarryover(request.Year, request.Month, request.StaffMembers);
+            var changed = ChangedInputSince(request, feasible: true);
+            if (carryover.Any(pair => !request.Carryover.TryGetValue(pair.Key, out var old) ||
+                old.ConsecutiveWorkDaysAtMonthEnd != pair.Value.ConsecutiveWorkDaysAtMonthEnd ||
+                old.ConsecutiveNightsAtMonthEnd != pair.Value.ConsecutiveNightsAtMonthEnd ||
+                old.OffDaysAfterLastNightAtMonthEnd != pair.Value.OffDaysAfterLastNightAtMonthEnd ||
+                !old.Last4DaysShifts.SequenceEqual(pair.Value.Last4DaysShifts)))
+            {
+                changed |= GenerationErrors.ChangedInput.Carryover;
+            }
+
+            if (changed != 0) return GenerationErrors.InputChangedWhileCalculating(changed, kept.Expected.Count != 0);
+            var violations = RosterValidator.ValidateRoster(request.Year, request.Month, request.StaffMembers, kept.Assignments,
+                request.WantedRequests, request.LeaderNightDelegates, carryover, request.Teams)
+                .Where(w => w.IsHardViolation).ToList();
+            return violations.Count == 0 ? null : GenerationErrors.ResultBreaksRules(violations, request.Year, request.Month, kept.Expected.Count != 0);
+        });
+    }
+
+    private bool RefusedGeneratedSave(AppError error, DialogContent shown, KeptResult kept)
+    {
+        if (error.Code == StorageErrors.SaveRosterFailedCode) return false; // 입출력 오류만 같은 결과로 다시 시도할 수 있다.
+        Dialog.Close(shown);
+        RestoreAfterFailedSave(kept.Request.Year, kept.Request.Month);
+        ShowError(error);
+        return true;
+    }
 
     // 결과를 저장한다. 저장하지 못하면 결과를 메모리에 남기고, 이유를 보이며 다시 저장하거나 버리게 한다. 저장했으면 true다.
     private async Task<bool> SaveKeptAsync(KeptResult kept, DialogContent shown, string successMessage)
     {
-        var error = SaveRoster(kept.Request.Year, kept.Request.Month, kept.Assignments, kept.Info);
+        var error = SaveGenerated(kept);
         if (error is null)
         {
             Dialog.Close(shown);
@@ -414,6 +462,8 @@ public partial class RosterViewModel
             Saved?.Invoke();
             return true;
         }
+
+        if (RefusedGeneratedSave(error, shown, kept)) return false;
 
         HasKeptResult = true;
         RestoreAfterFailedSave(kept.Request.Year, kept.Request.Month); // 화면은 저장된 근무표(있다면)로 돌아가고, 만든 결과는 메모리에 있다.
@@ -433,24 +483,17 @@ public partial class RosterViewModel
                     return false;
                 }
 
-                // 다시 저장하기 전에 입력이 그대로인지 확인한다. 그동안 바뀌었으면 결과는 지금 입력으로는 맞지 않는다.
-                var changed = ChangedInputSince(kept.Request, feasible: true);
-                if (changed != 0)
-                {
-                    Dialog.Close(dialog);
-                    DiscardAfterChange(kept.Request, changed);
-                    return false;
-                }
-
-                error = SaveRoster(kept.Request.Year, kept.Request.Month, kept.Assignments, kept.Info);
+                error = SaveGenerated(kept);
                 if (error is null)
                 {
-                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.NightDelegates);
+                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.Request.LeaderNightDelegates);
                     RefreshPanel();
                     Dialog.Close(dialog);
                     Announce(successMessage);
                     return true;
                 }
+
+                if (RefusedGeneratedSave(error, dialog, kept)) return false;
 
                 _log.Error(error);
                 dialog.Retry(ErrorTexts.Describe(error));
@@ -465,11 +508,12 @@ public partial class RosterViewModel
 
     // 근무표와 부가 정보를 한 트랜잭션으로 저장한다. 저장 중의 어떤 실패도 명령 밖으로 던지지 않는다. 앱이 그대로 종료되기 때문이다.
     // 원본 예외는 오류에 담아 남긴다.
-    private AppError? SaveRoster(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity info)
+    private AppError? SaveRoster(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity info,
+        DatabaseService.RosterRevision expected, Func<AppError?>? validate = null)
     {
         try
         {
-            _databaseService.ReplaceSavedSchedule(year, month, assignments, info);
+            if (_databaseService.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate) is { } error) return error;
             RefreshPanel();
             return null;
         }
@@ -484,7 +528,7 @@ public partial class RosterViewModel
     {
         try
         {
-            return _databaseService.HasSavedSchedule(year, month) ? StorageErrors.ShownAfterSaveFailure.PreviousRoster : StorageErrors.ShownAfterSaveFailure.Nothing;
+            return _databaseService.GetSavedSchedule(year, month).Count > 0 ? StorageErrors.ShownAfterSaveFailure.PreviousRoster : StorageErrors.ShownAfterSaveFailure.Nothing;
         }
         catch (Exception)
         {

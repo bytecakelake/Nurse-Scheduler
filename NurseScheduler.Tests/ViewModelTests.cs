@@ -424,7 +424,7 @@ public class ViewModelTests : IDisposable
             File.Delete(source);
         }
 
-        Assert.StartsWith("스케줄 파일을 불러와 저장했습니다", vm.StatusMessage);
+        Assert.StartsWith("6월 근무표를 불러와 저장했습니다", vm.Toast.Text);
         Assert.False(vm.HasError);
     }
 
@@ -444,7 +444,6 @@ public class ViewModelTests : IDisposable
         Assert.NotSame(may, vm.RosterRows);
         Assert.Equal(30, vm.RosterRows[0].Cells.Count);
         Assert.Equal(30, vm.Grid.DayCount);
-        Assert.StartsWith("2026년 6월 저장된 근무표를 불러왔습니다", vm.StatusMessage);
 
         vm.StepMonthCommand.Execute(-1);
 
@@ -675,7 +674,7 @@ public class ViewModelTests : IDisposable
         bool canImportDuring = vm.CanImport;
         bool canExecuteDuring = vm.ImportFromExcelCommand.CanExecute(path);
         excel.Let();
-        await running;
+        await TestRosters.FinishImportAsync(vm, running);
 
         Assert.True(duringImport);
         Assert.False(canImportDuring);
@@ -874,16 +873,18 @@ public class ViewModelTests : IDisposable
             ("9999", "모르는사람", ["N"]),
             (a.Id.ToString(), a.Name, ["E"]));
 
-        await vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.ImportAsync(vm, path, inspect: dialog =>
+        {
+            var notes = string.Join("\n", dialog.Notes);
+            Assert.Contains("일치하는 직원이 없어 건너뛴 행: 엑셀 3행 모르는사람", notes);
+            Assert.Contains("같은 직원이 또 나와 건너뛴 행: 엑셀 4행 " + a.Name, notes);
+            Assert.Contains($"알 수 없는 근무 코드라 휴무로 읽은 칸: {a.Name} 2일 'X'", notes);
+            Assert.Contains("파일에 없어 휴무로 채운 직원: ", notes);
+            Assert.Contains(b.Name, notes);
+        });
 
         Assert.True(vm.HasRoster);
         Assert.Equal([ShiftCodes.Day, ShiftCodes.Off], vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells.Take(2).Select(c => c.ShiftCode));
-        Assert.Contains("일치하는 직원이 없어 건너뛴 행: 엑셀 3행 모르는사람", vm.StatusMessage);
-        Assert.Contains("같은 직원이 또 나와 건너뛴 행: 엑셀 4행 " + a.Name, vm.StatusMessage);
-        Assert.Contains($"알 수 없는 근무 코드라 휴무로 읽은 칸: {a.Name} 2일 'X'", vm.StatusMessage);
-        Assert.Contains("파일에 없어 휴무로 채운 직원: ", vm.StatusMessage);
-        Assert.Contains(b.Name, vm.StatusMessage);
-        Assert.True(vm.HasError); // 일부를 건너뛰었다는 알림도 오류 색으로 눈에 띄게 한다.
         Assert.All(vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells, c => Assert.Equal(ShiftCodes.Off, c.ShiftCode));
     }
 
@@ -893,9 +894,8 @@ public class ViewModelTests : IDisposable
         var vm = new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 };
         var a = vm.StaffList[0];
 
-        await vm.ImportFromExcelCommand.ExecuteAsync(WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D"])));
-
-        Assert.Contains($"외 {vm.StaffList.Count - 1 - 3}건", vm.StatusMessage);
+        await TestRosters.ImportAsync(vm, WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D"])),
+            inspect: dialog => Assert.Contains(dialog.Notes, note => note.Contains($"외 {vm.StaffList.Count - 1 - 3}건")));
     }
 
     [Fact]
@@ -906,11 +906,11 @@ public class ViewModelTests : IDisposable
         _dbService.SetWantedOff(a.Id, 2026, 5, 2);
         string path = WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "W", "W"]));
 
-        await vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.ImportAsync(vm, path,
+            inspect: dialog => Assert.Contains(dialog.Notes, note => note.Contains($"희망 휴무로 신청하지 않아 휴무로 읽은 W: {a.Name} 3일")));
 
         var cells = vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells;
         Assert.Equal([ShiftCodes.Day, ShiftCodes.WantedOff, ShiftCodes.Off], cells.Take(3).Select(c => c.ShiftCode));
-        Assert.Contains($"희망 휴무로 신청하지 않아 휴무로 읽은 W: {a.Name} 3일", vm.StatusMessage);
     }
 
     [Fact]
@@ -920,7 +920,7 @@ public class ViewModelTests : IDisposable
         var a = vm.StaffList[0];
         _dbService.SetWantedOff(a.Id, 2026, 5, 2);
 
-        await vm.ImportFromExcelCommand.ExecuteAsync(WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "OFF"])));
+        await TestRosters.ImportAsync(vm, WriteRosterFile(31, (a.Id.ToString(), a.Name, ["D", "OFF"])));
 
         Assert.Equal(ShiftCodes.WantedOff, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[1].ShiftCode);
     }
@@ -935,7 +935,8 @@ public class ViewModelTests : IDisposable
         await TestRosters.ImportAsync(vm, WriteRosterFile(31,
             (a.Id.ToString(), "다른이름", ["D"]),
             ("9999", "새직원", ["N"]),
-            ("", "또새직원", ["E"])), accept: true);
+            ("", "또새직원", ["E"])), inspect: dialog => Assert.Contains(dialog.Notes,
+                note => note.Contains($"이름이 달라도 ID가 같아 그 직원으로 읽은 행: 엑셀 2행 다른이름→{a.Name}")));
         await TestRosters.ImportAsync(new RosterViewModel(_dbService) { SelectedYear = 2026, SelectedMonth = 5 }, WriteRosterFile(30), accept: true);
 
         Assert.Equal(before, StaffSnapshot());
@@ -944,17 +945,16 @@ public class ViewModelTests : IDisposable
         Assert.Equal(a.Name, vm.RosterRows.First(r => r.Staff.Id == a.Id).Staff.Name);
         // 이름만 바뀐 행은 ID의 직원이 받는다.
         Assert.Equal(ShiftCodes.Day, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[0].ShiftCode);
-        Assert.Contains($"이름이 달라도 ID가 같아 그 직원으로 읽은 행: 엑셀 2행 다른이름→{a.Name}", vm.StatusMessage);
 
         // 이름이 다른 직원을 가리키는 행은 아무에게도 주지 않는다.
         await TestRosters.ImportAsync(vm, WriteRosterFile(31,
             (vm.StaffList[2].Id.ToString(), vm.StaffList[2].Name, ["D"]),
-            (b.Id.ToString(), a.Name, ["E"])), accept: true);
+            (b.Id.ToString(), a.Name, ["E"])), inspect: dialog => Assert.Contains(dialog.Notes,
+                note => note.Contains("다른 직원의 근무일 수 있어 건너뛴 행")));
 
         Assert.Equal(before, StaffSnapshot());
         Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == a.Id).Cells[0].ShiftCode);
         Assert.NotEqual(ShiftCodes.Evening, vm.RosterRows.First(r => r.Staff.Id == b.Id).Cells[0].ShiftCode);
-        Assert.Contains("다른 직원의 근무일 수 있어 건너뛴 행", vm.StatusMessage);
     }
 
     [Fact]
@@ -1021,7 +1021,8 @@ public class ViewModelTests : IDisposable
         {
             var running = vm.ImportFromExcelCommand.ExecuteAsync(path);
             Assert.True(vm.IsBusy);
-            Assert.Equal([false], refreshEnabled);
+            Assert.NotEmpty(refreshEnabled);
+            Assert.All(refreshEnabled, enabled => Assert.False(enabled));
             vm.GenerateScheduleCommand.Execute(null);
             Assert.False(vm.IsGenerating);
 
@@ -1037,13 +1038,16 @@ public class ViewModelTests : IDisposable
 
             excel.Let();
             ui.RunUntil(running);
+            Assert.False(vm.StepMonthCommand.CanExecute(1)); // 오류 안내를 닫기 전에는 달을 바꿀 수 없다.
+            TestRosters.CloseNotice(vm);
         }
         finally
         {
             System.Threading.SynchronizationContext.SetSynchronizationContext(previous);
         }
 
-        Assert.Equal([false, true], refreshEnabled);
+        Assert.True(refreshEnabled[^1]);
+        Assert.False(refreshEnabled[0]);
         Assert.Empty(vm.RosterRows);
         Assert.False(vm.HasRoster);
         Assert.True(vm.HasError);

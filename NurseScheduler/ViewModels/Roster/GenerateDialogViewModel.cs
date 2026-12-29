@@ -161,6 +161,12 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
         _start = new DialogButton(replaces ? "삭제하고 재생성" : "생성 시작", DialogButtonKind.Primary, () => Complete(GenerateChoice.Start), CanStart);
         Buttons.Add(cancel);
         Buttons.Add(_start);
+
+        // 저장된 근무표를 지우는 재생성은 열자마자 Enter를 눌러도 아무것도 지우지 않는다. 지우려면 시작 버튼으로 일부러 옮겨야 한다.
+        if (replaces)
+        {
+            InitialFocus = cancel;
+        }
     }
 
     protected override GenerateChoice CancelResult => GenerateChoice.Cancel;

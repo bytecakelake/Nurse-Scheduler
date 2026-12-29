@@ -6,6 +6,11 @@ namespace NurseScheduler.Services.Errors;
 public static class StorageErrors
 {
     public const string SaveRosterFailedCode = "storage.save-roster-failed";
+    public const string RosterChangedCode = "storage.roster-changed";
+
+    public static AppError RosterChanged(int year, int month) => new(RosterChangedCode,
+        screen: AppError.Values(("year", year), ("month", month)), log: AppError.Values(("year", year), ("month", month)));
+
     public const string DeleteStaffFailedCode = "storage.delete-staff-failed";
     public const string SaveWantedOffFailedCode = "storage.save-wanted-off-failed";
 

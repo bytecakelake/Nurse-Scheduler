@@ -563,6 +563,16 @@ public class DatabaseService : IDisposable
         return _db.Table<ConfirmedScheduleEntity>().Any(c => c.Year == year && c.Month == month);
     }
 
+    // 한 번 저장할 때마다 모든 칸을 새 자동 증가 번호로 넣는다. 직원 삭제로 일부 칸만 지워진 경우는 개수로 구별한다.
+    public readonly record struct RosterRevision(uint LastCellId, int Count);
+
+    public RosterRevision GetRosterRevision(int year, int month)
+    {
+        var ids = _db.Table<ConfirmedScheduleEntity>().Where(c => c.Year == year && c.Month == month)
+            .Select(c => new { c.Id }).ToList();
+        return ids.Count == 0 ? default : new(ids.Max(c => c.Id), ids.Count);
+    }
+
     /// <summary>그 달 근무표의 부가 정보. 개발 중인 빌드가 저장해 기록이 없는 달이면 null이다.</summary>
     public SavedRosterInfoEntity? GetSavedRosterInfo(int year, int month) =>
         _db.Table<SavedRosterInfoEntity>().Where(i => i.Year == year && i.Month == month).ToList().LastOrDefault();
@@ -572,9 +582,24 @@ public class DatabaseService : IDisposable
     /// 도중에 실패하면 기존 근무표가 그대로 남고 예외가 호출한 쪽으로 전달된다.
     /// <paramref name="info"/>도 같은 트랜잭션에 쓴다. 없으면 이전 기록만 지워, 새 근무표에 옛 근무표의 기록이 남지 않는다.
     /// </summary>
-    public virtual void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
+    public void ReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments, SavedRosterInfoEntity? info = null)
+        => ReplaceRosterCore(year, month, assignments, info, null, null);
+
+    public virtual AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+        SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
+        => ReplaceRosterCore(year, month, assignments, info, expected, validate);
+
+    private AppError? ReplaceRosterCore(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+        SavedRosterInfoEntity? info, RosterRevision? expected, Func<AppError?>? validate)
     {
         using var transaction = _db.BeginTransaction();
+        if (expected.HasValue)
+        {
+            // BeginTransaction은 SAVEPOINT다. 읽기 전에 쓰기 잠금을 잡아 확인과 교체 사이에 다른 연결이 쓸 수 없게 한다.
+            _db.Execute("DELETE FROM ConfirmedScheduleEntity WHERE 0");
+            if (GetRosterRevision(year, month) != expected.Value) return StorageErrors.RosterChanged(year, month);
+            if (validate?.Invoke() is { } error) return error;
+        }
 
         _db.Table<ConfirmedScheduleEntity>()
             .Where(c => c.Year == year && c.Month == month)
@@ -606,6 +631,7 @@ public class DatabaseService : IDisposable
         }
 
         transaction.Commit();
+        return null;
     }
 
     /// <summary>사용자가 바꾼 근무 코드 색(코드 → 저장된 값). 값이 올바른지는 읽는 쪽에서 확인한다.</summary>
