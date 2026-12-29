@@ -87,6 +87,8 @@ public class ErrorObjectTests
             "스케줄을 계산하는 동안 직원 정보가 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.WantedOffs, savedRosterKept: true),
             "스케줄을 계산하는 동안 희망 휴무가 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
+        { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.NextMonthWantedOffs, savedRosterKept: true),
+            "스케줄을 계산하는 동안 다음 달 희망 휴무가 바뀌어 결과를 쓰지 않았습니다. 저장된 근무표를 그대로 보여 줍니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating", GenerationErrors.InputChangedWhileCalculating(GenerationErrors.ChangedInput.NightDelegates, savedRosterKept: false),
             "스케줄을 계산하는 동안 추가 밤 근무자 선택이 바뀌어 결과를 쓰지 않았습니다. 다시 만들어 주세요." },
         { "generation.input-changed-while-calculating",
