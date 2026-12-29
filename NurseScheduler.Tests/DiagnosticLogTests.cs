@@ -569,7 +569,9 @@ public sealed class DiagnosticLogTests : IDisposable
 
     private static ScheduleRequest Request(int staff = 10, int wantedOffThisMonth = 2, int extraNight = 3, int? seed = 77, int? workers = 2)
     {
-        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General, TeamId = 1 + id % 2 }).ToList();
+        // 짝수 번호는 1팀, 홀수 번호는 2팀. `Id = (uint)id`와 `TeamId = 1 + id % 2`를 한 초기화에 함께 쓰면 .NET 10.0.16의 arm64 JIT가
+        // 최적화한 코드에서 홀수 id의 팀을 0으로 계산한다(Windows·Linux arm64에서 확인). 그러면 0팀이 생겨 팀 수가 틀어지므로 삼항으로 쓴다.
+        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General, TeamId = id % 2 == 0 ? 1 : 2 }).ToList();
         return new ScheduleRequest
         {
             Year = 2026,
