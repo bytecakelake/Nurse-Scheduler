@@ -390,6 +390,99 @@ public class StaffPageTests : IDisposable
     }
 
     [Fact]
+    public async Task StaffManagementViewModel_InvalidInput_ShowsTheExactErrorAndSavesNothing()
+    {
+        await Pick(3);
+        _vm.NameInput = "고친 이름";
+        int count = _db.GetAllStaff().Count;
+
+        // 선택 묶음에서 선택을 해제하면(번호 -1) 가까운 값으로 바꿔 저장하지 않고 이유를 보인다.
+        _vm.RoleIndex = -1;
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("역할을 골라 주세요", _vm.SaveError);
+        Assert.Equal("다시 저장", _vm.SaveLabel);
+        Assert.True(_vm.IsFormOpen);
+        Assert.Equal("고친 이름", _vm.NameInput);
+
+        _vm.RoleIndex = 1;
+        _vm.MaxDaysIndex = -1; // 최대 연속 근무일 0
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal($"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다", _vm.SaveError);
+
+        _vm.MaxDaysIndex = StaffMemberEntity.ConsecutiveDaysLimit; // 최대 연속 근무일 5
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("최대 연속 근무일은 1~4일 사이여야 합니다", _vm.SaveError);
+
+        _vm.RoleIndex = 3;
+        _vm.MaxDaysIndex = 0;
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("역할을 골라 주세요", _vm.SaveError);
+
+        Assert.Equal(count, _db.GetAllStaff().Count);
+        var stored = _db.GetAllStaff().Single(s => s.Id == 3);
+        Assert.NotEqual("고친 이름", stored.Name);
+        Assert.True(_vm.IsFormOpen);
+
+        _vm.RoleIndex = 2;
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.False(_vm.IsFormOpen);
+        Assert.Equal((NurseRole.Newbie, 1), (_db.GetAllStaff().Single(s => s.Id == 3).Role, _db.GetAllStaff().Single(s => s.Id == 3).MaxConsecutiveDays));
+    }
+
+    [Fact]
+    public async Task WhenThePersonWasDeletedElsewhere_TheFormShowsWhy_AndKeepsTheTypedInput()
+    {
+        await Pick(3);
+        _vm.NameInput = "고친 이름";
+        _vm.RoleIndex = 2;
+        _vm.MaxDaysIndex = 1;
+        _db.RemoveStaff(3);
+        int count = _db.GetAllStaff().Count;
+
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.Contains("다른 곳에서 삭제되었는지", _vm.SaveError);
+        Assert.True(_vm.IsFormOpen);
+        Assert.Null(_vm.Selected);
+        Assert.Equal("새 직원", _vm.FormTitle);
+        Assert.Equal(("고친 이름", 2, 1), (_vm.NameInput, _vm.RoleIndex, _vm.MaxDaysIndex));
+        Assert.Equal(count, _db.GetAllStaff().Count);
+
+        _vm.SaveStaffCommand.Execute(null); // 입력은 새 직원으로 저장할 수 있다.
+        Assert.Equal(count + 1, _db.GetAllStaff().Count);
+        Assert.False(_vm.IsFormOpen);
+    }
+
+    [Fact]
+    public async Task WhenTheChosenTeamIsGoneAfterAFailedSave_NoTeamIsPickedForThePerson_AndOneMustBeChosen()
+    {
+        Assert.Null(_db.AddTeam("3팀"));
+        _vm.LoadStaffList();
+        await _vm.AddCommand.ExecuteAsync(null);
+        _vm.NameInput = "새 직원";
+        _vm.SelectedTeam = _vm.AvailableTeams.Single(t => t.Label == "3팀");
+        int teamId = _vm.SelectedTeam.Id;
+        Assert.Null(_db.DeleteTeam(teamId));
+        int count = _db.GetAllStaff().Count;
+
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.NotEmpty(_vm.SaveError);
+        Assert.True(_vm.IsFormOpen);
+        Assert.Null(_vm.SelectedTeam);
+        Assert.DoesNotContain(_vm.AvailableTeams, t => t.Id == teamId);
+
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal("팀을 골라 주세요", _vm.SaveError);
+        Assert.Equal(count, _db.GetAllStaff().Count);
+
+        _vm.SelectedTeam = _vm.AvailableTeams.First();
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal(count + 1, _db.GetAllStaff().Count);
+        Assert.False(_vm.IsFormOpen);
+    }
+
+    [Fact]
     public async Task AfterSaving_ARosterMadeWithOtherDataIsMentionedWithAWayToTheRosterPage()
     {
         int requested = 0;
@@ -603,7 +696,7 @@ public class StaffPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheTeamDialogSavesAddRenameAndDeleteTogether_AndTheToastMentionsTheRosterWhenTheTeamCountChanged()
+    public async Task TheTeamDialogSavesAddRenameAndDeleteTogether_AndTheToastMentionsTheRosterWhenTheSetOfTeamsChanged()
     {
         foreach (uint id in new uint[] { 6, 7, 8, 9, 10 })
         {
@@ -616,6 +709,11 @@ public class StaffPageTests : IDisposable
         var (dialog, opened) = OpenTeams();
 
         dialog.Rows[0].Name = "내과";
+        dialog.Buttons.Last().Invoke();
+        await Within(opened);
+        Assert.Equal("팀을 저장했습니다", _vm.Toast.Text); // 이름만 바꾸면 이 달의 팀은 그대로다.
+
+        (dialog, opened) = OpenTeams();
         dialog.DeleteCommand.Execute(dialog.Rows[1]);
         dialog.AddCommand.Execute(null);
         Assert.Equal("2팀", dialog.Rows[1].Name);
@@ -626,15 +724,34 @@ public class StaffPageTests : IDisposable
         await Within(opened);
 
         Assert.Equal(["내과", "외과"], _db.GetTeams().Where(t => !t.IsDeleted).Select(t => t.Name));
-        Assert.Equal("팀을 저장했습니다", _vm.Toast.Text); // 팀 수는 그대로여서 근무표 알림은 없다.
+        Assert.Equal("팀을 저장했습니다. 5월 근무표를 재생성해야 합니다", _vm.Toast.Text); // 팀 수는 그대로여도 팀이 바뀌었다.
 
-        // 팀 수가 바뀌면 이 달의 근무표를 다시 만들어야 한다.
+        // 팀이 늘어도 이 달의 근무표를 다시 만들어야 한다.
         var (second, secondOpened) = OpenTeams();
         second.AddCommand.Execute(null);
         second.Buttons.Last().Invoke();
         await Within(secondOpened);
         Assert.Equal("팀을 저장했습니다. 5월 근무표를 재생성해야 합니다", _vm.Toast.Text);
         Assert.Equal(3, _vm.TeamCards.Count);
+    }
+
+    [Fact]
+    public async Task ADeletedTeamIsNamedByItsStoredName_EvenIfTheRowWasRenamedBeforeDeleting()
+    {
+        foreach (uint id in new uint[] { 6, 7, 8, 9, 10 })
+        {
+            Assert.Null(_db.RetireStaff(id, 2026, 1)); // 퇴사한 직원이 속했던 팀은 지워도 기록이 남는다.
+        }
+
+        _vm.LoadStaffList();
+        var (dialog, opened) = OpenTeams();
+        dialog.Rows[1].Name = "바꾼 이름";
+        dialog.DeleteCommand.Execute(dialog.Rows[1]);
+
+        Assert.Contains("(2팀)", dialog.KeptText);
+        Assert.DoesNotContain("바꾼 이름", dialog.KeptText);
+        dialog.Cancel();
+        await Within(opened);
     }
 
     [Fact]

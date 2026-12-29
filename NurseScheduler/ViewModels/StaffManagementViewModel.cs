@@ -384,7 +384,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     public NurseRole[] AvailableRoles { get; } = [NurseRole.Leader, NurseRole.General, NurseRole.Newbie];
 
-    /// <summary>직원이 속할 수 있는 팀(지우지 않은 팀을 만든 순서대로). 지운 팀에 속한 퇴사한 직원을 고칠 때만 그 팀이 함께 나온다.</summary>
+    /// <summary>직원이 속할 수 있는 팀(지우지 않은 팀을 만든 순서대로). 재직 중인 직원만 양식을 열므로 지운 팀은 나오지 않는다.</summary>
     [ObservableProperty]
     private ObservableCollection<TeamChoice> _availableTeams = [];
 
@@ -410,6 +410,11 @@ public partial class StaffManagementViewModel : ViewModelBase
     public NurseRole SelectedRole => AvailableRoles[Math.Clamp(RoleIndex, 0, AvailableRoles.Length - 1)];
 
     public int MaxConsecutiveDaysInput => MaxDaysIndex + 1;
+
+    // 고를 수 있는 번호를 벗어나면(선택이 풀렸거나 범위 밖) 가까운 값으로 바꿔 저장하지 않고 이유를 알려 주는 데 쓴다.
+    private bool IsRoleChosen => RoleIndex >= 0 && RoleIndex < AvailableRoles.Length;
+
+    private bool IsMaxDaysChosen => MaxConsecutiveDaysInput is >= 1 and <= StaffMemberEntity.ConsecutiveDaysLimit;
 
     /// <summary>이름 입력칸 아래의 이유. 비어 있으면 보이지 않는다.</summary>
     [ObservableProperty]
@@ -453,17 +458,17 @@ public partial class StaffManagementViewModel : ViewModelBase
         SaveError = string.Empty;
     }
 
-    private void LoadTeamChoices(int? keptTeamId)
+    private void LoadTeamChoices()
     {
         AvailableTeams = new ObservableCollection<TeamChoice>(_teams
-            .Where(t => !t.IsDeleted || t.Id == keptTeamId)
+            .Where(t => !t.IsDeleted)
             .Select(t => new TeamChoice(t.Id, TeamRoster.Label(t, _teams))));
     }
 
     private void OpenForm(StaffMemberEntity? staff)
     {
         ClearFormErrors();
-        LoadTeamChoices(staff?.TeamId);
+        LoadTeamChoices();
         var team = AvailableTeams.FirstOrDefault(t => t.Id == staff?.TeamId) ?? AvailableTeams.FirstOrDefault();
         int role = staff is null ? 1 : Array.IndexOf(AvailableRoles, staff.Role);
         int maxIndex = (staff?.MaxConsecutiveDays ?? StaffMemberEntity.ConsecutiveDaysLimit) - 1;
@@ -507,12 +512,30 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
+        if (!IsRoleChosen)
+        {
+            SaveError = "역할을 골라 주세요";
+            return;
+        }
+
+        if (!IsMaxDaysChosen)
+        {
+            SaveError = $"최대 연속 근무일은 1~{StaffMemberEntity.ConsecutiveDaysLimit}일 사이여야 합니다";
+            return;
+        }
+
+        if (SelectedTeam is null)
+        {
+            SaveError = "팀을 골라 주세요";
+            return;
+        }
+
         var member = new StaffMemberEntity
         {
             Id = Selected?.Id ?? 0,
             Name = name,
             Role = SelectedRole,
-            TeamId = SelectedTeam?.Id ?? 0,
+            TeamId = SelectedTeam.Id,
             MaxConsecutiveDays = MaxConsecutiveDaysInput,
         };
 
@@ -541,14 +564,26 @@ public partial class StaffManagementViewModel : ViewModelBase
     }
 
     // 저장하지 못한 뒤 저장소의 지금 모습으로 목록과 팀을 다시 불러온다. 쓰던 입력과 고른 직원은 그대로 둔다.
+    // 고른 팀이 없어졌으면 다른 팀으로 바꾸지 않고 비워 두어 다시 고르게 한다. 고치던 직원이 없어졌으면 입력을 새 직원 양식에 옮겨 이유와 함께 남긴다.
     private void ReloadKeepingForm()
     {
         var team = SelectedTeam;
+        var typed = (NameInput, RoleIndex, MaxDaysIndex);
+        string reason = SaveError;
+        bool wasEditing = Selected is not null;
         LoadStaffList();
+        if (wasEditing && Selected is null)
+        {
+            OpenForm(null);
+            (NameInput, RoleIndex, MaxDaysIndex) = typed;
+            SaveError = $"{reason} 입력한 내용은 새 직원으로 저장할 수 있습니다";
+            FocusRequested?.Invoke(StaffFocusTarget.Name, 0);
+        }
+
         if (IsFormOpen)
         {
-            LoadTeamChoices(Selected?.TeamId);
-            SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == team?.Id) ?? AvailableTeams.FirstOrDefault();
+            LoadTeamChoices();
+            SelectedTeam = AvailableTeams.FirstOrDefault(t => t.Id == team?.Id);
         }
     }
 
@@ -756,6 +791,13 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     // ---- 팀 관리 ----
 
+    // 보이는 달 근무표에 들어가는 팀의 번호(팀 이름이나 개수가 아니라 어느 팀인지). 달에 있는 팀은 TeamRoster가 정한다.
+    private HashSet<int> MonthTeamIds()
+    {
+        var (year, month) = ShownMonth();
+        return [.. TeamRoster.Resolve(_teams, _all, year, month).Select(t => t.Id)];
+    }
+
     /// <summary>`팀 관리`. 대화상자에서 고친 것을 저장 버튼 하나로 한꺼번에 저장한다.</summary>
     [RelayCommand]
     private async Task OpenTeamsAsync()
@@ -767,6 +809,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
         var (year, month) = ShownMonth();
         var teams = _teams.Where(t => !t.IsDeleted).ToList();
+        var before = MonthTeamIds();
         var dialog = new TeamsDialogViewModel(_databaseService, _log, teams, [.. _all.Where(s => !s.IsRetired)], year, month);
         Dialog.Show(dialog);
         bool saved = await dialog.Result;
@@ -776,9 +819,8 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
-        int before = teams.Count;
         LoadStaffList();
-        if (_teams.Count(t => !t.IsDeleted) != before)
+        if (!MonthTeamIds().SetEquals(before))
         {
             Touch("팀을 저장했습니다");
         }

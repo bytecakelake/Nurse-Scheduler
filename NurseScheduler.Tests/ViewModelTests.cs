@@ -271,6 +271,7 @@ public class ViewModelTests : IDisposable
         Assert.Equal(count, vm.Rows.Count);
         Assert.DoesNotContain(_dbService.GetAllStaff(), s => s.Name == "내과간호사");
         Assert.Equal(["1팀", "2팀"], vm.AvailableTeams.Select(t => t.Label)); // 지워진 팀은 선택지에서 사라진다.
+        Assert.Null(vm.SelectedTeam); // 다른 팀으로 바꾸지 않고 다시 고르게 한다.
     }
 
     [Fact]
