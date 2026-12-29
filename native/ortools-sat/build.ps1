@@ -1,5 +1,5 @@
 # CP-SAT만 포함한 google-ortools-native.dll을 빌드한다 (Windows, MSVC).
-# build.sh와 같은 2단계 구성이다. 자세한 배경은 docs/ortools-sat-only.md 참고.
+# build.sh와 같은 2단계 구성이다. 자세한 배경은 docs/development.md의 'OR-Tools native' 참고.
 #
 # 사용법: native/ortools-sat/build.ps1 [-Arch x64|ARM64] [-OutDir <출력 폴더>]
 # 필요 도구: git, cmake >= 3.24, Visual Studio 2022(C++ 워크로드), swig 4.x(PATH)
