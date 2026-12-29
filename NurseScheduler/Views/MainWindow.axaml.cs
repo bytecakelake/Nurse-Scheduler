@@ -16,28 +16,22 @@ public partial class MainWindow : Window
         // 대화상자 밖에서 마지막으로 포커스를 받은 칸을 기억해 두었다가, 대화상자가 닫히면 그곳으로 돌아온다.
         AddHandler(GotFocusEvent, (_, e) =>
         {
-            if (!PromptDialogView.IsVisible && e.Source is InputElement element)
+            if (!DialogHostView.IsVisible && e.Source is InputElement element)
             {
                 _opener = element;
                 _openerFocusMethod = ((FocusChangedEventArgs)e).NavigationMethod;
             }
         });
 
-        // 대화상자가 뜨면 기본 동작인 취소 버튼에 포커스를 둔다. Enter와 Esc가 모두 취소가 된다.
-        // 키보드로 옮겨 온 것처럼 포커스 표시를 보여야 어디에 있는지 알 수 있다.
-        PromptDialogView.PropertyChanged += (_, e) =>
+        DialogHostView.PropertyChanged += (_, e) =>
         {
             if (e.Property != IsVisibleProperty)
             {
                 return;
             }
 
-            if (PromptDialogView.IsVisible)
-            {
-                // 대화상자가 배치된 뒤에 포커스를 줘야 받는다.
-                Dispatcher.UIThread.Post(() => PromptDialogView.CancelAction.Focus(NavigationMethod.Tab));
-            }
-            else
+            // 뜰 때의 포커스는 대화상자가 정한다(DialogHost). 닫히면 연 곳으로 돌려준다.
+            if (!DialogHostView.IsVisible)
             {
                 // 화면 안이 다시 켜진 뒤에 포커스를 돌려줘야 하므로 한 박자 늦춘다.
                 Dispatcher.UIThread.Post(() =>
@@ -60,6 +54,15 @@ public partial class MainWindow : Window
         // 근무 코드 색은 팔레트가 바뀔 때마다 앱 자원에 다시 채운다. 근무표의 내용은 건드리지 않는다.
         DataContextChanged += (_, _) =>
         {
+            if (DataContext is MainViewModel main)
+            {
+                main.RosterVm.CloseRequested += () =>
+                {
+                    _closeConfirmed = true;
+                    Close();
+                };
+            }
+
             _colors?.PaletteChanged -= ApplyShiftColors;
             _colors = (DataContext as MainViewModel)?.ColorsVm;
             if (_colors is not null)
@@ -70,9 +73,19 @@ public partial class MainWindow : Window
         };
 
         Opened += (_, _) => FitToScreen();
+
+        // 저장하지 못한 만든 결과가 있으면 닫기 전에 버려도 되는지 묻는다. "버리고 닫기"를 고르면 그대로 닫는다.
+        Closing += (_, e) =>
+        {
+            if (!_closeConfirmed && DataContext is MainViewModel main && !main.RosterVm.TryCloseWindow())
+            {
+                e.Cancel = true;
+            }
+        };
     }
 
     private ShiftColorsViewModel? _colors;
+    private bool _closeConfirmed;
     private InputElement? _opener;
     private NavigationMethod _openerFocusMethod;
 

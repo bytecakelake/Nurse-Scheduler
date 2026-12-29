@@ -21,8 +21,8 @@
     <!-- 화면이 최소 창보다 작으면 배치는 그대로 두고 전체를 같은 비율로 줄인다. -->
     <v:MinSizeScaler>
         <Grid RowDefinitions="Auto, Auto, *">
-            <!-- 위쪽 막대: 근무표, 직원, 설정. 질문이 떠 있는 동안에는 쓸 수 없다. -->
-            <Border Grid.Row="0" Classes="top-bar" IsEnabled="{Binding !Prompt.IsOpen}">
+            <!-- 위쪽 막대: 근무표, 직원, 설정. 대화상자가 떠 있는 동안에는 쓸 수 없다. -->
+            <Border Grid.Row="0" Classes="top-bar" IsEnabled="{Binding !Dialog.IsOpen}">
                 <Grid ColumnDefinitions="*, Auto">
                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0,0,0" VerticalAlignment="Center">
                         <mi:MaterialIcon Kind="{x:Static icons:MaterialIconKind.LocalHospital}" Width="22" Height="22" />
@@ -54,15 +54,16 @@
 
             <v:UpdateBanner Grid.Row="1" DataContext="{Binding UpdateVm}" />
 
-            <!-- 대화상자가 떠 있는 동안에는 화면 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. -->
-            <Carousel x:Name="PageCarousel" Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Prompt.IsOpen}">
+            <!-- 대화상자가 떠 있는 동안에는 화면 안을 쓸 수 없다. 대답하기 전에 달이나 직원이 바뀌지 않게 한다. 알림은 대화상자 위에 뜨지 않는다. -->
+            <Carousel x:Name="PageCarousel" Grid.Row="2" SelectedIndex="{Binding PageIndex}" IsEnabled="{Binding !Dialog.IsOpen}">
                 <v:RosterPage DataContext="{Binding RosterVm}" />
                 <v:WantedOffPage DataContext="{Binding WantedOffVm}" />
                 <v:StaffPage x:Name="StaffPageView" DataContext="{Binding StaffManagementVm}" />
                 <v:SettingsPage DataContext="{Binding SettingsPageVm}" />
             </Carousel>
 
-            <v:PromptDialog x:Name="PromptDialogView" Grid.RowSpan="3" DataContext="{Binding Prompt}" />
+            <v:ToastView Grid.Row="2" DataContext="{Binding Toast}" />
+            <v:DialogHost x:Name="DialogHostView" Grid.RowSpan="3" DataContext="{Binding Dialog}" />
         </Grid>
     </v:MinSizeScaler>
 </Window>

@@ -720,13 +720,12 @@ public sealed class DiagnosticLogTests : IDisposable
         var vm = new RosterViewModel(db, generator.Generate, log: log) { SelectedYear = 2026, SelectedMonth = 5 };
 
         await TestRosters.GenerateAsync(vm);
-        vm.StaffList.Clear();
-        await vm.GenerateScheduleCommand.ExecuteAsync(null); // 직원이 모자라 오류를 보인다.
+        await TestRosters.ImportAsync(vm, Path.Combine(Path.GetDirectoryName(dbPath)!, "없는파일.xlsx")); // 파일이 없어 오류를 보인다.
         Assert.True(log.Flush());
 
         var lines = Lines();
         Assert.Contains(lines, line => line.Contains(" INFO generation.done ") && line.Contains(" outcome=created ") && line.Contains(" staff=10 "));
-        Assert.Contains(lines, line => line.Contains(" ERROR generation.too-few-staff ") && line.Contains("staffCount=0"));
+        Assert.Contains(lines, line => line.Contains(" ERROR file.import-not-found "));
         foreach (string name in db.GetAllStaff().Select(staff => staff.Name))
         {
             Assert.DoesNotContain(name, AllText());
@@ -985,9 +984,7 @@ public sealed class DiagnosticLogTests : IDisposable
         string file = Path.Combine(root, "김수간_근무표.xlsx");
         vm.ExportScheduleToExcel(file);
 
-        var import = vm.ImportScheduleFromExcel(file);
-        await TestRosters.AnswerPromptAsync(vm, accept: true);
-        await import;
+        await TestRosters.ImportAsync(vm, file, accept: true);
         Assert.True(log.Flush());
 
         string line = Assert.Single(Lines(), l => l.Contains(" roster.imported "));

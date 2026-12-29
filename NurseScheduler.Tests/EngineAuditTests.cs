@@ -333,7 +333,7 @@ public class EngineAuditTests
         Assert.True(result.IsFairnessSkipped);
         Assert.False(result.IsOptimal);
         Assert.False(result.StoppedByUser);
-        Assert.Equal("규칙은 모두 지키지만 근무 횟수는 고르게 맞추지 못한 스케줄을 만들어 저장했습니다. 다시 만들면 더 고른 스케줄이 나올 수 있습니다.", RosterViewModel.DescribeOutcome(result));
+        Assert.Equal("정해진 계산량을 다 씀", StatePanelViewModel.EndReason(new SavedRosterInfoEntity { StopReason = result.StopReason }));
     }
 
     [Fact]

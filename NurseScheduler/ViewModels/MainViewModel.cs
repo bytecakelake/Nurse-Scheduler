@@ -21,8 +21,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly DatabaseService _databaseService;
 
-    /// <summary>지우기 전에 묻는 대화상자. 근무표와 직원 삭제가 하나를 같이 쓴다.</summary>
-    public PromptViewModel Prompt { get; } = new();
+    /// <summary>창 안의 대화상자 하나. 질문, 근무표 만들기, 내보내기, 불러오기가 이 자리를 나눠 쓴다.</summary>
+    public DialogHostViewModel Dialog { get; } = new();
+
+    /// <summary>화면 아래의 알림 하나.</summary>
+    public ToastViewModel Toast { get; } = new();
+
+    /// <summary>지우기 전에 묻는 질문. 근무표와 직원 삭제가 하나를 같이 쓴다.</summary>
+    public PromptViewModel Prompt { get; }
 
     public StaffManagementViewModel StaffManagementVm { get; }
     public RosterViewModel RosterVm { get; }
@@ -62,10 +68,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null)
     {
         _databaseService = databaseService;
+        Prompt = new PromptViewModel(Dialog);
         UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log);
         SettingsVm = new SettingsViewModel(_databaseService, log);
-        RosterVm = new RosterViewModel(_databaseService, Prompt, log, SettingsVm);
+        RosterVm = new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast);
+        RosterVm.NavigationRequested += target =>
+        {
+            if (target == RosterNavigation.Staff)
+            {
+                ShowStaff();
+            }
+            else
+            {
+                ShowWantedOff();
+            }
+        };
         WantedOffVm = new WantedOffViewModel(_databaseService, RosterVm.Colors, SettingsVm);
         SettingsPageVm = new SettingsPageViewModel(SettingsVm, RosterVm.Colors, UpdateVm, folderOpener ?? new SystemFolderOpener(), DiagnosticLog.DefaultFolder(), log);
     }

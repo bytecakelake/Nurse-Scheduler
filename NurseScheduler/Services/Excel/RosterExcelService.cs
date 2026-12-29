@@ -8,19 +8,38 @@ using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.Services.Excel;
 
+/// <summary>내보낼 곳에 이미 파일이 있을 때의 동작. 기존 파일은 사용자가 덮어쓰기를 고른 경우에만 바꾼다.</summary>
+public enum ExportWriteMode
+{
+    /// <summary>파일이 없을 때만 쓴다. 있으면(확인한 뒤에 생긴 경우 포함) <see cref="ExportTargetExistsException"/>을 던지고 아무것도 바꾸지 않는다.</summary>
+    CreateNew,
+
+    /// <summary>사용자가 덮어쓰기를 고른 뒤에만 쓴다. 새 내용이 모두 쓰인 뒤에 한 번에 바꾸므로 실패하면 기존 파일이 그대로 남는다.</summary>
+    Replace,
+}
+
+/// <summary>내보낼 곳에 이미 파일이 있어 쓰지 않았다. 입출력 오류의 하나이므로 다른 쓰기 실패와 같이 처리하되, 덮어쓸지 묻는 데 쓴다.</summary>
+public sealed class ExportTargetExistsException(string path, Exception? inner = null)
+    : IOException($"이미 있는 파일입니다: {path}", inner)
+{
+    public string Path { get; } = path;
+}
+
 public class RosterExcelService
 {
     /// <summary>
     /// Exports the monthly roster to an Excel file with shift columns and summary rows.
     /// </summary>
     /// <param name="palette">근무 코드별 색. 없으면 기본색을 쓴다.</param>
-    public void ExportScheduleToExcel(
+    /// <param name="mode">기존 파일이 있을 때의 동작. 기본값은 기존 파일을 건드리지 않는 <see cref="ExportWriteMode.CreateNew"/>다.</param>
+    public virtual void ExportScheduleToExcel(
         string filePath,
         int year,
         int month,
         IReadOnlyList<StaffMemberEntity> allStaff,
         IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
-        ShiftPalette? palette = null)
+        ShiftPalette? palette = null,
+        ExportWriteMode mode = ExportWriteMode.CreateNew)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
 
@@ -140,18 +159,30 @@ public class RosterExcelService
         var dayHeaders = Enumerable.Range(1, daysInMonth).Select(day => $"{day}일").ToList();
         RosterExcelStyler.Apply(buffer, dayHeaders, palette ?? ShiftPalette.Default);
 
-        WriteReplacing(filePath, buffer);
+        Publish(filePath, buffer, mode);
     }
 
-    /// <summary>같은 폴더의 임시 파일에 먼저 쓰고 대상 파일로 바꿔 끼운다. 실패하면 임시 파일을 지운다.</summary>
-    private static void WriteReplacing(string filePath, MemoryStream content)
+    /// <summary>
+    /// 같은 폴더의 임시 파일에 먼저 다 쓴 뒤 대상 이름으로 옮긴다. 실패하면 임시 파일을 지운다.
+    /// <see cref="ExportWriteMode.CreateNew"/>는 이미 있는 파일을 덮어쓰지 않는 옮기기(운영체제가 존재 여부를 검사하고 옮기는 한 동작)라서
+    /// 확인한 뒤에 파일이 생겨도 그 파일을 바꾸지 않는다. <see cref="ExportWriteMode.Replace"/>는 한 번의 이름 바꾸기로 바꾸므로
+    /// 다른 프로그램이 열어 두어 실패하면 기존 파일의 바이트가 그대로 남고, 성공하면 새 내용이 통째로 보인다.
+    /// </summary>
+    private static void Publish(string filePath, MemoryStream content, ExportWriteMode mode)
     {
         string directory = Path.GetDirectoryName(Path.GetFullPath(filePath))!;
         string tempPath = Path.Combine(directory, $".{Path.GetFileName(filePath)}.{Guid.NewGuid():N}.tmp");
         try
         {
             File.WriteAllBytes(tempPath, content.ToArray());
-            File.Move(tempPath, filePath, overwrite: true);
+            try
+            {
+                File.Move(tempPath, filePath, overwrite: mode == ExportWriteMode.Replace);
+            }
+            catch (IOException e) when (mode == ExportWriteMode.CreateNew && File.Exists(filePath))
+            {
+                throw new ExportTargetExistsException(filePath, e);
+            }
         }
         catch
         {

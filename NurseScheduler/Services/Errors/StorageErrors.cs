@@ -6,6 +6,11 @@ namespace NurseScheduler.Services.Errors;
 public static class StorageErrors
 {
     public const string SaveRosterFailedCode = "storage.save-roster-failed";
+    public const string RosterChangedCode = "storage.roster-changed";
+
+    public static AppError RosterChanged(int year, int month) => new(RosterChangedCode,
+        screen: AppError.Values(("year", year), ("month", month)), log: AppError.Values(("year", year), ("month", month)));
+
     public const string DeleteStaffFailedCode = "storage.delete-staff-failed";
 
     /// <summary>근무표를 저장하고 난 뒤 화면에 남은 것.</summary>

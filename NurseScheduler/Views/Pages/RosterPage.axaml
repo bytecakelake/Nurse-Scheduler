@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NurseScheduler.ViewModels"
-             xmlns:m="using:NurseScheduler.Models"
              xmlns:v="using:NurseScheduler.Views"
              x:Class="NurseScheduler.Views.RosterPage"
              x:DataType="vm:RosterViewModel">
@@ -10,8 +9,10 @@
             <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,8" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <v:MonthPicker Year="{Binding SelectedYear}" Month="{Binding SelectedMonth}" StepCommand="{Binding StepMonthCommand}" />
-                    <Button Classes="sm st" Classes.ok="{Binding IsStateOk}" Classes.bad="{Binding IsStateBad}" Classes.no="{Binding IsStateNone}"
-                            Command="{Binding ToggleStatePanelCommand}" AutomationProperties.Name="이 달의 상태">
+                    <!-- 상태 버튼: 근무표가 없으면 글자만, 있으면 눌러 옆 창을 연다. 만들지 못한 이유가 남아 있으면 그것도 옆 창에서 본다. -->
+                    <TextBlock Classes="state-none" Text="{Binding StateText}" IsVisible="{Binding IsStateNone}" VerticalAlignment="Center" Margin="14,0" />
+                    <Button Classes="sm st" Classes.ok="{Binding IsStateOk}" Classes.bad="{Binding IsStateBad}"
+                            Command="{Binding ToggleStatePanelCommand}" IsVisible="{Binding CanOpenPanel}" AutomationProperties.Name="이 달의 상태">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="{Binding StateText}" />
                             <TextBlock Text="◂" IsVisible="{Binding IsStatePanelOpen}" />
@@ -19,13 +20,22 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" IsVisible="{Binding !HasNoRoster}">
                     <Button Classes="sm" Content="희망 휴무" IsEnabled="{Binding !IsBusy}"
                             Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowWantedOffCommand}" />
-                    <Button Classes="sm del" Content="여기서 멈추기" Command="{Binding StopGenerationCommand}" IsVisible="{Binding IsGenerating}"
-                            ToolTip.Tip="지금까지 찾은 가장 공정한 스케줄을 저장하고 멈춥니다" />
-                    <Button Classes="sm" Classes.pri="{Binding !IsStateOk}" Content="{Binding GenerateLabel}" Command="{Binding GenerateScheduleCommand}"
+                    <Button Classes="sm" Classes.pri="{Binding HasWarnings}" Content="{Binding GenerateLabel}" Command="{Binding GenerateScheduleCommand}"
                             IsEnabled="{Binding !IsBusy}" />
+                    <Button x:Name="FileButton" Classes="sm" Classes.pri="{Binding !HasWarnings}" Content="파일 ▾" AutomationProperties.Name="파일 메뉴" IsEnabled="{Binding !IsBusy}">
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="210" KeyboardNavigation.TabNavigation="Cycle">
+                                    <Button Classes="menu-item" Content="파일로 내보내기" Click="ExportClick" />
+                                    <Border Height="1" Background="{DynamicResource LineBrush}" />
+                                    <Button Classes="menu-item" Content="파일에서 불러오기" Click="ImportClick" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
         </v:PageFrame.ButtonRow>
@@ -33,85 +43,100 @@
         <Grid>
             <v:RosterGrid Source="{Binding Grid}" Density="{Binding Settings.TableDensity, Converter={x:Static v:TableDensityConverter.Instance}}"
                           ClosedWidth="{Binding $parent[v:PageFrame].Bounds.Width}"
-                          IsVisible="{Binding RosterRows.Count}" AutomationProperties.Name="{Binding RosterTitle}" />
+                          IsVisible="{Binding HasRoster}" AutomationProperties.Name="{Binding RosterTitle}" />
 
-            <StackPanel Spacing="8" Width="360" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !RosterRows.Count}">
+            <!-- 근무표가 없는 달 -->
+            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoRoster}">
                 <TextBlock Classes="title" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표가 아직 없습니다'}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-                <TextBlock Classes="sub" Text="'생성하기'를 눌러 새 근무표를 만드세요." HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock Classes="sub" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                           Text="{Binding WantedOffCount, StringFormat='희망 휴무를 먼저 받아 두면 다시 만들 일이 줄어듭니다.&#x0a;지금 입력된 희망 휴무: {0}건'}" />
+                <!-- 등록된 직원이 없으면 근무표를 만들 수 없으므로 직원 화면으로 안내한다. -->
+                <Border Classes="note warn" IsVisible="{Binding HasNoStaff}" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock VerticalAlignment="Center" Text="등록된 직원이 없어 근무표를 만들 수 없습니다." />
+                        <Button Classes="sm pri" Content="직원 등록하기" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowStaffCommand}" />
+                    </StackPanel>
+                </Border>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Button Content="희망 휴무" IsEnabled="{Binding !IsBusy}"
+                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowWantedOffCommand}" />
+                    <Button Content="파일에서 불러오기" Command="{Binding ShowImportCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Classes="pri" Content="생성하기" Command="{Binding GenerateScheduleCommand}" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
             </StackPanel>
         </Grid>
 
         <v:PageFrame.SidePanel>
-            <Grid RowDefinitions="Auto,*" AutomationProperties.Name="이 달의 상태">
+            <Grid RowDefinitions="Auto,Auto,*,Auto" DataContext="{Binding Panel}" x:DataType="vm:StatePanelViewModel" AutomationProperties.Name="이 달의 상태">
                 <Border Classes="panel-header">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Classes="section" Text="이 달의 상태" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Classes="sm txt" Content="닫기" Command="{Binding ToggleStatePanelCommand}" />
+                        <Button Grid.Column="1" Classes="sm txt" Content="닫기" Click="CloseStatePanelClick" />
                     </Grid>
                 </Border>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="16,10">
+                    <TextBlock Classes="section" Text="확인 필요" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Classes="count" Classes.ok="{Binding IsClean}" Classes.bad="{Binding HasIssues}">
+                        <TextBlock Text="{Binding CountText}" FontWeight="Bold" />
+                    </Border>
+                </Grid>
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
                     <StackPanel>
-                        <!-- 상태: 계산 중에는 진행 막대가, 실패하면 오류 색이 붙는다. -->
-                        <Border Classes="note info" Classes.error="{Binding HasError}">
-                            <StackPanel Spacing="8">
-                                <TextBlock Classes="section" Text="{Binding RosterTitle}" />
-                                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-                                <ProgressBar IsVisible="{Binding IsGenerating}" IsIndeterminate="{Binding IsGenerating}" Height="8" />
-                            </StackPanel>
-                        </Border>
-                        <ItemsControl ItemsSource="{Binding DiagnosticBottlenecks}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="x:String">
-                                    <Border Classes="note error" Margin="0,1,0,0">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Converter={x:Static v:BulletTextConverter.Instance}}" TextWrapping="Wrap" FontSize="13" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <Border Classes="section" IsVisible="{Binding ValidationWarnings.Count}">
-                            <StackPanel Spacing="6">
-                                <TextBlock Classes="section" Text="{Binding ValidationWarnings.Count, StringFormat='확인할 내용 {0}건'}" />
-                                <ItemsControl ItemsSource="{Binding ValidationWarnings}">
+                        <!-- 이 달에서 만들지 못했던 이유 -->
+                        <Border Classes="note error" IsVisible="{Binding HasFailure}" Margin="0,0,0,1">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="마지막으로 만들지 못한 이유" FontWeight="Bold" />
+                                <TextBlock Text="{Binding FailureMessage}" TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding FailureCauses}">
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="m:ValidationWarning">
+                                        <DataTemplate x:DataType="x:String">
                                             <Grid ColumnDefinitions="Auto,*" Margin="0,2">
                                                 <TextBlock Text="•" FontSize="13" Margin="0,0,6,0" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="13" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Converter={x:Static v:BulletTextConverter.Instance}}" TextWrapping="Wrap" FontSize="13" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
                         </Border>
-
-                        <Border Classes="section">
-                            <StackPanel Spacing="6">
-                                <TextBlock Classes="section" Text="추가 밤 근무자" />
-                                <TextBlock Classes="sub" Text="{Binding AdditionalStaffMessage}" />
-                                <ItemsControl ItemsSource="{Binding NightDelegateList}" IsEnabled="{Binding CanChooseNightDelegates}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:DelegateSelectionItem">
-                                            <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Staff.Name}" Margin="0,2" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Classes="section">
-                            <StackPanel Spacing="8">
-                                <TextBlock Classes="section" Text="파일" />
-                                <Button Classes="sm" Content="파일에서 불러오기" HorizontalAlignment="Stretch" Click="ImportClick" IsEnabled="{Binding CanImport}"
-                                        ToolTip.Tip="엑셀 파일의 근무표를 불러와 저장합니다" />
-                                <Button Classes="sm" Content="파일로 내보내기" HorizontalAlignment="Stretch" Click="ExportClick" IsEnabled="{Binding HasRoster}" />
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Classes="sub" Margin="16,10" IsVisible="{Binding IsClean}" Text="{Binding EmptyText}" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding Issues}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:IssueItem">
+                                    <Button Classes="issue" Classes.on="{Binding IsCurrent}"
+                                            Command="{Binding $parent[ItemsControl].((vm:StatePanelViewModel)DataContext).ChooseCommand}" CommandParameter="{Binding}">
+                                        <Grid ColumnDefinitions="4,*">
+                                            <Border Classes="stripe" Classes.on="{Binding IsCurrent}" />
+                                            <StackPanel Grid.Column="1" Margin="12,10,16,10">
+                                                <TextBlock Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+                                                <TextBlock Classes="sub" Text="{Binding Text}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Border Grid.ColumnSpan="2" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource LineBrush}" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="sub" Margin="16,10" IsVisible="{Binding HasIssues}" Text="{Binding RegenerateHint}" TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
+                <StackPanel Grid.Row="3" Spacing="8" Margin="0" Background="{DynamicResource SurfaceBrush}">
+                    <Border Height="1" Background="{DynamicResource StrongLineBrush}" />
+                    <StackPanel Margin="16,2,16,10" Spacing="8">
+                        <StackPanel>
+                            <TextBlock Classes="sub" Text="근무 횟수 차이" />
+                            <TextBlock FontWeight="SemiBold" Text="{Binding SpreadText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Classes="sub" Text="만들기가 끝난 이유" />
+                            <TextBlock FontWeight="SemiBold" Text="{Binding EndReasonText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Classes="sub" Text="만든 날" />
+                            <TextBlock FontWeight="SemiBold" Text="{Binding MadeOnText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
             </Grid>
         </v:PageFrame.SidePanel>
     </v:PageFrame>

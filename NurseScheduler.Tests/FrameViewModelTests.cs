@@ -134,7 +134,7 @@ public class FrameViewModelTests : IDisposable
     }
 
     [Fact]
-    public void StatePanelOpensWhenGenerationStartsOrFails_AndTheUserCanToggleIt()
+    public void StatePanel_IsOnlyOpenedAndClosedByTheUser()
     {
         var roster = NewMain().RosterVm;
         Assert.False(roster.IsStatePanelOpen);
@@ -145,14 +145,10 @@ public class FrameViewModelTests : IDisposable
         Assert.False(roster.IsStatePanelOpen);
 
         roster.IsGenerating = true;
-        Assert.True(roster.IsStatePanelOpen);
-        Assert.Equal("재생성하기", roster.GenerateLabel);
+        Assert.False(roster.IsStatePanelOpen); // 만드는 동안에도 옆 창은 저절로 열리지 않는다.
         roster.IsGenerating = false;
-        roster.ToggleStatePanelCommand.Execute(null);
-        Assert.False(roster.IsStatePanelOpen);
-
         roster.HasError = true;
-        Assert.True(roster.IsStatePanelOpen);
+        Assert.False(roster.IsStatePanelOpen);
     }
 
     [Fact]

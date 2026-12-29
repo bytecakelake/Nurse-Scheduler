@@ -36,7 +36,7 @@ public class TeamDeletionRosterTests : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    private static Task Within(Task task) => task.WaitAsync(TimeSpan.FromMinutes(5));
+    private static Task Within(Task task, RosterViewModel? vm = null) => TestRosters.Within(task, vm);
 
     private string NewPath() => Path.Combine(_directory, $"{Guid.NewGuid():N}.xlsx");
 
@@ -165,7 +165,7 @@ public class TeamDeletionRosterTests : IDisposable
         var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = March, ErrorMessage = "만들 수 없습니다." } };
         var vm = NewVm(gen, March);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         var request = gen.LastRequest!;
         Assert.Equal([1, 2], request.MonthTeams.Select(t => t.Id));
@@ -182,24 +182,43 @@ public class TeamDeletionRosterTests : IDisposable
         var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = February, ErrorMessage = "만들 수 없습니다." } };
         var vm = NewVm(gen, February);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Equal([1, 2, team.Id], gen.LastRequest!.MonthTeams.Select(t => t.Id));
         Assert.Equal(15, gen.LastRequest.StaffMembers.Count);
     }
 
     [Fact]
-    public void ExtraNightStaffCount_UsesTheTeamsOfTheSelectedMonth()
+    public async System.Threading.Tasks.Task NightStaffGroups_UseTheTeamsOfTheSelectedMonth()
     {
         var team = AddThirdTeam();
         RetireThirdTeamAfterFebruaryAndDeleteIt(team);
         var vm = NewVm(new ControlledGenerator(), February);
 
-        Assert.Equal((28 * 3) - (3 * 4), vm.AdditionalNightShiftCount); // 2월에는 세 팀과 리더 셋
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Equal(3, setup.NightGroups.Count); // 2월에는 세 팀
+        setup.Cancel();
+        await Within(generation, vm);
 
         vm.SelectedMonth = March;
+        generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Equal(2, setup.NightGroups.Count); // 3월에는 두 팀
+        setup.Cancel();
+        await Within(generation, vm);
+    }
 
-        Assert.Equal((31 * 2) - (2 * 4), vm.AdditionalNightShiftCount); // 3월에는 두 팀과 리더 둘
+    // 생성하기 대화상자가 시작을 막으며 알리는 "직원이 모자랍니다"의 설명.
+    private async Task<string> TooFewStaffDetailAsync(RosterViewModel vm)
+    {
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.False(setup.CanStart);
+        string detail = setup.Checks.Single(c => c.IsBlocking && c.Title == "직원이 모자랍니다").Detail;
+        setup.Cancel();
+        await Within(running, vm);
+        return detail;
     }
 
     [Fact]
@@ -216,11 +235,8 @@ public class TeamDeletionRosterTests : IDisposable
         var february = NewVm(gen, February);
         var march = NewVm(gen, March);
 
-        await Within(TestRosters.GenerateAsync(february));
-        Assert.Equal("최소 9명 이상의 간호사가 필요합니다.", february.StatusMessage); // 2월은 세 팀, 일하는 직원 8명
-
-        await Within(TestRosters.GenerateAsync(march));
-        Assert.Equal("최소 6명 이상의 간호사가 필요합니다.", march.StatusMessage); // 3월은 두 팀, 일하는 직원 3명
+        Assert.Equal("최소 9명 이상의 간호사가 필요합니다.", await TooFewStaffDetailAsync(february)); // 2월은 세 팀, 일하는 직원 8명
+        Assert.Equal("최소 6명 이상의 간호사가 필요합니다.", await TooFewStaffDetailAsync(march)); // 3월은 두 팀, 일하는 직원 3명
         Assert.Equal(0, gen.Calls);
     }
 
@@ -239,15 +255,43 @@ public class TeamDeletionRosterTests : IDisposable
         gen.Hold();
         var vm = NewVm(gen, March);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Contains(setup.Checks, c => c.IsBlocking && c.Title.Contains(team.Name)); // 쓰지 않는 팀은 건너뛰지 않고 시작을 막는다.
+        Assert.False(setup.CanStart);
+        Assert.Null(_db.DeleteTeam(team.Id));
+        setup.Cancel();
+        await Within(running, vm);
+        Assert.Equal(0, gen.Calls);
+        Assert.False(_db.HasSavedSchedule(Year, March));
+    }
+
+    // 막는 항목이 없으면(그 팀에 사람을 두고) 시작한 뒤 계산하는 동안 팀을 지워도 결과를 쓰지 않는다.
+    [Fact]
+    public async Task Generate_WhoseTeamIsDeletedWhileCalculating_IsDiscarded()
+    {
+        var team = AddThirdTeam();
+        TestRosters.SavePreviousMonthAllOff(_db, Year, March);
+        var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = March, ErrorMessage = "만들 수 없습니다." } };
+        gen.Hold();
+        var vm = NewVm(gen, March);
+        vm.LoadStaffAndSetupMonth();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var started = await TestRosters.SetupDialogAsync(vm);
+        started.Start();
         await TestRosters.WaitUntil(() => gen.Calls == 1);
         Assert.Equal([1, 2, team.Id], gen.LastRequest!.MonthTeams.Select(t => t.Id));
 
+        foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == team.Id))
+        {
+            Assert.Null(_db.RetireStaff(member.Id, Year, 1)); // 계산하는 동안 직원이 퇴사해 팀이 3월에는 쓰이지 않는다.
+        }
+
         Assert.Null(_db.DeleteTeam(team.Id));
         gen.Let();
-        await Within(running);
+        await Within(TestRosters.FinishAsync(vm, running), vm);
 
         Assert.True(vm.HasError);
-        Assert.Contains("팀", vm.StatusMessage);
+        Assert.Contains("바뀌어", vm.StatusMessage);
         Assert.False(_db.HasSavedSchedule(Year, March));
     }
 
@@ -261,18 +305,18 @@ public class TeamDeletionRosterTests : IDisposable
             Assert.Null(_db.RetireStaff(member.Id, Year, February));
         }
 
-        TestRosters.SavePreviousMonthAllOff(_db, Year, February);
         var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = February, ErrorMessage = "만들 수 없습니다." } };
         gen.Hold();
         var vm = NewVm(gen, February);
         vm.LoadStaffAndSetupMonth();
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
         await TestRosters.WaitUntil(() => gen.Calls == 1);
         Assert.False(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
 
         Assert.Null(_db.DeleteTeam(team.Id)); // 2월까지 일하므로 2월의 팀은 그대로다.
         gen.Let();
-        await Within(running);
+        await Within(TestRosters.FinishAsync(vm, running), vm);
 
         Assert.True(vm.Teams.Single(t => t.Id == team.Id).IsDeleted);
     }
@@ -367,7 +411,7 @@ public class TeamDeletionRosterTests : IDisposable
         TestRosters.SavePreviousMonthAllOff(_db, Year, March);
         var vm = NewVm(new ControlledGenerator(), March);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.False(vm.HasError, vm.StatusMessage);
         Assert.True(_db.HasSavedSchedule(Year, March));
@@ -382,11 +426,11 @@ public class TeamDeletionRosterTests : IDisposable
         var gen = new ControlledGenerator { Result = new ScheduleResult { Year = Year, Month = March, ErrorMessage = "만들 수 없습니다. 이유는 이렇습니다." } };
         var vm = NewVm(gen, March);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
-        Assert.True(vm.HasError);
-        Assert.Contains("이유는 이렇습니다", vm.StatusMessage);
-        Assert.DoesNotContain("바뀌어", vm.StatusMessage);
+        Assert.True(vm.Panel.HasFailure); // 만들지 못한 이유가 남는다.
+        Assert.Contains("이유는 이렇습니다", vm.Panel.FailureMessage);
+        Assert.False(vm.HasError); // 입력이 바뀌었다는 오류가 아니다.
         Assert.False(_db.HasSavedSchedule(Year, March));
     }
 
@@ -402,7 +446,7 @@ public class TeamDeletionRosterTests : IDisposable
         int cells = _db.GetSavedSchedule(Year, March).Count;
         var vm = NewVm(new ControlledGenerator(), March);
 
-        await Within(TestRosters.ImportAsync(vm, path, accept: true));
+        await Within(TestRosters.ImportAsync(vm, path, accept: true), vm);
 
         Assert.False(vm.HasError, vm.StatusMessage);
         Assert.Equal(cells, _db.GetSavedSchedule(Year, March).Count);
@@ -417,11 +461,11 @@ public class TeamDeletionRosterTests : IDisposable
         var gen = new ControlledGenerator();
         var vm = NewVm(gen, March);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        Assert.True(vm.Prompt.IsOpen);
+        var setup = await TestRosters.SetupDialogAsync(vm);
 
         Assert.Null(_db.AddTeam("셋째팀"));
-        vm.Prompt.AcceptCommand.Execute(null);
-        await Within(running);
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, running), vm);
 
         Assert.StartsWith("묻는 동안 달이나 직원 정보, 팀이 바뀌어", vm.StatusMessage);
         Assert.Equal(0, gen.Calls);
@@ -436,7 +480,7 @@ public class TeamDeletionRosterTests : IDisposable
         var vm = NewVm(gen, March);
         Assert.Contains(vm.Teams, t => t.IsDeleted);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        Assert.True(vm.Prompt.IsOpen);
+        var setup = await TestRosters.SetupDialogAsync(vm);
 
         foreach (var member in _db.GetAllStaff().Where(s => s.TeamId == 3))
         {
@@ -445,8 +489,8 @@ public class TeamDeletionRosterTests : IDisposable
 
         Assert.Equal(2, _db.GetTeams().Count);
         Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
-        vm.Prompt.AcceptCommand.Execute(null);
-        await Within(running);
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, running), vm);
 
         Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
         Assert.Equal(0, gen.Calls);
@@ -460,11 +504,11 @@ public class TeamDeletionRosterTests : IDisposable
         var gen = new ControlledGenerator();
         var vm = NewVm(gen, March);
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
-        Assert.True(vm.Prompt.IsOpen);
+        var setup = await TestRosters.SetupDialogAsync(vm);
 
         Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
-        vm.Prompt.AcceptCommand.Execute(null);
-        await Within(running);
+        setup.Start();
+        await Within(TestRosters.FinishAsync(vm, running), vm);
 
         Assert.StartsWith("묻는 동안 달이나 직원 정보가 바뀌어", vm.StatusMessage);
         Assert.Equal(3, vm.Teams.Count);
@@ -479,7 +523,7 @@ public class TeamDeletionRosterTests : IDisposable
         TestRosters.SavePreviousMonthAllOff(_db, Year, March);
         var vm = NewVm(new ControlledGenerator(), March);
 
-        await Within(TestRosters.GenerateAsync(vm));
+        await Within(TestRosters.GenerateAsync(vm), vm);
 
         Assert.Equal(2, vm.ShownTeamCount);
         Assert.All(Enumerable.Range(1, 31), day => Assert.False(vm.Grid.FooterLow(day), $"{day}일"));
