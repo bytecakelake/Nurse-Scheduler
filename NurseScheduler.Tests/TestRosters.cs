@@ -137,6 +137,12 @@ internal static class TestRosters
         return result;
     }
 
+    /// <summary>
+    /// 규칙을 지키는 근무표가 나오는지만 보는 솔버 시험의 설정. 작업 하나와 아주 작은 공정성 계산량으로 푼다.
+    /// 하드 제약은 설정과 상관없이 똑같이 지키므로 공정성 단계를 오래 돌릴 이유가 없다.
+    /// </summary>
+    public static GenerationOptions Quick() => new() { Workers = 1, FairnessBudget = 0.05 };
+
     // 작업 하나와 정해진 계산량으로 풀어 같은 환경에서는 PC 속도와 상관없이 같은 근무표가 나온다.
     private static GenerationOptions Repeatable() => new() { Workers = 1, FairnessBudget = 1 };
 
