@@ -1,0 +1,183 @@
+name: OR-Tools native
+
+# CP-SAT 전용 OR-Tools native(google-ortools-native)를 RID별로 빌드해 GitHub 릴리즈 ortools-native-<버전>의
+# 에셋으로 게시한다. 앱 릴리즈가 아니다(v* 태그도, Velopack 업데이트 목록 releases.<채널>.json도 없다).
+# release.yml은 이 릴리즈의 에셋을 내려받아, 저장소에 커밋된 native/ortools-sat/SHA256SUMS와 대조한다.
+#
+# 수동 실행만 한다. 버전은 native/ortools-sat/ORTOOLS_VERSION 한 곳에서 고정하며,
+# version 입력을 비우면 그 값을 쓴다. 이미 있는 릴리즈는 덮어쓰지 않고 실패한다(에셋 불변).
+# 올리는 절차는 docs/development.md의 "OR-Tools native" 참고.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "OR-Tools 태그(예: v9.15). 비우면 native/ortools-sat/ORTOOLS_VERSION"
+        required: false
+        type: string
+      publish:
+        description: "빌드 뒤 릴리즈로 게시한다. 끄면 Actions 아티팩트만 남긴다"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ortools-native-${{ inputs.version || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve version
+        id: resolve
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=${INPUT_VERSION:-$(tr -d '[:space:]' < native/ortools-sat/ORTOOLS_VERSION)}
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::OR-Tools 태그 형식이 아닙니다: '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "OR-Tools $version"
+
+  build:
+    # 처음부터 빌드하면 오래 걸린다(4코어 기준 약 1시간, Windows는 더 김). 그래서 버전마다 한 번만 빌드해 게시한다.
+    name: Build ${{ matrix.rid }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 오래된 배포판에서도 로드되도록 glibc가 낮은 Ubuntu 22.04에서 빌드한다.
+          # osx-x64는 build.sh가 교차 빌드를 지원하지 않아 만들지 않는다(공식 runtime 패키지를 쓴다).
+          - { rid: linux-x64,   os: ubuntu-22.04,     kind: linux }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm, kind: linux }
+          - { rid: osx-arm64,   os: macos-latest,     kind: macos }
+          - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
+          - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build tools (Linux)
+        if: matrix.kind == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build swig
+      - name: Install build tools (macOS)
+        if: matrix.kind == 'macos'
+        run: brew install ninja swig
+      - name: Install build tools (Windows)
+        if: matrix.kind == 'windows'
+        run: choco install swig -y --no-progress
+
+      - name: Build CP-SAT native (Linux/macOS)
+        if: matrix.kind != 'windows'
+        env:
+          ORTOOLS_REF: ${{ env.VERSION }}
+          WORK_DIR: ${{ runner.temp }}/ortools-sat
+        run: native/ortools-sat/build.sh "NurseScheduler/native/${{ matrix.rid }}"
+      - name: Build CP-SAT native (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: >
+          native/ortools-sat/build.ps1 -Arch ${{ matrix.arch }} -Tag $env:VERSION
+          -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
+          -OutDir "NurseScheduler/native/${{ matrix.rid }}"
+
+      # 에셋 이름에 버전과 RID를 넣는다. fetch.sh와 SHA256SUMS가 이 이름을 그대로 쓴다.
+      - name: Archive
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          mkdir dist
+          asset="google-ortools-native-$VERSION-$RID.tar.gz"
+          ls "NurseScheduler/native/$RID"/google-ortools-native.* >/dev/null
+          ( cd "NurseScheduler/native/$RID" && tar -czf "../../../dist/$asset" . )
+          ls -l dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ortools-native-${{ matrix.rid }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    if: ${{ inputs.publish }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ortools-native-${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: ortools-native-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          [ "$(find . -maxdepth 1 -name 'google-ortools-native-*.tar.gz' | wc -l)" -eq 5 ] || { echo "::error::에셋이 5개(RID)가 아닙니다."; ls -l; exit 1; }
+          for rid in linux-x64 linux-arm64 osx-arm64 win-x64 win-arm64; do
+            test -f "google-ortools-native-$VERSION-$rid.tar.gz" || { echo "::error::$rid 에셋이 없습니다."; exit 1; }
+          done
+          sha256sum google-ortools-native-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "### SHA256SUMS ($TAG)"
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 저장소에 커밋된 값과 같은지 알려 준다. 다르면 native/ortools-sat/SHA256SUMS를 이 내용으로 바꿔 커밋한다.
+          if diff -q SHA256SUMS ../native/ortools-sat/SHA256SUMS >/dev/null 2>&1; then
+            echo "저장소의 native/ortools-sat/SHA256SUMS와 같습니다."
+          else
+            echo "::notice::저장소의 native/ortools-sat/SHA256SUMS와 다릅니다. 위 내용으로 갱신해 커밋하십시오."
+          fi
+
+      # 게시된 릴리즈의 에셋은 바꾸지 않는다. 같은 태그의 공개 릴리즈가 있으면 멈춘다.
+      # 실패한 이전 실행이 남긴 초안만 지우고 다시 만든다.
+      - name: Create release
+        run: |
+          info=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'map(select(.tag_name == env.TAG)) | first | if . then "\(.draft)" else "" end')
+          if [ "$info" = false ]; then
+            echo "::error::릴리즈 $TAG가 이미 공개되어 있습니다. 에셋은 덮어쓰지 않습니다."
+            exit 1
+          elif [ "$info" = true ]; then
+            gh release delete "$TAG" -y
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::태그 $TAG가 이미 있습니다."
+            exit 1
+          fi
+          # 앱 릴리즈와 구별한다: Pre-release로 두고 Latest로 표시하지 않는다.
+          # 앱의 Velopack GithubSource는 releases.<채널>.json이 없는 릴리즈를 건너뛰고,
+          # 안정판 앱은 Pre-release를 보지 않는다.
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          CP-SAT 전용 OR-Tools native(\`google-ortools-native\`) 빌드 산출물입니다. **앱 릴리즈가 아니며 설치 파일이 아닙니다.**
+          CI(\`release.yml\`)가 이 에셋을 받아 \`native/ortools-sat/SHA256SUMS\`와 대조한 뒤 앱에 넣습니다.
+
+          - OR-Tools: $VERSION
+          - 빌드한 커밋: $GITHUB_SHA
+          - 워크플로 실행: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          NOTES
+          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "OR-Tools native $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS
+          gh release edit "$TAG" --draft=false --prerelease --latest=false

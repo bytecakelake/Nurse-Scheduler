@@ -17,8 +17,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  # Google.OrTools 패키지 버전(NurseScheduler.csproj)과 같은 OR-Tools 태그. 함께 올려야 한다.
-  ORTOOLS_TAG: v9.15
+  # OR-Tools 태그는 native/ortools-sat/ORTOOLS_VERSION 한 곳에서 고정한다(Google.OrTools 패키지 버전과 함께 올린다).
 
 jobs:
   # 워크플로는 항상 실행한다(on: paths 필터를 쓰면 필수 상태 검사가 보고되지 않아 PR이 막힌다).
@@ -115,6 +114,7 @@ jobs:
               .github/labeler.yml|.github/dependabot.yml) ;;
               .github/ISSUE_TEMPLATE/*|.github/pull_request_template.md) ;;
               .github/workflows/labeler.yml|.github/workflows/dependabot-auto-merge.yml) ;;
+              .github/workflows/ortools-native.yml) ;;
               *) echo "빌드 대상 변경: $f"; build=true ;;
             esac
           done <<< "$files"
@@ -171,80 +171,26 @@ jobs:
       - run: dotnet build NurseScheduler.slnx -c Release
       - run: dotnet test NurseScheduler.slnx -c Release --no-build
 
-  ortools-sat:
-    # CP-SAT만 담은 OR-Tools native(google-ortools-native)를 RID별로 빌드한다.
-    # 처음부터 빌드하면 오래 걸리므로(4코어 기준 약 1시간, Windows는 더 김) 결과를 캐시하고,
-    # OR-Tools 태그나 native/ortools-sat/의 빌드 스크립트가 바뀔 때만 다시 빌드한다.
-    # 자세한 내용은 docs/development.md의 "OR-Tools native" 참고.
-    name: OR-Tools CP-SAT native (${{ matrix.rid }})
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 오래된 배포판에서도 로드되도록 glibc가 낮은 Ubuntu 22.04에서 빌드한다.
-          - { rid: linux-x64,   os: ubuntu-22.04,     kind: linux }
-          - { rid: linux-arm64, os: ubuntu-22.04-arm, kind: linux }
-          - { rid: osx-arm64,   os: macos-latest,     kind: macos }
-          - { rid: win-x64,     os: windows-latest,   kind: windows, arch: x64 }
-          - { rid: win-arm64,   os: windows-11-arm,   kind: windows, arch: ARM64 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        with:
-          path: NurseScheduler/native/${{ matrix.rid }}
-          key: ortools-sat-${{ env.ORTOOLS_TAG }}-${{ matrix.rid }}-${{ hashFiles('native/ortools-sat/**') }}
-
-      - name: Install build tools (Linux)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build swig
-      - name: Install build tools (macOS)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'macos'
-        run: brew install ninja swig
-      - name: Install build tools (Windows)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'windows'
-        run: choco install swig -y --no-progress
-
-      - name: Build CP-SAT native (Linux/macOS)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind != 'windows'
-        env:
-          ORTOOLS_REF: ${{ env.ORTOOLS_TAG }}
-          WORK_DIR: ${{ runner.temp }}/ortools-sat
-        run: native/ortools-sat/build.sh "NurseScheduler/native/${{ matrix.rid }}"
-      - name: Build CP-SAT native (Windows)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'windows'
-        shell: pwsh
-        run: >
-          native/ortools-sat/build.ps1 -Arch ${{ matrix.arch }} -Tag $env:ORTOOLS_TAG
-          -WorkDir (Join-Path $env:RUNNER_TEMP "ortools-sat")
-          -OutDir "NurseScheduler/native/${{ matrix.rid }}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ortools-sat-${{ matrix.rid }}
-          path: NurseScheduler/native/${{ matrix.rid }}
-          if-no-files-found: error
+      # 게시된 OR-Tools native(릴리즈 ortools-native-<버전>)가 있고 저장소에 커밋된 SHA-256과 같은지 먼저 확인한다.
+      # 없거나 다르면 여기서 바로 실패한다. 다시 빌드하지 않는다(docs/development.md의 "OR-Tools native").
+      - name: Verify OR-Tools native assets
+        run: native/ortools-sat/fetch.sh --verify-only all
 
   package:
     name: Package ${{ matrix.rid }}
-    needs: [changes, test, ortools-sat]
+    needs: [changes, test]
     # 필수 상태 검사(Package <rid>)라서 job 단위로 건너뛰지 않는다. matrix job을 조건으로 건너뛰면
     # 검사 이름이 RID별로 펼쳐지지 않아 필수 검사가 보고되지 않는다. 빌드가 필요 없으면
     # 값싼 ubuntu 러너에서 모든 단계를 건너뛰고 성공으로 끝낸다.
     if: >-
       ${{ !cancelled()
-      && (needs.changes.outputs.build == 'false'
-          || (needs.test.result == 'success' && needs.ortools-sat.result == 'success')) }}
+      && (needs.changes.outputs.build == 'false' || needs.test.result == 'success') }}
     runs-on: ${{ needs.changes.outputs.build == 'false' && 'ubuntu-latest' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # sat: true면 CP-SAT 전용 native(ortools-sat 산출물)로 게시한다(-p:OrToolsSatOnly=true).
+          # sat: true면 CP-SAT 전용 native(릴리즈 ortools-native-<버전>의 에셋)로 게시한다(-p:OrToolsSatOnly=true).
           - { rid: win-x64,     os: windows-latest,   kind: windows, sat: true }
           # Google은 win-arm64용 OR-Tools runtime 패키지를 배포하지 않으므로 소스 빌드가 필수다.
           - { rid: win-arm64,   os: windows-11-arm,   kind: windows, sat: true }
@@ -266,11 +212,11 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # 캐시나 이 실행의 아티팩트가 아니라 게시된 릴리즈 에셋을 받는다. SHA-256이 다르거나 에셋이 없으면 실패한다.
+      - name: Fetch OR-Tools native
         if: needs.changes.outputs.build != 'false' && matrix.sat
-        with:
-          name: ortools-sat-${{ matrix.rid }}
-          path: NurseScheduler/native/${{ matrix.rid }}
+        shell: bash
+        run: native/ortools-sat/fetch.sh ${{ matrix.rid }}
 
       # 러너 아키텍처와 RID가 같으므로, 이 RID의 CP-SAT 전용 native가 실제로 로드되어 푸는지 테스트로 확인한다.
       - name: Test with CP-SAT native

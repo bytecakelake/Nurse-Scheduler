@@ -2,16 +2,16 @@
 # CP-SAT만 포함한 google-ortools-native 라이브러리를 빌드한다 (Linux / macOS).
 #
 # 사용법: native/ortools-sat/build.sh [출력 디렉터리]
-#   ORTOOLS_REF   : OR-Tools 태그 (기본 v9.15 = Google.OrTools 9.15.6755 NuGet과 같은 커밋)
+#   ORTOOLS_REF   : OR-Tools 태그 (기본값은 같은 폴더의 ORTOOLS_VERSION, v9.15 = Google.OrTools 9.15.6755 NuGet과 같은 커밋)
 #   WORK_DIR      : 소스·중간 산출물 위치 (기본 native/ortools-sat/.work)
 #   JOBS          : 병렬 빌드 수 (기본 CPU 수)
 #
 # 필요 도구: git, cmake >= 3.24, ninja, C++17 컴파일러, swig 4.x
 set -euo pipefail
 
-ORTOOLS_REF="${ORTOOLS_REF:-v9.15}"
-ORTOOLS_COMMIT="551ad10d94835c99e5e1e684500d3db398c0e345"  # Google.OrTools.nuspec <repository commit>
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ORTOOLS_REF="${ORTOOLS_REF:-$(tr -d '[:space:]' < "${SCRIPT_DIR}/ORTOOLS_VERSION")}"
+ORTOOLS_COMMIT="551ad10d94835c99e5e1e684500d3db398c0e345"  # Google.OrTools.nuspec <repository commit>
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.work}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)}"
 

@@ -7,7 +7,7 @@ param(
   [ValidateSet("x64", "ARM64")]
   [string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "ARM64" } else { "x64" }),
   [string]$OutDir = "",
-  [string]$Tag = "v9.15",
+  [string]$Tag = (Get-Content (Join-Path $PSScriptRoot "ORTOOLS_VERSION") -Raw).Trim(),
   [string]$WorkDir = "",
   # Visual Studio 생성기에서 동시에 빌드할 프로젝트 수. 프로젝트마다 cl /MP가 코어를 모두 쓰므로
   # 값을 키우면 메모리가 부족해질 수 있다(windows-11-arm 러너에서 cl D8040 발생 사례).
