@@ -14,6 +14,7 @@ internal static class SegmentKeys
             return null;
         }
 
+        // 비활성 칸이 있으면 방향키가 그 칸에 닿지만, 현재 묶음에는 없습니다.
         int last = count - 1;
         return key switch
         {
