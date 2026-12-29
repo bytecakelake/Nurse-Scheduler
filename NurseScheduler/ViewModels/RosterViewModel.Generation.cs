@@ -346,12 +346,25 @@ public partial class RosterViewModel
             changed |= GenerationErrors.ChangedInput.WantedOffs;
         }
 
+        // 다음 달 첫 며칠(미리 보는 날)의 희망 휴무도 엔진이 쓰는 것과 같은 기준으로 견준다. 그날 이후와 다음 달에 일하지 않는 직원의 것은 쓰이지 않으므로 보지 않는다.
+        var following = new DateTime(request.Year, request.Month, 1).AddMonths(1);
+        if (!IsSameWantedOffs(LookaheadWantedOffs(request.WantedRequests, request.StaffMembers, following), LookaheadWantedOffs(_databaseService.GetWantedOffs(following.Year, following.Month), request.StaffMembers, following)))
+        {
+            changed |= GenerationErrors.ChangedInput.NextMonthWantedOffs;
+        }
+
         if (!request.LeaderNightDelegates.SetEquals(SelectedNightDelegateIds(request.Year, request.Month)))
         {
             changed |= GenerationErrors.ChangedInput.NightDelegates;
         }
 
         return changed;
+    }
+
+    private static IEnumerable<WantedOffEntity> LookaheadWantedOffs(IEnumerable<WantedOffEntity> wanted, IEnumerable<StaffMemberEntity> staff, DateTime following)
+    {
+        var working = staff.Where(s => StaffRoster.WorksIn(s, following.Year, following.Month)).Select(s => s.Id).ToHashSet();
+        return wanted.Where(w => w.Year == following.Year && w.Month == following.Month && w.Day >= 1 && w.Day <= CpSatSolverSettings.LookaheadDays && working.Contains(w.StaffMemberId));
     }
 
     private void DiscardAfterChange(ScheduleRequest request, GenerationErrors.ChangedInput changed)

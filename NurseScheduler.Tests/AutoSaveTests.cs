@@ -580,6 +580,55 @@ public class AutoSaveTests : IDisposable
         AssertDiscarded(vm, old, "희망 휴무가 바뀌어");
     }
 
+    private uint NextMonthWorker() => Cells(Alternative()).First(c => ShiftCodes.IsWorking(c.Code)).Staff;
+
+    [Fact]
+    public async Task Generate_NextMonthWantedOffChangedWhileRunning_DiscardsTheResult()
+    {
+        var (vm, gen, old, generation, _) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, CpSatSolverSettings.LookaheadDays);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        AssertDiscarded(vm, old, "다음 달 희망 휴무가 바뀌어");
+    }
+
+    [Fact]
+    public async Task Generate_NextMonthWantedOffBeyondTheLookahead_IsNotAChange()
+    {
+        var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
+        _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, CpSatSolverSettings.LookaheadDays + 1);
+
+        gen.Let();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.DoesNotContain("다음 달 희망 휴무", vm.StatusMessage);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task SaveFailure_RetryRefusesChangedNextMonthWantedOffs_AndKeepsTheSavedRoster()
+    {
+        var (vm, gen, old) = await WithSavedRosterAsync();
+        gen.Result = Alternative();
+        MakeSavingFailAtDay20();
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel);
+        var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
+        _db.SetWantedOff(NextMonthWorker(), Year, Month + 1, 1);
+        FixSaving();
+
+        failed.Buttons[1].Invoke();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.Equal(old, Saved());
+        Assert.False(vm.HasKeptResult);
+        Assert.Contains("다음 달 희망 휴무가 바뀌어", vm.StatusMessage);
+    }
+
     [Fact]
     public async Task Generate_TeamAddedWhileRunning_DiscardsTheResult()
     {
@@ -1425,10 +1474,10 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task Generate_WantedOffOfAnotherMonthChangedWhileRunning_StillSaves()
+    public async Task Generate_WantedOffOfAnotherMonthBeyondTheLookaheadChangedWhileRunning_StillSaves()
     {
         var (vm, gen, _, generation, _) = await RunningOverSavedRosterAsync();
-        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month + 1, 3);
+        _db.SetWantedOff(vm.StaffList[0].Id, Year, Month + 1, CpSatSolverSettings.LookaheadDays + 1);
 
         gen.Let();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
