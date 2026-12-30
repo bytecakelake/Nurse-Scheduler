@@ -946,6 +946,42 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Export_WorkShiftOnADayThatNowHasAWantedOff_WarnsOnStderrButStillWritesTheFile()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var generated = cli.Saved(2026, 5)[1];
+        int day = generated.First(p => ShiftCodes.IsWorking(p.Value)).Key;
+        string work = generated[day];
+        string name;
+        using (var db = cli.Open())
+        {
+            name = db.GetAllStaff().First(s => s.Id == 1).Name;
+            db.SetWantedOff(1, 2026, 5, day); // 근무표를 만든 뒤에 신청했다.
+        }
+
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        var (code, term) = cli.Run("export", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.True(File.Exists(file));
+        Assert.Contains($"경고: 희망 휴무로 신청한 날에 근무가 저장되어 있습니다(1칸): {name} {day}일 {work}", term.Errors);
+        Assert.DoesNotContain("경고", term.Output);
+    }
+
+    [Fact]
+    public void Export_WithoutAnyWantedOffClash_PrintsNoWarning()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+
+        var (code, term) = cli.Run("export", Month, Path.Combine(cli.Folder, "out.xlsx"));
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.DoesNotContain("경고", term.Errors);
+    }
+
+    [Fact]
     public void Staff_ListsEveryoneOrOnlyThoseWorkingInTheMonth()
     {
         using var cli = new CliHarness();
