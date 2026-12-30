@@ -136,6 +136,69 @@ public class ImportStaleInputTests : IDisposable
         }
     }
 
+    /// <summary>저장이 끝난 직후 <c>afterCommit</c>을 실행하고, <see cref="FailReads"/>가 켜지면 희망 휴무 읽기를 실패시키는 데이터베이스.</summary>
+    private sealed class AfterCommitDatabase : DatabaseService
+    {
+        private readonly Action _afterCommit;
+
+        public AfterCommitDatabase(string path, Action afterCommit) : base(path) => _afterCommit = afterCommit;
+
+        public bool FailReads { get; set; }
+
+        public override AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+            SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
+        {
+            var error = base.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate);
+            if (error is null)
+            {
+                _afterCommit();
+            }
+
+            return error;
+        }
+
+        public override List<WantedOffEntity> GetWantedOffs(int year, int month) =>
+            FailReads ? throw new InvalidOperationException("저장 직후 읽기 실패 시험") : base.GetWantedOffs(year, month);
+    }
+
+    [UiFact]
+    public async Task Import_ScreenRefreshFailingAfterTheCommit_ReportsSavedButNotShown_NotASaveFailure()
+    {
+        var first = _db.GetAllStaff().First();
+        AfterCommitDatabase? guarded = null;
+        guarded = new AfterCommitDatabase(_dbPath, () => guarded!.FailReads = true); // 커밋 직후 저장소를 읽지 못하는 것과 같다.
+        using var _ = guarded;
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day);
+
+        await ImportSavingAfterActionAsync(vm, path, () => { }); // 던지면 시험이 실패한다.
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("5월 근무표는 저장했지만 화면에 보이지 못했습니다.", vm.StatusMessage);
+        Assert.DoesNotContain("저장하지 못", vm.StatusMessage);
+        Assert.Equal(ShiftCodes.Day, _db.GetSavedSchedule(2026, 5).Single(c => c.StaffMemberId == first.Id && c.Day == 20).ShiftCode);
+    }
+
+    [UiFact]
+    public async Task Import_WantedOffRemovedRightAfterTheCommit_StillWarnsAboutTheClashThatWasCommitted()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        using var guarded = new AfterCommitDatabase(_dbPath, () =>
+        {
+            using var other = new DatabaseService(_dbPath);
+            other.RemoveWantedOff(first.Id, 2026, 5, 20);
+        });
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day); // 신청한 날에 근무가 있다.
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.False(vm.HasError);
+        Assert.Equal(ShiftCodes.Day, _db.GetSavedSchedule(2026, 5).Single(c => c.StaffMemberId == first.Id && c.Day == 20).ShiftCode);
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage); // 저장한 근무표에 있던 어긋남이다.
+    }
+
     // 5월에 이미 저장된 근무표: 모두 휴무인 가짜 근무표. 저장이 막히면 이 내용 그대로여야 한다.
     private List<(uint, int, string)> SeedExistingRoster()
     {

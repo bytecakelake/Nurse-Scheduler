@@ -364,6 +364,31 @@ public partial class RosterViewModel
         // 화면은 저장한 뒤에 채우므로, 저장하지 못하면 화면은 그대로다.
         var assignments = DisplayAssignments(result.Assignments, year, month, staff, wantedOffs);
 
+        // 저장할 근무표에서 알릴 내용도 저장 전에 같은 입력으로 센다. 저장한 뒤에 저장소나 화면 상태를 다시 읽으면 그사이 바뀐 값으로
+        // 저장한 근무표에 있던 어긋남을 놓칠 수 있고, 읽기에 실패하면 저장한 근무표를 실패로 알리게 된다.
+        int issueCount;
+        var clashes = new List<string>();
+        try
+        {
+            issueCount = CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments);
+            var wantedDays = wantedOffs.Select(item => (item.StaffMemberId, item.Day)).ToHashSet();
+            foreach (var member in StaffRoster.InRoster(staff, year, month, assignments.Keys))
+            {
+                foreach (var (day, code) in assignments[member.Id].OrderBy(pair => pair.Key))
+                {
+                    if (ShiftCodes.IsWorking(code) && wantedDays.Contains((member.Id, day)))
+                    {
+                        clashes.Add($"{member.Name} {day}일 {code}");
+                    }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            ShowError(StorageErrors.SaveRosterFailed(year, month, SavedRosterShownAfterFailure(year, month), e));
+            return;
+        }
+
         var info = new SavedRosterInfoEntity
         {
             MadeOn = DateTime.Today.ToString("yyyy-MM-dd"),
@@ -385,11 +410,6 @@ public partial class RosterViewModel
             return;
         }
 
-        if (shown)
-        {
-            DisplaySchedule(assignments, year, month);
-        }
-
         _log.Info(
             "roster.imported",
             ("year", year),
@@ -397,26 +417,34 @@ public partial class RosterViewModel
             ("matchedStaff", result.Assignments.Count),
             ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
-        // 저장한 근무표의 확인할 내용을 알린다. 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)도 같다.
-        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다.
+        // 저장은 끝났다. 화면을 채우다 실패해도 저장 실패로 알리지 않고, 저장했지만 보이지 못했다고 알린다.
+        if (shown)
+        {
+            try
+            {
+                DisplaySchedule(assignments, year, month);
+            }
+            catch (Exception e)
+            {
+                try
+                {
+                    RestoreAfterFailedSave(year, month);
+                }
+                catch (Exception)
+                {
+                    // 화면을 비우지도 못해도 저장한 근무표는 그대로다.
+                }
+
+                ShowError(FileErrors.ImportSavedButNotShown(year, month, e));
+                return;
+            }
+        }
+
+        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다. 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)도 같다.
         string message = $"{month}월 근무표를 불러와 저장했습니다";
-        int issueCount = shown ? Panel.Count : CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments);
         if (issueCount > 0)
         {
             message += $". 확인할 내용 {issueCount}건이 있습니다";
-            var wantedDays = wantedOffs.Select(item => (item.StaffMemberId, item.Day)).ToHashSet();
-            var clashes = new List<string>();
-            foreach (var member in StaffRoster.InRoster(staff, year, month, assignments.Keys))
-            {
-                foreach (var (day, code) in assignments[member.Id].OrderBy(pair => pair.Key))
-                {
-                    if (ShiftCodes.IsWorking(code) && wantedDays.Contains((member.Id, day)))
-                    {
-                        clashes.Add($"{member.Name} {day}일 {code}");
-                    }
-                }
-            }
-
             var notes = new List<string>();
             AddNote(notes, "희망 휴무인데 근무가 있는 칸", clashes);
             message += notes.Count > 0 ? $". {notes[0]}" : string.Empty;
