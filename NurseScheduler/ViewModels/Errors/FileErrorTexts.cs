@@ -35,7 +35,7 @@ public static class FileErrorTexts
         FileErrors.ImportNoMatchingStaffCode =>
             $"파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 {error.Screen["skippedRows"]}개){NoMatchConflicts(error)}{ScreenKept}",
         FileErrors.ImportSavedButNotShownCode =>
-            $"{error.Screen["month"]}월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.",
+            $"{error.Screen["month"]}월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.{(error.Screen["warning"] is string { Length: > 0 } warning ? $" {warning}." : string.Empty)}",
         FileErrors.ImportChangedWhileReadingCode =>
             $"파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다.{ScreenKept}",
         FileErrors.ImportPromptOpenCode => "다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요.",

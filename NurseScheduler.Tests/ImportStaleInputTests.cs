@@ -145,6 +145,9 @@ public class ImportStaleInputTests : IDisposable
 
         public bool FailReads { get; set; }
 
+        /// <summary>커밋 뒤 처음 이만큼의 읽기만 실패시킨다(잠깐의 실패). 0이면 <see cref="FailReads"/>를 따른다.</summary>
+        public int FailNextReads { get; set; }
+
         public override AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
             SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
         {
@@ -158,7 +161,7 @@ public class ImportStaleInputTests : IDisposable
         }
 
         public override List<WantedOffEntity> GetWantedOffs(int year, int month) =>
-            FailReads ? throw new InvalidOperationException("저장 직후 읽기 실패 시험") : base.GetWantedOffs(year, month);
+            FailReads || FailNextReads-- > 0 ? throw new InvalidOperationException("저장 직후 읽기 실패 시험") : base.GetWantedOffs(year, month);
     }
 
     [UiFact]
@@ -182,6 +185,46 @@ public class ImportStaleInputTests : IDisposable
         Assert.True(vm.HasError);
         Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
         Assert.False(_db.HasSavedSchedule(2026, 5));
+    }
+
+    [UiFact]
+    public async Task Import_ClashAndRefreshFailureTogether_SavedButNotShownMessageStillCarriesTheWarning()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        AfterCommitDatabase? guarded = null;
+        guarded = new AfterCommitDatabase(_dbPath, () => guarded!.FailReads = true);
+        using var _ = guarded;
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day); // 신청한 날에 근무가 있다.
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("5월 근무표는 저장했지만 화면에 보이지 못했습니다.", vm.StatusMessage);
+        Assert.Contains("확인할 내용", vm.StatusMessage);
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage);
+        Assert.Equal(ShiftCodes.Day, _db.GetSavedSchedule(2026, 5).Single(c => c.StaffMemberId == first.Id && c.Day == 20).ShiftCode);
+    }
+
+    [UiFact]
+    public async Task Import_TransientRefreshFailureAfterTheCommit_IsRetriedAndReportsNormalSuccessWithTheWarning()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        AfterCommitDatabase? guarded = null;
+        guarded = new AfterCommitDatabase(_dbPath, () => guarded!.FailNextReads = 1); // 한 번만 실패한다.
+        using var _ = guarded;
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day);
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.False(vm.HasError);
+        Assert.StartsWith("5월 근무표를 불러와 저장했습니다", vm.StatusMessage);
+        Assert.DoesNotContain("보이지 못", vm.StatusMessage);
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage);
+        Assert.NotEmpty(vm.RosterRows); // 화면에도 채워졌다.
     }
 
     [UiFact]

@@ -420,12 +420,31 @@ public partial class RosterViewModel
             ("matchedStaff", result.Assignments.Count),
             ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
-        // 저장은 끝났다. 화면을 채우다 실패해도 저장 실패로 알리지 않고, 저장했지만 보이지 못했다고 알린다.
+        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다. 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)도 같다.
+        // 화면을 채우지 못한 경우에도 이 경고를 함께 알려야 하므로 화면을 채우기 전에 문장을 만들어 둔다.
+        string warning = string.Empty;
+        if (issueCount > 0)
+        {
+            warning = $"확인할 내용 {issueCount}건이 있습니다";
+            var notes = new List<string>();
+            AddNote(notes, "희망 휴무인데 근무가 있는 칸", clashes);
+            warning += notes.Count > 0 ? $". {notes[0]}" : string.Empty;
+        }
+
+        // 저장은 끝났다. 화면을 채우다 실패해도 저장 실패로 알리지 않는다. 한 번 더 채워 보고(잠깐의 읽기 실패는 이때 풀린다),
+        // 그래도 안 되면 저장했지만 보이지 못했다고 경고와 함께 알린다.
         if (shown)
         {
             try
             {
-                DisplaySchedule(assignments, year, month);
+                try
+                {
+                    DisplaySchedule(assignments, year, month);
+                }
+                catch (Exception)
+                {
+                    DisplaySchedule(assignments, year, month);
+                }
             }
             catch (Exception e)
             {
@@ -438,19 +457,15 @@ public partial class RosterViewModel
                     // 화면을 비우지도 못해도 저장한 근무표는 그대로다.
                 }
 
-                ShowError(FileErrors.ImportSavedButNotShown(year, month, e));
+                ShowError(FileErrors.ImportSavedButNotShown(year, month, e, warning));
                 return;
             }
         }
 
-        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다. 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)도 같다.
         string message = $"{month}월 근무표를 불러와 저장했습니다";
-        if (issueCount > 0)
+        if (warning.Length > 0)
         {
-            message += $". 확인할 내용 {issueCount}건이 있습니다";
-            var notes = new List<string>();
-            AddNote(notes, "희망 휴무인데 근무가 있는 칸", clashes);
-            message += notes.Count > 0 ? $". {notes[0]}" : string.Empty;
+            message += $". {warning}";
             if (!shown)
             {
                 message += $". {month}월 근무표를 열면 볼 수 있습니다";

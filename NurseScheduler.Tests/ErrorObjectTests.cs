@@ -65,6 +65,8 @@ public class ErrorObjectTests
             "파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 1개) ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행: 엑셀 2행 나(ID 1: 옛직원, 이 달에는 퇴사한 직원)." + Kept },
         { "file.import-saved-but-not-shown", FileErrors.ImportSavedButNotShown(2026, 5, Cause),
             "5월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요." },
+        { "file.import-saved-but-not-shown", FileErrors.ImportSavedButNotShown(2026, 5, Cause, "확인할 내용 2건이 있습니다. 희망 휴무인데 근무가 있는 칸: 김 20일 D"),
+            "5월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요. 확인할 내용 2건이 있습니다. 희망 휴무인데 근무가 있는 칸: 김 20일 D." },
         { "file.import-changed-while-reading", FileErrors.ImportChangedWhileReading(),
             "파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다." + Kept },
         { "file.import-prompt-open", FileErrors.ImportPromptOpen(),

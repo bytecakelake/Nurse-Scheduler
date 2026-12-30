@@ -68,8 +68,9 @@ public static class FileErrors
             log: AppError.Values(("skippedRows", skippedRows)));
 
     /// <summary>근무표는 저장했지만 저장한 뒤 화면을 채우다 실패했다. 저장 실패로 알리면 안 된다.</summary>
-    public static AppError ImportSavedButNotShown(int year, int month, Exception cause) =>
-        new(ImportSavedButNotShownCode, screen: AppError.Values(("month", month)), log: AppError.Values(("year", year), ("month", month)), cause: cause);
+    /// <param name="warning">저장한 근무표에서 알릴 내용(확인할 내용 건수와 칸). 없으면 빈 문자열이다.</param>
+    public static AppError ImportSavedButNotShown(int year, int month, Exception cause, string warning = "") =>
+        new(ImportSavedButNotShownCode, screen: AppError.Values(("month", month), ("warning", warning)), log: AppError.Values(("year", year), ("month", month)), cause: cause);
 
     public static AppError ImportChangedWhileReading() => new(ImportChangedWhileReadingCode);
 
