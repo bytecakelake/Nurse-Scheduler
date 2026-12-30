@@ -8,6 +8,7 @@ using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Scheduler;
 
 namespace NurseScheduler.ViewModels;
 
@@ -396,10 +397,33 @@ public partial class RosterViewModel
             ("matchedStaff", result.Assignments.Count),
             ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
+        // 저장한 근무표의 확인할 내용을 알린다. 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)도 같다.
+        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다.
         string message = $"{month}월 근무표를 불러와 저장했습니다";
-        if (shown && ValidationWarnings.Count > 0)
+        int issueCount = shown ? Panel.Count : CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments);
+        if (issueCount > 0)
         {
-            message += $". 확인할 내용 {Panel.Count}건이 있습니다";
+            message += $". 확인할 내용 {issueCount}건이 있습니다";
+            var wantedDays = wantedOffs.Select(item => (item.StaffMemberId, item.Day)).ToHashSet();
+            var clashes = new List<string>();
+            foreach (var member in StaffRoster.InRoster(staff, year, month, assignments.Keys))
+            {
+                foreach (var (day, code) in assignments[member.Id].OrderBy(pair => pair.Key))
+                {
+                    if (ShiftCodes.IsWorking(code) && wantedDays.Contains((member.Id, day)))
+                    {
+                        clashes.Add($"{member.Name} {day}일 {code}");
+                    }
+                }
+            }
+
+            var notes = new List<string>();
+            AddNote(notes, "희망 휴무인데 근무가 있는 칸", clashes);
+            message += notes.Count > 0 ? $". {notes[0]}" : string.Empty;
+            if (!shown)
+            {
+                message += $". {month}월 근무표를 열면 볼 수 있습니다";
+            }
         }
 
         Announce(message);
@@ -435,6 +459,24 @@ public partial class RosterViewModel
         }
 
         return filled;
+    }
+
+    // 화면에 보이지 않는 달에 저장한 근무표의 확인할 내용 건수. 옆 창이 보이는 달에 세는 것과 같은 규칙(규칙 위반, 희망 휴무와 어긋난 근무)을
+    // 근무표를 채울 때 쓴 직원과 희망 휴무로 센다. 화면과 옆 창은 건드리지 않는다.
+    private int CountImportedIssues(int year, int month, List<StaffMemberEntity> allStaff, List<StaffMemberEntity> staff, List<TeamEntity> teams,
+        List<WantedOffEntity> wantedOffs, Dictionary<uint, Dictionary<int, string>> assignments)
+    {
+        var rows = StaffRoster.InRoster(staff, year, month, assignments.Keys);
+        var warnings = RosterValidator.ValidateRoster(
+            year,
+            month,
+            rows,
+            assignments,
+            wantedOffs,
+            rows.Where(member => member.Role != NurseRole.Leader).Select(member => member.Id).ToHashSet(),
+            _databaseService.GetCarryover(year, month, rows),
+            Teams);
+        return RosterIssueFinder.Find(year, month, allStaff, teams, assignments, wantedOffs, warnings, null).Count;
     }
 
     // 불러온 근무표를 채울 때 쓴 입력(그 달에 일하는 직원, 행을 맞추는 데 쓴 모든 직원, 팀 번호, 희망 휴무) 중 지금 저장소와 다른 것.

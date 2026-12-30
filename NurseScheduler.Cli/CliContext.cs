@@ -116,13 +116,15 @@ internal static class RosterIo
     /// 저장된 근무표에 쓰는 규칙 검사. 저장된 근무표에는 추가 밤 근무자 선택이 없으므로
     /// 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 본다(화면과 같다).
     /// </summary>
-    public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid) =>
+    /// <param name="wantedOffs">검사에 쓸 그 달의 희망 휴무. 없으면 저장소에서 읽는다. 가져오기는 근무표를 채울 때 쓴 목록을 넘긴다.</param>
+    public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid,
+        IReadOnlyList<WantedOffEntity>? wantedOffs = null) =>
         RosterValidator.ValidateRoster(
             year,
             month,
             rows,
             grid,
-            db.GetWantedOffs(year, month),
+            wantedOffs ?? db.GetWantedOffs(year, month),
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
             db.GetTeams());

@@ -123,7 +123,28 @@ internal static class ImportCommand
             ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
         c.Term.Line($"{RosterIo.MonthText(year, month)} 근무표를 불러와 저장했습니다.");
-        int warnings = RosterIo.Validate(c.Db, year, month, rows, grid).Count;
+
+        // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다. 근무표를 채울 때 쓴 희망 휴무로 견주므로,
+        // 저장한 뒤에 바뀐 희망 휴무와 상관없이 저장한 근무표 그대로를 알린다.
+        var wantedClashes = new List<string>();
+        foreach (var row in rows)
+        {
+            foreach (var (day, code) in grid[row.Id].OrderBy(p => p.Key))
+            {
+                if (ShiftCodes.IsWorking(code) && wantedDays.Contains((row.Id, day)))
+                {
+                    wantedClashes.Add($"{row.Name} {day}일 {code}");
+                }
+            }
+        }
+
+        if (RosterIo.Note("희망 휴무인데 근무가 있는 칸", wantedClashes) is { } clashNote)
+        {
+            c.Term.Line($"  {clashNote}");
+        }
+
+        var wantedOffs = started.Wanted.Select(w => new WantedOffEntity { StaffMemberId = w.StaffId, Year = year, Month = month, Day = w.Day, ShiftCode = w.Shift }).ToList();
+        int warnings = RosterIo.Validate(c.Db, year, month, rows, grid, wantedOffs).Count;
         if (warnings > 0)
         {
             c.Term.Line($"확인할 내용 {warnings}건이 있습니다. `nurse-scheduler check {RosterIo.MonthText(year, month)}`로 볼 수 있습니다.");

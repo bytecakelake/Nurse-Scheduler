@@ -1102,6 +1102,41 @@ public class AutoSaveTests : IDisposable
     }
 
     [UiFact]
+    public async Task PreviousMonthImportOfAWorkShiftOnAWantedOffDay_SavesItAndWarnsWithoutShowingTheMonth()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        var solved = TestRosters.Solved(4);
+        uint personId = solved.Assignments.Keys.First();
+        int day = 10;
+        var file = solved.Assignments.ToDictionary(a => a.Key, a => new Dictionary<int, string>(a.Value));
+        file[personId][day] = ShiftCodes.Day;
+        _db.SetWantedOff(personId, Year, 4, day); // 파일에는 그날 D가 있다.
+        string name = _db.GetAllStaff().First(s => s.Id == personId).Name;
+
+        string path = Path.Combine(_directory, "april-clash.xlsx");
+        new RosterExcelService().ExportScheduleToExcel(path, Year, 4, _db.GetAllStaff(), file);
+
+        vm.PickImportFile = () => Task.FromResult<string?>(path);
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.FixCommand.Execute(setup.Checks.Single(c => c.Fix == GenerateChoice.ImportPrevious));
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await TestRosters.WaitUntil(() => _db.HasSavedSchedule(Year, 4));
+        string message = vm.StatusMessage; // 생성하기 대화상자로 돌아가기 전에 알린 말.
+        (await TestRosters.SetupDialogAsync(vm)).Cancel();
+        await Within(generation, vm);
+
+        Assert.Equal(ShiftCodes.Day, Saved(4).Single(c => c.Staff == personId && c.Day == day).Code); // 막지 않고 저장했다.
+        Assert.Contains("4월 근무표를 불러와 저장했습니다", message);
+        Assert.Contains("확인할 내용", message);
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {name} {day}일 D", message);
+        Assert.Contains("4월 근무표를 열면", message);
+        Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth)); // 화면의 달은 바뀌지 않는다.
+    }
+
+    [UiFact]
     public async Task ConcurrentMonth_RetryRefusesChangedCarryoverEvenWhenMayWouldStillBeValid()
     {
         using var other = new DatabaseService(_dbPath);

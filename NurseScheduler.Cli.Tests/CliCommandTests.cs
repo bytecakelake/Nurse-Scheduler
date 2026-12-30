@@ -921,6 +921,31 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Import_WorkShiftOnAWantedOffDay_SavesItAndWarnsWithTheCell()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code); // 파일에는 1번 직원의 근무가 있다.
+        var generated = cli.Saved(2026, 5)[1];
+        int day = generated.First(p => ShiftCodes.IsWorking(p.Value)).Key;
+        string work = generated[day];
+        string name;
+        using (var db = cli.Open())
+        {
+            name = db.GetAllStaff().First(s => s.Id == 1).Name;
+            db.SetWantedOff(1, 2026, 5, day); // 근무가 있는 날을 나중에 희망 휴무로 신청했다.
+        }
+
+        var (code, term) = cli.Run(["y"], "import", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Equal(work, cli.Saved(2026, 5)[1][day]); // 막지 않고 저장했다.
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {name} {day}일 {work}", term.Output);
+        Assert.Contains("확인할 내용", term.Output);
+    }
+
+    [Fact]
     public void Staff_ListsEveryoneOrOnlyThoseWorkingInTheMonth()
     {
         using var cli = new CliHarness();
