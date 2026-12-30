@@ -162,6 +162,29 @@ public class ImportStaleInputTests : IDisposable
     }
 
     [UiFact]
+    public async Task Import_WantedOffAddedWhileReadingTheFile_NamesTheWantedOffs()
+    {
+        var first = _db.GetAllStaff().First();
+        var excel = new HeldExcelService();
+        var vm = new RosterViewModel(_db, new ControlledGenerator().Generate, excel) { SelectedYear = 2026, SelectedMonth = 5 };
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day);
+        var import = vm.ImportFromExcelCommand.ExecuteAsync(path);
+
+        using (var other = OpenAgain())
+        {
+            other.SetWantedOff(first.Id, 2026, 5, 20); // 파일을 읽는 동안 새로 신청했다.
+        }
+
+        excel.Let();
+        await import;
+        TestRosters.CloseNotice(vm);
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
+        Assert.False(_db.HasSavedSchedule(2026, 5));
+    }
+
+    [UiFact]
     public async Task Import_ScreenRefreshFailingAfterTheCommit_ReportsSavedButNotShown_NotASaveFailure()
     {
         var first = _db.GetAllStaff().First();

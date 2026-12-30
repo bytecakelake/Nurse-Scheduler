@@ -1052,7 +1052,7 @@ public class ViewModelTests : IDisposable
         Assert.Empty(vm.RosterRows);
         Assert.False(vm.HasRoster);
         Assert.True(vm.HasError);
-        Assert.Contains("불러오지 않았습니다", vm.StatusMessage);
+        Assert.Contains(changeMonth ? "불러오지 않았습니다" : "불러오는 동안 직원 정보가 바뀌어 저장하지 않았습니다", vm.StatusMessage); // 입력만 바뀌었으면 바뀐 입력을 짚는다.
         Assert.Equal(_dbService.GetAllStaff().Select(s => s.Id), vm.StaffList.Select(s => s.Id)); // 읽는 동안 미룬 다시 불러오기가 끝난 뒤 이루어졌다.
     }
 

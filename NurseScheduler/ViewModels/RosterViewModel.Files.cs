@@ -282,7 +282,10 @@ public partial class RosterViewModel
             if (IsGenerating || !InputsUnchanged(year, month, staff, teams) || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth)
                 || !IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month)))
             {
-                ShowError(FileErrors.ImportChangedWhileReading());
+                // 달이 바뀌었거나 계산이 시작된 것이 아니라 입력만 바뀌었으면 바뀐 입력을 이름으로 알린다(묻고 난 뒤와 같다).
+                bool onlyInputs = !IsGenerating && (SelectedYear, SelectedMonth) == (selectedYear, selectedMonth);
+                var changedWhileReading = onlyInputs ? ChangedImportInputs(year, month, allStaff, staff, teams, wantedOffs) : 0;
+                ShowError(changedWhileReading != 0 ? FileErrors.ImportChangedWhileAsking(changedWhileReading) : FileErrors.ImportChangedWhileReading());
                 return;
             }
 
