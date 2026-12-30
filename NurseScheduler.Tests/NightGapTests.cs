@@ -422,16 +422,6 @@ public class NightGapTests
 
     // ── 사전 점검과 불가능 진단 ─────────────────────────────────────
 
-    [Theory]
-    [InlineData(9, true)] // 1·2일, 휴무 3·4일, 낮 5일, 6·7일
-    [InlineData(8, false)]
-    public void LeaderNightRoom_NeedsAWorkDayBetweenTheBlocks(int wantedFrom, bool expected)
-    {
-        HashSet<int> wanted = [4, .. Enumerable.Range(wantedFrom, 31 - wantedFrom)];
-
-        Assert.Equal(expected, InfeasibilityDiagnostics.HasRoomForLeaderNights(30, wanted));
-    }
-
     [Fact]
     public void LeaderNightRoom_TheWorkDayBetweenTheBlocksCannotBeAWishedOffDay()
     {
@@ -524,5 +514,150 @@ public class NightGapTests
         var built = RosterModel.Build(request, diagnosticMode: false);
         var solver = new CpSolver { StringParameters = "num_workers:1 max_deterministic_time:60" };
         AssertFeasible(solver.Solve(built.Model));
+    }
+
+    // ── 팀 밤 근무 사전 점검: 한 사람의 밤 근무 상한 ──────────────────
+
+    // 한 달 근무를 N(밤), W(낮·저녁·M), O(휴무)로 모두 늘어놓고 규칙을 지키는 배치만 남겨, 근무일 수별 최대 밤 근무 횟수를 센다.
+    private static int[] BestNightsByWorkDays(int days, int maxRun)
+    {
+        int block = Math.Min(3, maxRun);
+        var best = new int[days + 1];
+        Array.Fill(best, -1);
+        var chars = new char[days];
+
+        void Fill(int i)
+        {
+            if (i == days)
+            {
+                var layout = new string(chars);
+                if (FollowsTheNightRules(layout, block))
+                {
+                    int work = layout.Count(c => c != 'O');
+                    best[work] = Math.Max(best[work], layout.Count(c => c == 'N'));
+                }
+
+                return;
+            }
+
+            foreach (char c in "NWO")
+            {
+                chars[i] = c;
+                Fill(i + 1);
+            }
+        }
+
+        Fill(0);
+        return best;
+    }
+
+    // 밤 묶음은 block일까지, 달 안에서 끝나는 묶음 뒤에는 이틀 휴무(달이 끝나면 남은 날만), 묶음 사이에는 W 하루 이상.
+    private static bool FollowsTheNightRules(string layout, int block)
+    {
+        var runs = Regex.Matches(layout, "N+");
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var run = runs[i];
+            if (run.Length > block)
+            {
+                return false;
+            }
+
+            string after = layout.Substring(run.Index + run.Length, Math.Min(2, layout.Length - run.Index - run.Length));
+            if (after.Any(c => c != 'O'))
+            {
+                return false;
+            }
+
+            if (i + 1 < runs.Count && !layout.Substring(run.Index + run.Length, runs[i + 1].Index - run.Index - run.Length).Contains('W'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [Fact]
+    public void MaxNightsWithGapRule_EqualsTheBruteForceMaximumOfEveryLayout()
+    {
+        // 상한은 필요조건이라 어떤 배치도 넘을 수 없고(건전성), 배치로 실제 도달하므로 같다(빈틈 없음).
+        for (int days = 1; days <= 11; days++)
+        {
+            foreach (int maxRun in new[] { 1, 2, 3, 4 })
+            {
+                var best = BestNightsByWorkDays(days, maxRun);
+                for (int offDays = 0; offDays <= days; offDays++)
+                {
+                    int expected = Enumerable.Range(0, days - offDays + 1).Max(w => Math.Max(0, best[w]));
+                    Assert.True(expected == RosterMath.MaxNightsWithGapRule(days, maxRun, offDays), $"days {days}, maxRun {maxRun}, offDays {offDays}: 배치 {expected}, 상한 {RosterMath.MaxNightsWithGapRule(days, maxRun, offDays)}");
+                }
+            }
+        }
+    }
+
+    // 한 팀(리더, 신규, 일반들)의 1월. 추가 밤 근무자는 일반 앞에서부터 delegates명.
+    private static ScheduleRequest OneTeamJanuary(int size, int delegates)
+    {
+        var request = Request(1, size, month: 1);
+        request.LeaderNightDelegates = request.StaffMembers.Where(s => s.Role == NurseRole.General).Take(delegates).Select(s => s.Id).ToHashSet();
+        request.Options = new GenerationOptions { Workers = 8, FixedSeed = 1, FairnessBudget = 0.05 };
+        return request;
+    }
+
+    [Theory]
+    [InlineData(6, 26)] // 근무일 17일 안에 묶음 사이 근무 하루까지: 한 사람 13회
+    [InlineData(7, 24)] // 근무일 15일 안에: 한 사람 12회
+    [InlineData(8, 20)] // 근무일 13일 안에: 한 사람 10회
+    public void PreValidate_BlocksATeamWhoseNightHelpersCannotCoverTheNightsWithTheGapRule(int size, int capacity)
+    {
+        var (valid, issues) = InfeasibilityDiagnostics.PreValidate(OneTeamJanuary(size, 2));
+
+        Assert.False(valid);
+        var issue = Assert.Single(issues);
+        Assert.StartsWith($"[{TeamNames[0]} 추가 밤 근무자 부족]", issue);
+        Assert.Contains("밤 근무 27회", issue);
+        Assert.Contains($"최대 {capacity}회만 가능", issue);
+        Assert.Contains("낮·저녁·M 근무 하루", issue);
+    }
+
+    [Theory]
+    [InlineData(6, 3)]
+    [InlineData(7, 3)]
+    [InlineData(8, 3)]
+    [InlineData(9, 3)]
+    public void PreValidate_PassesTheTeamSizesTheSolverCanSolve_AndNoDelegateExceedsTheBound(int size, int delegates)
+    {
+        var request = OneTeamJanuary(size, delegates);
+        Assert.True(InfeasibilityDiagnostics.PreValidate(request).IsValid);
+
+        var result = new CpSatSchedulerEngine().GenerateSchedule(request, onProgress: null, CancellationToken.None);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage ?? result.Error?.ToString());
+        var (minOff, _) = RosterMath.OffDaysRange(2026, 1, size, 1);
+        foreach (uint id in request.LeaderNightDelegates)
+        {
+            int nights = Enumerable.Range(1, 31).Count(d => result.Assignments[id][d] == ShiftCodes.Night);
+            Assert.True(nights <= RosterMath.MaxNightsWithGapRule(31, 4, minOff), $"직원 {id}: 밤 {nights}회");
+        }
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void TheBlockedTeamSizesAreReallyInfeasibleForTheSolver(int size)
+    {
+        var built = RosterModel.Build(OneTeamJanuary(size, 2), diagnosticMode: false);
+        var solver = new CpSolver { StringParameters = "num_workers:8 max_time_in_seconds:120" };
+
+        Assert.Equal(CpSolverStatus.Infeasible, solver.Solve(built.Model));
+    }
+
+    [Fact]
+    public void GenerateDialogNeed_CountsTheMinimumOffDaysAndTheGapRule()
+    {
+        // 6명 한 팀의 1월: 근무일이 17일뿐이라 한 사람이 13회까지이고, 27회를 맡으려면 3명이 필요하다. 2명으로는 불가능하다.
+        int minOff = RosterMath.OffDaysRange(2026, 1, 6, 1).Min;
+        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 1, minOff));
     }
 }

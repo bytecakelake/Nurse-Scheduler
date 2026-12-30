@@ -257,13 +257,14 @@ public class EngineAuditTests
     }
 
     [Theory]
-    [InlineData(30, 1, 10)] // N 휴 휴 반복
-    [InlineData(30, 2, 16)] // N N 휴 휴 반복, 마지막 이틀은 N N
-    [InlineData(30, 3, 18)]
-    [InlineData(30, 4, 18)] // 밤 근무는 3일 연속까지
-    [InlineData(31, 3, 19)]
-    public void MaxNightsPerPerson_FollowsOwnLimit(int days, int maxRun, int expected) =>
-        Assert.Equal(expected, RosterMath.MaxNightsPerPerson(days, maxRun));
+    [InlineData(30, 1, 0, 8)] // N 휴 휴 D 반복: 4일에 1회
+    [InlineData(30, 2, 0, 12)] // N N 휴 휴 D 반복
+    [InlineData(30, 3, 0, 15)]
+    [InlineData(30, 4, 0, 15)] // 밤 근무는 3일 연속까지
+    [InlineData(31, 3, 0, 16)]
+    [InlineData(31, 3, 14, 13)] // 근무일이 17일뿐이면 근무일 사이 하루까지 17일 안에 들어야 한다
+    public void MaxNightsWithGapRule_FollowsOwnLimit(int days, int maxRun, int offDays, int expected) =>
+        Assert.Equal(expected, RosterMath.MaxNightsWithGapRule(days, maxRun, offDays));
 
     [Fact]
     public void PreValidate_PassesStandardRoster() =>
@@ -455,7 +456,8 @@ public class EngineAuditTests
 
     [Theory]
     [InlineData(9, true)] // 1·2일, 휴무 3·4일, 낮 5일, 6·7일에 딱 들어간다
-    [InlineData(8, false)] // 7일 밤 근무 다음 날이 희망 휴무라 두 번째 자리가 없다
+    [InlineData(8, false)] // 쉬지 않는 날은 1·2·3·5·6·7일뿐. 1·2일 다음 5·6일은 사이에 근무일이 없고(3·4일은 휴무, 4일은 희망 휴무),
+                           // 6·7일은 8일이 희망 휴무라 밤 근무 다음 날이 희망 휴무가 된다. 그래서 두 번째 묶음 자리가 없다
     public void LeaderNightRoom_AcceptsTightestFit(int wantedFrom, bool expected)
     {
         HashSet<int> wanted = [4, .. Enumerable.Range(wantedFrom, 31 - wantedFrom)];

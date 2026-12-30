@@ -1777,9 +1777,11 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public void ExtraNightStaffNeeded_FollowsTheDaysAndTheLeaders()
     {
-        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 15 올림
-        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 15 올림
+        // 한 사람의 상한은 밤 근무 간격 규칙까지 본 MaxNightsWithGapRule이다(31일 16회, 28일 15회).
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 16 올림
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 16 올림
         Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(28, 1)); // 24 / 15 올림
+        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 1, minOffDays: 18)); // 근무일이 13일뿐이면 한 사람이 최대 10회
         Assert.Equal(0, RosterMath.AdditionalNightStaffNeeded(28, 7)); // 리더가 모두 맡는다
     }
 

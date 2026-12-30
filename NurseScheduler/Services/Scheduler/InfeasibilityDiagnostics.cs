@@ -62,13 +62,11 @@ public static class InfeasibilityDiagnostics
             }
             else if (remaining > 0)
             {
-                int nightCapacity = delegates.Sum(s => Math.Min(
-                    RosterMath.MaxNightsPerPerson(days, s.MaxConsecutiveDays),
-                    Math.Min(days - minOff, days - WantedOf(s.Id).Count)));
+                int nightCapacity = delegates.Sum(s => RosterMath.MaxNightsWithGapRule(days, s.MaxConsecutiveDays, Math.Max(minOff, WantedOf(s.Id).Count)));
                 if (nightCapacity < remaining)
                 {
                     issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})이 " +
-                               $"밤 근무 {remaining}회를 맡아야 하는데, 연속 근무 제한과 밤 근무 뒤 이틀 휴무를 지키면 최대 {nightCapacity}회만 가능합니다. " +
+                               $"밤 근무 {remaining}회를 맡아야 하는데, 밤 근무 묶음마다 뒤 이틀 휴무와 다음 묶음 전 낮·저녁·M 근무 하루가 필요하고 월 휴무도 지켜야 해서 최대 {nightCapacity}회만 가능합니다. " +
                                "추가 밤 근무자를 더 선택해 주세요.");
                 }
             }
