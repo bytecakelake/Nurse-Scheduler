@@ -109,6 +109,24 @@ public class WantedOffPageTests : IDisposable
     }
 
     [Fact]
+    public void TheRegenerateToast_ShowsOnlyForTheFirstAddOfAMonthPerVisit()
+    {
+        SaveRoster(Month);
+        var toast = new ToastViewModel();
+        var vm = New(toast);
+
+        vm.Grid.Toggle(2, 7);
+        Assert.True(toast.IsOpen);
+        toast.Dismiss();
+        vm.Grid.Toggle(2, 8); // 같은 방문의 두 번째 신청에는 다시 보이지 않는다.
+        Assert.False(toast.IsOpen);
+
+        vm.ShowMonth(Year, Month); // 화면에 다시 들어오면 다시 한 번 알린다.
+        vm.Grid.Toggle(2, 9);
+        Assert.True(toast.IsOpen);
+    }
+
+    [Fact]
     public void SavingAWantedOffWithoutASavedRoster_ShowsNoToast()
     {
         var toast = new ToastViewModel();
