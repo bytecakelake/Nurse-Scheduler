@@ -72,7 +72,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         _databaseService = databaseService;
         Prompt = new PromptViewModel(Dialog);
-        UpdateVm = new UpdateViewModel(new VelopackAppUpdater(), exitApp, log);
+        UpdateVm = new UpdateViewModel(new VelopackAppUpdater(log), exitApp, log);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log, Toast);
         SettingsVm = new SettingsViewModel(_databaseService, log);
         RosterVm = generate is null
