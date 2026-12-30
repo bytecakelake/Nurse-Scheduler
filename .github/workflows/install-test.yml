@@ -41,6 +41,8 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   RID: win-x64
+  # python 출력이 한글이어도 러너의 기본 코드 페이지(cp1252)에서 실패하지 않게 한다.
+  PYTHONUTF8: 1
   # 앱이 켜진 채 살아 있어야 하는 시간(초).
   ALIVE_SECONDS: 20
 
