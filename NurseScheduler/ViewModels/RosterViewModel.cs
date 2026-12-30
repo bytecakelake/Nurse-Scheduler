@@ -580,7 +580,8 @@ public partial class RosterViewModel : ViewModelBase
             wanted,
             delegates,
             carryover,
-            Teams
+            Teams,
+            savedRoster: nightWorkers is null
         );
 
         ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);

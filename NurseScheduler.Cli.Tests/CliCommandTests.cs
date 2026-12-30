@@ -194,6 +194,32 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Check_AfterGenerateWithShortTenureStaffExcludedFromNights_ReportsNoTenureOrderViolation()
+    {
+        using var cli = new CliHarness(withStaff: false);
+        using (var db = cli.Open())
+        {
+            // 팀마다 리더 하나와 근속이 모두 다른 일반 직원. 1팀에서 근속이 가장 짧은 둘은 밤 근무에서 뺀다.
+            (string Name, NurseRole Role, int Team, int Tenure)[] people =
+            [
+                ("김수간", NurseRole.Leader, 1, 100), ("긴1", NurseRole.General, 1, 60), ("긴2", NurseRole.General, 1, 50),
+                ("긴3", NurseRole.General, 1, 40), ("긴4", NurseRole.General, 1, 30), ("짧은1", NurseRole.General, 1, 5), ("짧은2", NurseRole.General, 1, 6),
+                ("한수간", NurseRole.Leader, 2, 100), ("다1", NurseRole.General, 2, 70), ("다2", NurseRole.General, 2, 60),
+                ("다3", NurseRole.General, 2, 50), ("다4", NurseRole.General, 2, 40), ("다5", NurseRole.General, 2, 30), ("다6", NurseRole.General, 2, 20),
+            ];
+            foreach (var (name, role, team, tenure) in people)
+            {
+                Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = tenure, Name = name, Role = role, TeamId = team, MaxConsecutiveDays = 4 }));
+            }
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--exclude-night", "짧은1,짧은2").Code);
+        var (checkCode, check) = cli.Run("check", Month);
+        Assert.Equal(ExitCode.Ok, checkCode);
+        Assert.DoesNotContain("근속 순서", check.Output + check.Errors);
+    }
+
+    [Fact]
     public void Generate_ExcludeNight_RemovesThatStaffFromNightDelegates()
     {
         using var cli = new CliHarness();

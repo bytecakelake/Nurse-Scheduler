@@ -206,6 +206,11 @@ public class NightTenureTests
         RosterValidator.ValidateRoster(2026, 6, staff, roster, [], delegates, null,
             [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }]);
 
+    /// <summary>저장했거나 가져온 근무표의 검사. 앱과 CLI처럼 리더가 아닌 모든 직원을 밤 근무 허용 범위로 넘긴다.</summary>
+    private static List<ValidationWarning> SavedValidate(List<StaffMemberEntity> staff, Dictionary<uint, Dictionary<int, string>> roster) =>
+        RosterValidator.ValidateRoster(2026, 6, staff, roster, [], staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(), null,
+            [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }], savedRoster: true);
+
     [Fact]
     public void Validator_RejectsMoreThanSevenNights_AlsoForALeaderAndForSavedRosters()
     {
@@ -216,13 +221,13 @@ public class NightTenureTests
         var over = Validate(staff, Roster(staff, 30, (3, eight)), staff.Select(s => s.Id).ToHashSet());
         Assert.Contains(over, w => w.RuleName == RosterValidator.NightCapRule && w.StaffMemberId == 3 && w.IsHardViolation);
 
-        var saved = Validate(staff, Roster(staff, 30, (3, eight)), null); // 저장했거나 가져온 근무표
+        var saved = SavedValidate(staff, Roster(staff, 30, (3, eight))); // 저장했거나 가져온 근무표
         Assert.Contains(saved, w => w.RuleName == RosterValidator.NightCapRule && w.StaffMemberId == 3);
 
-        var leader = Validate(staff, Roster(staff, 30, (1, eight)), null);
+        var leader = SavedValidate(staff, Roster(staff, 30, (1, eight)));
         Assert.Contains(leader, w => w.RuleName == RosterValidator.NightCapRule && w.StaffMemberId == 1);
 
-        var ok = Validate(staff, Roster(staff, 30, (3, seven)), null);
+        var ok = SavedValidate(staff, Roster(staff, 30, (3, seven)));
         Assert.DoesNotContain(ok, w => w.RuleName == RosterValidator.NightCapRule);
     }
 
@@ -256,15 +261,15 @@ public class NightTenureTests
         var staff = Staff();
 
         // 4번은 밤 근무가 없고 추가 밤 근무자인지 알 수 없으므로 견주지 않는다.
-        Assert.DoesNotContain(Validate(staff, Roster(staff, 30, (3, [1, 2])), null), w => w.RuleName == RosterValidator.TenureOrderRule);
+        Assert.DoesNotContain(SavedValidate(staff, Roster(staff, 30, (3, [1, 2]))), w => w.RuleName == RosterValidator.TenureOrderRule);
 
         // 둘 다 밤 근무가 있으면 견준다.
-        var bad = Validate(staff, Roster(staff, 30, (3, [1, 2]), (4, [10])), null);
+        var bad = SavedValidate(staff, Roster(staff, 30, (3, [1, 2]), (4, [10])));
         Assert.Contains(bad, w => w.RuleName == RosterValidator.TenureOrderRule && w.StaffMemberId == 3);
 
         // 근속 월수가 없는 사람은 견주지 않는다.
         staff[3].TenureMonths = null;
-        Assert.DoesNotContain(Validate(staff, Roster(staff, 30, (3, [1, 2]), (4, [10])), null), w => w.RuleName == RosterValidator.TenureOrderRule);
+        Assert.DoesNotContain(SavedValidate(staff, Roster(staff, 30, (3, [1, 2]), (4, [10]))), w => w.RuleName == RosterValidator.TenureOrderRule);
     }
 
     [Fact]

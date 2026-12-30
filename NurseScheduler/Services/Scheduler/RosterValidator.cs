@@ -19,6 +19,8 @@ public static class RosterValidator
     /// <summary>같은 팀 추가 밤 근무자 사이에서 근속이 긴 사람이 더 많이 밤 근무를 한다는 경고의 규칙 이름.</summary>
     public const string TenureOrderRule = "추가 밤 근무자 근속 순서";
 
+    /// <param name="savedRoster">저장했거나 가져온 근무표이면 true. 추가 밤 근무자 선택을 알 수 없으므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견주고,
+    /// <paramref name="leaderNightDelegates"/>(리더가 아닌 모든 직원)는 밤 근무 허용 범위로만 쓴다. false이면 선택을 아는 근무표다.</param>
     public static List<ValidationWarning> ValidateRoster(
         int year,
         int month,
@@ -27,7 +29,8 @@ public static class RosterValidator
         IReadOnlyList<WantedOffEntity>? wantedRequests = null,
         IReadOnlySet<uint>? leaderNightDelegates = null,
         IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null,
-        IReadOnlyList<TeamEntity>? teamList = null)
+        IReadOnlyList<TeamEntity>? teamList = null,
+        bool savedRoster = false)
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);
@@ -509,13 +512,13 @@ public static class RosterValidator
             }
         }
 
-        warnings.AddRange(TenureOrderWarnings(staffMembers, assignments, leaderNightDelegates, daysInMonth));
+        warnings.AddRange(TenureOrderWarnings(staffMembers, assignments, savedRoster ? null : leaderNightDelegates ?? new HashSet<uint>(), daysInMonth));
         return warnings;
     }
 
     /// <summary>
     /// 같은 팀의 추가 밤 근무자 사이에서 근속이 더 긴 사람이 더 짧은 사람보다 밤 근무를 많이 하면 그 사람마다 경고 하나를 만든다(근속이 같으면 순서가 없다).
-    /// 선택한 추가 밤 근무자(<paramref name="delegates"/>)를 알면 그들끼리, 모르면(저장했거나 가져온 근무표) 같은 팀의 리더가 아닌 직원 중 그 달에
+    /// 선택한 추가 밤 근무자(<paramref name="delegates"/>)를 알면 그들끼리, <see langword="null"/>이면(저장했거나 가져온 근무표) 같은 팀의 리더가 아닌 직원 중 그 달에
     /// 밤 근무가 1회 이상 있는 사람끼리 지금의 근속 월수로 견준다. 근속 월수가 없는 사람은 견주지 않는다.
     /// </summary>
     private static IEnumerable<ValidationWarning> TenureOrderWarnings(

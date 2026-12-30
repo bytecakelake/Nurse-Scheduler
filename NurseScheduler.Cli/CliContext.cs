@@ -117,7 +117,8 @@ internal static class RosterIo
             db.GetWantedOffs(year, month),
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
-            db.GetTeams());
+            db.GetTeams(),
+            savedRoster: true);
 
     /// <summary>
     /// 근무표를 저장한다. 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않는다(한 트랜잭션).
