@@ -209,6 +209,12 @@ public partial class WantedOffViewModel : ViewModelBase
                 _databaseService.RemoveWantedOff(cell.StaffId, SelectedYear, SelectedMonth, cell.Day);
             }
 
+            // 저장된 근무표는 희망 휴무를 바꿔도 그대로이므로, 새로 신청한 칸은 다시 만들어야 반영된다고 알린다.
+            if (wanted && HasRoster)
+            {
+                Toast.Show($"희망 휴무를 저장했습니다. 이미 저장된 {SelectedMonth}월 근무표는 바뀌지 않았습니다. 새로 입력한 희망 휴무를 반영하려면 ‘재생성하기’를 눌러 주세요.");
+            }
+
             return true;
         }
         catch (SQLiteException e)

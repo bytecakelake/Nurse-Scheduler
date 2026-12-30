@@ -96,6 +96,31 @@ public class WantedOffPageTests : IDisposable
     }
 
     [Fact]
+    public void SavingAWantedOffOverASavedRoster_SaysTheRosterIsUnchangedAndToRegenerate()
+    {
+        SaveRoster(Month);
+        var toast = new ToastViewModel();
+        var vm = New(toast);
+
+        vm.Grid.Toggle(2, 7);
+
+        Assert.Equal("희망 휴무를 저장했습니다. 이미 저장된 5월 근무표는 바뀌지 않았습니다. 새로 입력한 희망 휴무를 반영하려면 ‘재생성하기’를 눌러 주세요.", toast.Text);
+        Assert.True(toast.IsOpen);
+    }
+
+    [Fact]
+    public void SavingAWantedOffWithoutASavedRoster_ShowsNoToast()
+    {
+        var toast = new ToastViewModel();
+        var vm = New(toast);
+
+        vm.Grid.Toggle(2, 7);
+
+        Assert.Single(_db.GetWantedOffs(Year, Month));
+        Assert.False(toast.IsOpen);
+    }
+
+    [Fact]
     public void WhenSavingFails_TheReasonShows_AndTheCellKeepsTheStoredValue()
     {
         var toast = new ToastViewModel();
