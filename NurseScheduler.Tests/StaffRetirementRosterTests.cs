@@ -341,9 +341,36 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.All(august.Assignments[2].Values, code => Assert.Equal(ShiftCodes.Day, code));
         Assert.All(august.Assignments[3].Values, code => Assert.Equal(ShiftCodes.Off, code)); // 3번은 자기 행의 근무를 받는다.
         Assert.Empty(august.DuplicateRows);
-        var unmatched = Assert.Single(august.UnmatchedRows);
-        Assert.Contains("김간호", unmatched);
-        Assert.Contains("퇴사한 직원", unmatched);
+        Assert.Empty(august.UnmatchedRows);
+        var conflict = Assert.Single(august.ConflictRows); // ID는 퇴사한 직원을, 이름은 일하는 다른 직원을 가리키므로 둘 다 알린다.
+        Assert.Contains("김간호", conflict);
+        Assert.Contains("ID 1: 박간호", conflict);
+    }
+
+    [Fact]
+    public void Import_RetiredIdWithTheNameOfAnActivePerson_IsAConflictAndDistrustsIdOnlyRows()
+    {
+        // 1번은 이 달 전에 퇴사했고, 2번은 일한다. 파일의 첫 행은 1번의 ID에 2번의 이름을 쓰고, 이름 없는 행은 4번의 ID만 쓴다(4번의 이름은 파일에 없다).
+        var staff = new List<StaffMemberEntity> { Nurse(1, "옛직원", last: 202606), Nurse(2, "나"), Nurse(3, "다"), Nurse(4, "라") };
+        string file = NewPath();
+        List<string?> Row(string id, string name, string code) =>
+            [id, name, .. Enumerable.Range(1, 31).Select(_ => code)];
+        XlsxTestFile.WriteSimpleSheet(file,
+        [
+            ["ID", "이름", .. Enumerable.Range(1, 31).Select(d => $"{d}일")],
+            Row("1", "나", ShiftCodes.Day),
+            Row("4", "", ShiftCodes.Night),
+            Row("", "다", ShiftCodes.Evening),
+        ]);
+
+        var result = new RosterExcelService().ImportScheduleFromExcel(file, 2026, 7, staff);
+
+        Assert.Equal([3u], result.Assignments.Keys); // 4번의 이름 없는 행은 믿을 수 없는 ID라 받지 않는다.
+        Assert.All(result.Assignments[3].Values, code => Assert.Equal(ShiftCodes.Evening, code));
+        Assert.Equal(2, result.ConflictRows.Count);
+        Assert.Contains(result.ConflictRows, row => row.Contains("엑셀 2행") && row.Contains("나") && row.Contains("ID 1: 옛직원"));
+        Assert.Contains(result.ConflictRows, row => row.Contains("엑셀 3행") && row.Contains("ID 4: 라"));
+        Assert.Empty(result.UnmatchedRows);
     }
 
     [UiFact]

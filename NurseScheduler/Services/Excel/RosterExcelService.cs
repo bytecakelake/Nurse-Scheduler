@@ -252,9 +252,13 @@ public class RosterExcelService
         StaffMemberEntity? StaffWithId(string? idText) =>
             uint.TryParse(idText, out uint id) ? staffById.GetValueOrDefault(id) : null;
 
+        StaffMemberEntity? KnownWithId(string? idText) =>
+            uint.TryParse(idText, out uint id) ? staffById.GetValueOrDefault(id) ?? notWorkingById.GetValueOrDefault(id) : null;
+
         // ID와 이름이 서로 다른 직원을 가리키는 행이 하나라도 있으면 다른 PC에서 만든 파일로 보고 ID만으로는 맞추지 않는다.
+        // 이 달에 일하지 않는 직원의 ID도 그 직원을 가리키는 ID이므로, 이름이 일하는 다른 직원을 가리키면 어긋난 행이다.
         bool idsAreForeign = staffRows.Any(r =>
-            StaffWithId(r.IdText) is { } byId && staffByName[r.Name].Any() && !staffByName[r.Name].Contains(byId));
+            KnownWithId(r.IdText) is { } byId && r.Name != byId.Name && staffByName[r.Name].Any() && !staffByName[r.Name].Contains(byId));
         var namesInFile = staffRows.Select(r => r.Name).ToHashSet();
 
         foreach (var (excelRow, row, idText, name) in staffRows)
@@ -282,8 +286,15 @@ public class RosterExcelService
                     renamedRows.Add($"엑셀 {excelRow}행 {name}→{byId.Name}");
                 }
             }
-            else if (uint.TryParse(idText, out uint leftId) && notWorkingById.ContainsKey(leftId))
+            else if (uint.TryParse(idText, out uint leftId) && notWorkingById.TryGetValue(leftId, out var left))
             {
+                if (idsAreForeign || (name != left.Name && staffByName[name].Any()))
+                {
+                    // ID는 이 달에 일하지 않는 직원을, 이름은 다른 직원을 가리키거나 이 파일의 ID를 믿을 수 없다. 둘 다 알리고 아무도 건드리지 않는다.
+                    conflictRows.Add($"엑셀 {excelRow}행{(name.Length > 0 ? " " + name : string.Empty)}(ID {left.Id}: {left.Name}, 이 달에는 퇴사한 직원)");
+                    continue;
+                }
+
                 // 이 달에는 일하지 않는 직원의 행이다. 퇴사한 뒤에 이름을 고쳤으면 파일의 이름이 지금 이름과 달라도 그 직원의 행이므로
                 // 이름으로 보지 않고, 같은 이름의 다른 직원으로 맞추지도 않는다.
                 unmatchedRows.Add(name.Length > 0
