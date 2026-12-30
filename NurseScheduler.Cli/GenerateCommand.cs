@@ -135,11 +135,6 @@ internal static class GenerateCommand
             if (changedInput != 0)
             {
                 c.Fail(GenerationErrors.InputChangedWhileCalculating(changedInput, expected.Count != 0));
-                if (expected.Count != 0)
-                {
-                    term.Notice("저장된 근무표는 그대로입니다.");
-                }
-
                 return ExitCode.Failed;
             }
 
