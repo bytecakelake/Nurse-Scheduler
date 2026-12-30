@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Velopack;
@@ -49,16 +50,34 @@ public sealed class VelopackAppUpdater : IAppUpdater
     public static bool IsBetaChannel(string? channel) =>
         channel?.EndsWith(BetaChannelSuffix, StringComparison.Ordinal) == true;
 
+    /// <summary>
+    /// 시험 전용 환경 변수. 폴더 경로를 넣으면 GitHub 대신 그 폴더(<c>vpk pack</c>의 출력 폴더)에서 업데이트를 찾는다.
+    /// 설치 시험 워크플로(<c>.github/workflows/install-test.yml</c>)만 설정하며, 설정하지 않으면 아무 일도 하지 않는다.
+    /// </summary>
+    public const string TestSourceVariable = "NURSE_SCHEDULER_UPDATE_SOURCE";
+
     /// <summary>설치된 채널에 맞는 GitHub Releases 업데이트 원본.</summary>
     public static GithubSource CreateSource(string? channel) =>
         new(RepositoryUrl, accessToken: null, prerelease: IsBetaChannel(channel));
+
+    /// <summary>
+    /// 업데이트 원본을 고른다. <see cref="TestSourceVariable"/>에 존재하는 폴더가 있으면 그 폴더를, 아니면 GitHub Releases를 쓴다.
+    /// 폴더가 없는 값은 잘못 설정한 것이므로 무시하고 GitHub Releases를 쓴다.
+    /// </summary>
+    public static IUpdateSource ResolveSource(string? channel, Func<string, string?> getEnvironmentVariable)
+    {
+        string? folder = getEnvironmentVariable(TestSourceVariable);
+        return !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
+            ? new SimpleFileSource(new DirectoryInfo(folder))
+            : CreateSource(channel);
+    }
 
     /// <summary>
     /// Velopack 관리자. <c>Program.Main</c>의 <c>VelopackApp.Run()</c>을 거치지 않은 실행(Avalonia 디자이너 미리보기,
     /// 테스트에서 만든 <c>MainViewModel</c>)에서는 Velopack이 예외를 던지므로 만들지 않는다.
     /// </summary>
     private readonly UpdateManager? _manager = VelopackLocator.IsCurrentSet
-        ? new UpdateManager(CreateSource(VelopackLocator.Current.Channel))
+        ? new UpdateManager(ResolveSource(VelopackLocator.Current.Channel, Environment.GetEnvironmentVariable))
         : null;
 
     public bool IsInstalled => _manager?.IsInstalled == true;
