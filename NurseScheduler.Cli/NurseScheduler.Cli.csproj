@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 앱(NurseScheduler.exe)은 WinExe라 Windows에서 콘솔에 출력할 수 없다. 명령줄은 이 별도 실행 파일이 맡고, 같은 설치 폴더에 함께 놓인다. -->
+    <AssemblyName>nurse-scheduler</AssemblyName>
+    <RootNamespace>NurseScheduler.Cli</RootNamespace>
+    <NoWarn>$(NoWarn);IL2026;IL3050</NoWarn>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <OptimizationPreference>Size</OptimizationPreference>
+  </PropertyGroup>
+
+  <!-- 버전은 NurseScheduler.csproj의 <Version> 하나만 쓴다. 이 프로젝트에 따로 적지 않고 그 값을 읽는다(-p:Version을 주면 그 값이 우선한다). -->
+  <PropertyGroup Condition="'$(Version)' == ''">
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\NurseScheduler\NurseScheduler.csproj')), '(?&lt;=&lt;Version&gt;)[^&lt;]+').Value)</Version>
+  </PropertyGroup>
+
+  <!--
+    앱과 같은 도메인·서비스 소스를 그대로 컴파일해 쓴다(링크). 앱 프로젝트를 참조하면 NativeAOT가 앱의 화면 코드(Avalonia)까지 모두 컴파일해
+    실행 파일이 60MB가 되고 화면 쪽 트리밍 경고가 따라오므로, 화면과 무관한 코드만 가져온다.
+    앱이 쓰는 업데이트, 폴더·파일 열기, 화면(Views, ViewModels)은 가져오지 않는다. 문구(ViewModels/Errors)는 화면 없이 쓸 수 있으므로 가져온다.
+    앱의 Models, Services에 파일이 늘면 자동으로 따라온다. 화면 코드가 그 안에 섞이면 이 프로젝트의 빌드가 깨져 알려 준다.
+  -->
+  <ItemGroup>
+    <Compile Include="..\NurseScheduler\Models\**\*.cs" LinkBase="App\Models" />
+    <Compile Include="..\NurseScheduler\Services\**\*.cs" Exclude="..\NurseScheduler\Services\Update\**;..\NurseScheduler\Services\FolderOpener.cs;..\NurseScheduler\Services\PathOpener.cs" LinkBase="App\Services" />
+    <Compile Include="..\NurseScheduler\ViewModels\Errors\**\*.cs" LinkBase="App\ViewModels\Errors" />
+  </ItemGroup>
+
+  <!-- 버전은 NurseScheduler.csproj와 같아야 한다(NurseScheduler.Cli.Tests의 CliPackageTests가 확인한다). -->
+  <ItemGroup>
+    <PackageReference Include="Google.OrTools" Version="9.15.6755" />
+    <PackageReference Include="MiniExcel" Version="1.47.1" />
+    <PackageReference Include="SQLite.Framework" Version="7.2.0" />
+  </ItemGroup>
+
+  <!-- 앱과 같은 CP-SAT 전용 native 선택을 쓴다. -->
+  <Import Project="..\NurseScheduler\OrToolsSatOnly.targets" />
+
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NurseScheduler.Cli.Tests" />
+  </ItemGroup>
+
+</Project>
