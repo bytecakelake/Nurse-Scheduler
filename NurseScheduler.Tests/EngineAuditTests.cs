@@ -454,8 +454,8 @@ public class EngineAuditTests
     }
 
     [Theory]
-    [InlineData(8, true)] // 1·2일과 5·6일에 딱 들어간다
-    [InlineData(7, false)] // 6일 밤 근무 다음 날이 희망 휴무라 두 번째 자리가 없다
+    [InlineData(9, true)] // 1·2일, 휴무 3·4일, 낮 5일, 6·7일에 딱 들어간다
+    [InlineData(8, false)] // 7일 밤 근무 다음 날이 희망 휴무라 두 번째 자리가 없다
     public void LeaderNightRoom_AcceptsTightestFit(int wantedFrom, bool expected)
     {
         HashSet<int> wanted = [4, .. Enumerable.Range(wantedFrom, 31 - wantedFrom)];

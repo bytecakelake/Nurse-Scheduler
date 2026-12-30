@@ -442,6 +442,7 @@ public partial class RosterViewModel
                 old.ConsecutiveWorkDaysAtMonthEnd != pair.Value.ConsecutiveWorkDaysAtMonthEnd ||
                 old.ConsecutiveNightsAtMonthEnd != pair.Value.ConsecutiveNightsAtMonthEnd ||
                 old.OffDaysAfterLastNightAtMonthEnd != pair.Value.OffDaysAfterLastNightAtMonthEnd ||
+                old.OffOnlySinceLastNightAtMonthEnd != pair.Value.OffOnlySinceLastNightAtMonthEnd ||
                 !old.Last4DaysShifts.SequenceEqual(pair.Value.Last4DaysShifts)))
             {
                 changed |= GenerationErrors.ChangedInput.Carryover;

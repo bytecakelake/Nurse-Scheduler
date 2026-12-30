@@ -275,6 +275,13 @@ public class PreviousMonthCarryover
     /// If >= 2 or no recent night, this is 2 (requirement already satisfied).
     /// </summary>
     public int OffDaysAfterLastNightAtMonthEnd { get; set; } = 2;
+
+    /// <summary>
+    /// 전월의 마지막 밤 근무 묶음이 월말 전에 끝났고 그 뒤로 월말까지 휴무(OFF, W)만 이어졌는지.
+    /// 켜져 있으면 이번 달에는 낮·저녁·M 근무를 하루 이상 한 뒤에야 밤 근무를 다시 시작할 수 있다.
+    /// 월말에 밤 근무가 이어지는 중이면(<see cref="ConsecutiveNightsAtMonthEnd"/> &gt; 0) 꺼져 있고, 그 묶음이 이번 달에 끝난 뒤의 규칙은 이번 달 근무로 판단한다.
+    /// </summary>
+    public bool OffOnlySinceLastNightAtMonthEnd { get; set; }
 }
 
 /// <summary>
