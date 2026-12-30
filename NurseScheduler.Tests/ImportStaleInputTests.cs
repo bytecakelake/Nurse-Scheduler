@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
+using NurseScheduler.ViewModels;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>
+/// 불러오기 대화상자가 떠 있는 동안 입력(직원, 팀, 희망 휴무)이 바뀌면 저장하지 않는지 본다.
+/// W를 휴무로 정리할 때 희망 휴무를 읽으므로, 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다.
+/// </summary>
+public class ImportStaleInputTests : IDisposable
+{
+    private readonly string _dbPath;
+    private readonly DatabaseService _db;
+
+    public ImportStaleInputTests()
+    {
+        _dbPath = Path.Combine(Path.GetTempPath(), $"test_import_stale_{Guid.NewGuid():N}.db");
+        _db = TestRosters.OpenWithStaff(_dbPath);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try
+        {
+            File.Delete(_dbPath);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private RosterViewModel NewVm(DatabaseService db) => new(db) { SelectedYear = 2026, SelectedMonth = 5 };
+
+    // 20일에 희망 휴무가 있는 직원 1명만 쓴 파일. 다른 직원은 모두 OFF다.
+    private string WriteRosterFile(int days, uint id, string name, string code)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"test_import_stale_{Guid.NewGuid():N}.xlsx");
+        List<string?> header = ["ID", "이름", .. Enumerable.Range(1, days).Select(d => $"{d}일")];
+        List<string?> row = [id.ToString(), name, .. Enumerable.Range(1, days).Select(d => d == 20 ? code : ShiftCodes.Off)];
+        XlsxTestFile.WriteSimpleSheet(path, new IReadOnlyList<string?>[] { header, row });
+        return path;
+    }
+
+    // 대화상자가 떴을 때 <paramref name="whileAsking"/>을 하고 나서 저장으로 대답한다. FinishImportAsync는 바로 대답하므로 본 파일에서만 쓴다.
+    private static async Task ImportSavingAfterActionAsync(RosterViewModel vm, string path, Action whileAsking)
+    {
+        Task running = vm.ImportFromExcelCommand.ExecuteAsync(path);
+        await TestRosters.WaitUntil(() => running.IsCompleted || vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        if (vm.Dialog.Current is ImportDialogViewModel dialog)
+        {
+            whileAsking();
+            dialog.Save();
+        }
+
+        while (!running.IsCompleted)
+        {
+            if (vm.Dialog.Current is NoticeDialogViewModel notice)
+            {
+                notice.Cancel();
+            }
+
+            await Task.Delay(2);
+        }
+
+        await running;
+        TestRosters.CloseNotice(vm);
+    }
+
+    // 같은 파일을 다른 연결로 여는 것: 앱이 묻는 동안 다른 인스턴스가 데이터를 바꾼 것과 같다.
+    private DatabaseService OpenAgain() => new(_dbPath);
+
+    [UiFact]
+    public async Task Import_WantedOffRemovedWhileAsking_DoesNotSaveTheStaleRoster()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        var vm = NewVm(_db);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.WantedOff);
+        var before = _db.GetRosterRevision(2026, 5);
+
+        // 묻는 동안 다른 인스턴스가 그 희망 휴무를 지운 것과 같다.
+        await ImportSavingAfterActionAsync(vm, path, () =>
+        {
+            using var other = OpenAgain();
+            other.RemoveWantedOff(first.Id, 2026, 5, 20);
+        });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("묻는 동안", vm.StatusMessage);
+        Assert.Equal(before, _db.GetRosterRevision(2026, 5));
+        Assert.False(_db.HasSavedSchedule(2026, 5)); // 짝이 없어진 W를 그대로 저장하지 않았다.
+    }
+
+    [UiFact]
+    public async Task Import_WantedOffAddedWhileAsking_DoesNotSaveTheStaleRoster()
+    {
+        var first = _db.GetAllStaff().First();
+        var vm = NewVm(_db);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.WantedOff);
+        var before = _db.GetRosterRevision(2026, 5);
+
+        // 묻는 동안 다른 인스턴스가 희망 휴무를 새로 넣은 것과 같다. 읽을 때는 신청이 없어 W를 휴무로 정리했다.
+        await ImportSavingAfterActionAsync(vm, path, () =>
+        {
+            using var other = OpenAgain();
+            other.SetWantedOff(first.Id, 2026, 5, 20);
+        });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("묻는 동안", vm.StatusMessage);
+        Assert.Equal(before, _db.GetRosterRevision(2026, 5));
+        Assert.False(_db.HasSavedSchedule(2026, 5)); // 희망 휴무로 정리해 두지 않은 근무표를 저장하지 않았다.
+    }
+
+    /// <summary>저장의 잠금을 잡기 전에 희망 휴무를 바꾼 뒤 저장을 계속하는 데이터베이스. 대답과 저장 사이의 바뀜을 흉내 낸다.</summary>
+    private sealed class ChangingBeforeSaveDatabase : DatabaseService
+    {
+        private readonly Action _change;
+
+        public ChangingBeforeSaveDatabase(string path, Action change) : base(path) => _change = change;
+
+        public override AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+            SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
+        {
+            _change();
+            return base.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate);
+        }
+    }
+
+    [UiFact]
+    public async Task Import_InputsChangedAfterTheAnswer_SaveLockRefusesAndKeepsTheSavedRoster()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        using var guarded = new ChangingBeforeSaveDatabase(_dbPath, () =>
+        {
+            using var other = new DatabaseService(_dbPath);
+            other.RemoveWantedOff(first.Id, 2026, 5, 20);
+        });
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.WantedOff);
+
+        // 대답할 때까지는 아무것도 바뀌지 않았다. 저장의 잠금을 잡는 순간 희망 휴무가 지워지므로 잠금 안의 검사가 거둔다.
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("묻는 동안", vm.StatusMessage);
+        Assert.False(guarded.HasSavedSchedule(2026, 5));
+        Assert.Equal(FileErrors.ImportChangedWhileAskingCode, FileErrors.ImportChangedWhileAsking().Code);
+    }
+}

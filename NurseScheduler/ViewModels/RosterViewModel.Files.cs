@@ -277,8 +277,10 @@ public partial class RosterViewModel
                 return;
             }
 
-            // 희망 휴무로 신청하지 않은 날의 W는 받아들이지 않고 휴무로 둔다.
-            var wantedDays = _databaseService.GetWantedOffs(year, month)
+            // 희망 휴무로 신청하지 않은 날의 W는 받아들이지 않고 휴무로 둔다. W를 정리할 때 읽은 목록을
+            // 저장까지 그대로 쓰므로, 묻는 동안 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다(아래에서 본다).
+            var wantedOffs = _databaseService.GetWantedOffs(year, month);
+            var wantedDays = wantedOffs
                 .Select(item => (item.StaffMemberId, item.Day))
                 .ToHashSet();
             var unrequestedWanted = new List<string>();
@@ -327,19 +329,24 @@ public partial class RosterViewModel
                 return;
             }
 
-            if (!InputsUnchanged(year, month, staff, teams) || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth))
+            // 묻고 난 뒤에도 희망 휴무가 그대로인지 본다. W를 정리할 때 읽은 목록을 쓰므로 바뀌었으면 저장하지 않는다.
+            if (!InputsUnchanged(year, month, staff, teams)
+                || !IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month))
+                || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth))
             {
                 ShowError(FileErrors.ImportChangedWhileAsking());
                 return;
             }
 
-            SaveImported(result, year, month, staff, teams, expected);
+            SaveImported(result, year, month, staff, teams, wantedOffs, expected);
             return;
         }
     }
 
     // 읽은 근무표를 그 달의 근무표로 저장한다. 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일도 경고와 함께 저장한다.
-    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> staff, List<TeamEntity> teams, DatabaseService.RosterRevision expected)
+    // 희망 휴무는 W를 정리할 때 읽은 목록이다. 저장 잠금 안에서 입력을 다시 읽어, 묻고 난 뒤에 바뀌었으면 저장하지 않는다.
+    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> staff, List<TeamEntity> teams,
+        List<WantedOffEntity> wantedOffs, DatabaseService.RosterRevision expected)
     {
         bool shown = (year, month) == (SelectedYear, SelectedMonth);
         var assignments = result.Assignments;
@@ -351,7 +358,7 @@ public partial class RosterViewModel
         else
         {
             // 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)은 화면을 거치지 않으므로, 저장할 근무표를 화면에 보일 것과 같게 채운다.
-            assignments = DisplayAssignments(result.Assignments, year, month, staff);
+            assignments = DisplayAssignments(result.Assignments, year, month, staff, wantedOffs);
         }
 
         var info = new SavedRosterInfoEntity
@@ -361,7 +368,15 @@ public partial class RosterViewModel
             StopReason = ScheduleStopReason.None,
             Fingerprint = RosterFingerprint.Compute(year, month, staff, teams),
         };
-        var error = SaveRoster(year, month, assignments, info, expected);
+        var error = SaveRoster(year, month, assignments, info, expected, () =>
+        {
+            // 잠금 안에서 입력을 다시 읽는다. 묻고 나서 직원, 팀, 희망 휴무가 바뀌었으면 읽은 근무표가 지금 것과 맞지 않다.
+            // 팀은 번호만 비교한다(만들기와 같다). W를 정리할 때 희망 휴무를 읽었으므로 바뀐 희망 휴무로는 저장하지 않는다.
+            bool same = IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month))
+                && IsSameTeams(teams, SavedMonthTeams(year, month))
+                && IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month));
+            return same ? null : FileErrors.ImportChangedWhileAsking();
+        });
         if (error is not null)
         {
             RestoreAfterFailedSave(year, month);
@@ -387,10 +402,12 @@ public partial class RosterViewModel
 
     // 화면에 보이지 않는 달의 저장에 쓸 근무표. DisplaySchedule이 채우는 것과 같다: 그 달에 일하는 모든 직원의 날마다
     // 칸이 있고, 파일에 없는 직원은 모든 날을 휴무로 두며, 희망 휴무로 신청한 날의 휴무 칸은 W로 저장한다.
-    private Dictionary<uint, Dictionary<int, string>> DisplayAssignments(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, List<StaffMemberEntity> staff)
+    // 희망 휴무는 W를 정리할 때 읽은 목록을 그대로 쓴다. 저장 잠금 안의 검사도 같은 목록을 기준으로 하므로, 여기서 다시 읽으면
+    // 묻고 난 뒤의 바뀐 희망 휴무가 채운 칸과 검사가 어긋난다.
+    private Dictionary<uint, Dictionary<int, string>> DisplayAssignments(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, List<StaffMemberEntity> staff, List<WantedOffEntity> wantedOffs)
     {
         int daysInMonth = DateTime.DaysInMonth(year, month);
-        var wantedDays = _databaseService.GetWantedOffs(year, month)
+        var wantedDays = wantedOffs
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
         var filled = new Dictionary<uint, Dictionary<int, string>>(assignments.Count);
