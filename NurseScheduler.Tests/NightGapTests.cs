@@ -444,7 +444,9 @@ public class NightGapTests
     [Theory]
     [InlineData("N N O O O O", 2)] // 휴무를 이미 이틀 넘게 쉬었다: 1일에 근무하고 2일부터
     [InlineData("N N W", 3)] // 하루만 쉬었다: 1일도 쉬므로 2일에 근무하고 3일부터
-    [InlineData("N N", 1)] // 밤 근무가 이어진다
+    [InlineData("N", 1)] // 밤 근무가 이어진다: 1일에 N N 묶음을 이어 갈 수 있다
+    [InlineData("N N", 4)] // 이미 2일 이어졌다: 1일에 이으면 연속 4일, 1·2일 휴무, 3일 근무, 4일부터
+    [InlineData("D N N", 4)]
     [InlineData("D D", 1)]
     public void FirstLeaderNightDay_FollowsTheCarryover(string lastDays, int expected)
     {
@@ -659,5 +661,67 @@ public class NightGapTests
         // 6명 한 팀의 1월: 근무일이 17일뿐이라 한 사람이 13회까지이고, 27회를 맡으려면 3명이 필요하다. 2명으로는 불가능하다.
         int minOff = RosterMath.OffDaysRange(2026, 1, 6, 1).Min;
         Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 1, minOff));
+    }
+
+    // 2월(28일) 14명 한 팀. 리더 김리더의 희망 휴무가 4일과 9~28일이면 쉬지 않는 날은 1·2·3·5·6·7·8일뿐이다.
+    // 첫 묶음을 1일부터 둘 수 있으면 1·2일, 사이 5일 근무, 6·7일이 들어가지만, 2일 이후부터면 5·6일 시작과 6·7일 시작뿐이라 사이 근무일이 없다.
+    private static ScheduleRequest CarryoverLeaderRequest(params (int Day, string Shift)[] january)
+    {
+        var request = LeaderTrapRequest();
+        request.WantedRequests = [.. new[] { 4 }.Concat(Enumerable.Range(9, 20))
+            .Select(d => new WantedOffEntity { StaffMemberId = 1, Year = Year, Month = 2, Day = d })];
+        if (january.Length > 0)
+        {
+            request.Carryover = new() { [1] = CarryoverCalculator.Calculate(1, january.ToDictionary(p => p.Day, p => p.Shift), 31) };
+        }
+
+        return request;
+    }
+
+    [Fact]
+    public void PreValidate_LeaderRoomMessage_HasNoCarryoverClauseWithoutACarryoverDelay()
+    {
+        var request = LeaderTrapRequest();
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(request).Issues, i => i.StartsWith("[리더 밤 근무 자리 부족]"));
+
+        Assert.Contains("희망 휴무(4, 8, 9", issue);
+        Assert.DoesNotContain("전월", issue);
+    }
+
+    [Fact]
+    public void PreValidate_LeaderRoomMessage_NamesTheCarryoverDayWhenOffDaysAfterANightDelayTheFirstBlock()
+    {
+        Assert.DoesNotContain(InfeasibilityDiagnostics.PreValidate(CarryoverLeaderRequest()).Issues, i => i.StartsWith("[리더 밤 근무 자리 부족]"));
+
+        // 1월 26·27일 밤 근무 뒤 휴무가 이어졌으므로 근무일을 하루 한 뒤인 2일부터 밤 근무를 시작할 수 있다.
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(CarryoverLeaderRequest((26, "N"), (27, "N"))).Issues, i => i.StartsWith("[리더 밤 근무 자리 부족]"));
+
+        Assert.Contains("김리더", issue);
+        Assert.Contains("희망 휴무(4, 9, 10", issue);
+        Assert.Contains("전월 말 밤 근무 뒤 휴무만 이어져 2일부터", issue);
+    }
+
+    [Fact]
+    public void PreValidate_LeaderRoomMessage_NamesDayFourWhenTheMonthEndedOnTwoLeaderNights()
+    {
+        // 같은 입력에서 월말이 밤 근무 2일이면 4일부터다. 이전 코드는 1일부터라고 보아 이 점검을 통과시켰다.
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(CarryoverLeaderRequest((30, "N"), (31, "N"))).Issues, i => i.StartsWith("[리더 밤 근무 자리 부족]"));
+
+        Assert.Contains("전월 말 밤 근무 2일 연속", issue);
+        Assert.Contains("4일부터", issue);
+    }
+
+    [Fact]
+    public void Model_LeaderCannotContinueANightPairAfterTwoNightsAtMonthEnd()
+    {
+        // FirstLeaderNightDay가 4를 돌려주는 근거: 월말에 밤 근무가 2일 이어졌으면 1일 밤 근무(리더는 2일 묶음)는 연속 4일이라 불가능하고,
+        // 1·2일 휴무 뒤 3일의 밤 근무는 사이에 근무일이 없어 불가능하다. 4일부터는 가능하다.
+        var request = Request(2, 5, month: 2);
+        request.Carryover = new() { [Leader] = CarryoverCalculator.Calculate(Leader, new Dictionary<int, string> { [30] = "N", [31] = "N" }, 31) };
+
+        Assert.Equal(CpSolverStatus.Infeasible, Solve(request, 0, Leader, 1, "N N"));
+        Assert.Equal(CpSolverStatus.Infeasible, Solve(request, 0, Leader, 3, "N N"));
+        Assert.Equal(CpSolverStatus.Infeasible, Solve(request, 0, Leader, 3, "N"));
+        AssertFeasible(Solve(request, 0, Leader, 1, "O O D N N"));
     }
 }

@@ -1068,6 +1068,25 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
+    [UiFact]
+    public async Task ConcurrentMonth_OnlyTheOffOnlyCarryoverFlagChanging_StillDiscardsTheResult()
+    {
+        using var other = new DatabaseService(_dbPath);
+        uint worker = _db.GetAllStaff().First().Id;
+        // 4월 20·21일 밤 근무 뒤 월말까지 휴무만 이어졌다.
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night } });
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+
+        // 계산하는 동안 25일에 낮 근무가 들어갔다. 연속 근무, 밤 근무, 휴무 일수, 마지막 4일은 그대로이고 휴무만 이어졌는지만 달라진다.
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night, [25] = ShiftCodes.Day } });
+        gen.Let();
+        await Within(flow, vm);
+
+        Assert.Equal(old, Saved());
+        Assert.Contains("전월", vm.StatusMessage);
+        Assert.False(vm.HasKeptResult);
+    }
+
     // ---- 불러오기 ------------------------------------------------------------------------------------------------
 
     [UiFact]

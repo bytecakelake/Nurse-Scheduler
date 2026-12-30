@@ -422,6 +422,32 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Generate_OnlyTheOffOnlyCarryoverFlagChangedWhileCalculating_IsNotSaved()
+    {
+        using var cli = new CliHarness();
+        // 4월: 1번 직원이 20·21일 밤 근무 뒤 월말까지 휴무만 이어졌다(휴무 이틀 이상, 마지막 4일은 휴무).
+        using (var app = cli.Open())
+        {
+            app.ReplaceSavedSchedule(2026, 4, new() { [1] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night } });
+        }
+
+        cli.Engine = (request, progress, token) =>
+        {
+            Assert.True(request.Carryover[1].OffOnlySinceLastNightAtMonthEnd);
+            var result = CliTestRosters.Generate(request, progress, token);
+            using var other = cli.Open(); // 계산하는 동안 4월 25일에 낮 근무가 들어갔다: 연속 근무, 밤 근무, 휴무 일수, 마지막 4일은 그대로이고 휴무만 이어졌는지만 달라진다.
+            other.ReplaceSavedSchedule(2026, 4, new() { [1] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night, [25] = ShiftCodes.Day } });
+            return result;
+        };
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("전월", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
     public void Generate_SavedByAppWhileCalculating_KeepsAppsRoster()
     {
         using var cli = new CliHarness();
