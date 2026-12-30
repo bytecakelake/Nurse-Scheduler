@@ -197,6 +197,18 @@ public class CliCommandTests
     public void Generate_ExcludeNight_RemovesThatStaffFromNightDelegates()
     {
         using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            // 한 사람이 한 달에 밤 근무를 7회까지만 하므로 팀마다 추가 밤 근무자가 4명 이상이어야 둘을 뺄 수 있다.
+            foreach (int team in new[] { 1, 2 })
+            {
+                foreach (int k in new[] { 1, 2 })
+                {
+                    Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = $"추가{team}-{k}", Role = NurseRole.General, TeamId = team }));
+                }
+            }
+        }
+
         ScheduleRequest? seen = null;
         cli.Engine = (request, progress, token) =>
         {
@@ -207,7 +219,7 @@ public class CliCommandTests
         Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--exclude-night", "이간호 (G1),3").Code);
 
         Assert.DoesNotContain(seen!.LeaderNightDelegates, id => id is 2 or 3);
-        Assert.Equal(6, seen.LeaderNightDelegates.Count);
+        Assert.Equal(10, seen.LeaderNightDelegates.Count);
     }
 
     [Fact]

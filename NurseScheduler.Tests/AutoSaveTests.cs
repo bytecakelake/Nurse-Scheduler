@@ -1256,7 +1256,7 @@ public class AutoSaveTests : IDisposable
         vm.SetNightChoice(general[0].Id, false);
         vm.SetNightChoice(general[1].Id, false);
         _db.RemoveStaff(general[1].Id);
-        _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
+        _db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새직원", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
 
         vm.LoadStaffAndSetupMonth();
 
@@ -1555,9 +1555,23 @@ public class AutoSaveTests : IDisposable
     [UiFact]
     public async Task Generate_ResultWithNightsForSomeoneNotChosen_IsNotSaved()
     {
-        var gen = new ControlledGenerator { Result = Alternative() };
+        // 팀마다 추가 밤 근무자가 4명 이상이어야 한 명을 뺄 수 있다(1인 월 7회). 팀마다 일반 한 명을 더 두고, 그 직원들까지 담은 근무표를 만든다.
+        foreach (int team in new[] { 1, 2 })
+        {
+            Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = $"추가{team}", Role = NurseRole.General, TeamId = team }));
+        }
+
+        var all = _db.GetAllStaff();
+        var made = TestRosters.SolveOnce(new ScheduleRequest
+        {
+            Year = Year, Month = Month, StaffMembers = all, Teams = _db.GetTeams(),
+            LeaderNightDelegates = all.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            Carryover = _db.GetCarryover(Year, Month, all), RandomSeed = 7, Options = TestRosters.Quick(),
+        });
+        Assert.True(made.IsFeasible, made.ErrorMessage);
+        var gen = new ControlledGenerator { Result = made };
         var vm = NewVm(gen);
-        var nightWorker = Cells(Alternative()).First(c => c.Code == ShiftCodes.Night && vm.StaffList.First(s => s.Id == c.Staff).Role != NurseRole.Leader).Staff;
+        var nightWorker = Cells(made).First(c => c.Code == ShiftCodes.Night && vm.StaffList.First(s => s.Id == c.Staff).Role != NurseRole.Leader).Staff;
         vm.SetNightChoice(nightWorker, false);
 
         await Within(TestRosters.GenerateAsync(vm), vm);
@@ -1593,7 +1607,7 @@ public class AutoSaveTests : IDisposable
         var vm = NewVm(gen);
         var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
 
         setup.Start();
         await Within(TestRosters.FinishAsync(vm, generation), vm);
@@ -1777,9 +1791,9 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public void ExtraNightStaffNeeded_FollowsTheDaysAndTheLeaders()
     {
-        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 15 올림
-        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 15 올림
-        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(28, 1)); // 24 / 15 올림
+        Assert.Equal(4, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 7 올림
+        Assert.Equal(5, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 7 올림
+        Assert.Equal(4, RosterMath.AdditionalNightStaffNeeded(28, 1)); // 24 / 7 올림
         Assert.Equal(0, RosterMath.AdditionalNightStaffNeeded(28, 7)); // 리더가 모두 맡는다
     }
 

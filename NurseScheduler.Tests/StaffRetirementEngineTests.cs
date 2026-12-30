@@ -28,7 +28,7 @@ public class StaffRetirementEngineTests
             for (int k = 0; k < 5; k++)
             {
                 var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
-                staff.Add(new StaffMemberEntity { Id = id++, Name = $"{team}팀-{k}", Role = role, TeamId = team, TeamDisplayName = $"{team}팀", MaxConsecutiveDays = 4 });
+                staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = id++, Name = $"{team}팀-{k}", Role = role, TeamId = team, TeamDisplayName = $"{team}팀", MaxConsecutiveDays = 4 });
             }
         }
 
@@ -162,7 +162,7 @@ public class StaffRetirementEngineTests
     public void Generate_LeavesOutWhoNoLongerWorks_AndKeepsWhoWorksThroughThisMonth()
     {
         var staff = Staff();
-        staff.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
         Member(staff, 5).LastWorkMonth = 202602; // 이번 달까지 일한다.
         var request = Request(staff, 2026, 2);
         request.LeaderNightDelegates.Add(11);
@@ -190,7 +190,7 @@ public class StaffRetirementEngineTests
     {
         var clean = Staff();
         var mixed = Staff();
-        mixed.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.Leader, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
+        mixed.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.Leader, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
         var cleanRequest = Request(clean, 2026, 2);
         var mixedRequest = Request(mixed, 2026, 2);
 
@@ -224,7 +224,7 @@ public class StaffRetirementEngineTests
     {
         var clean = Staff();
         var mixed = Staff();
-        mixed.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 2, LastWorkMonth = 202601 });
+        mixed.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 2, LastWorkMonth = 202601 });
         var cleanRequest = Request(clean, 2026, 5);
         var mixedRequest = Request(mixed, 2026, 5);
         mixedRequest.WantedRequests = [.. Enumerable.Range(1, 20).Select(d => new WantedOffEntity { StaffMemberId = 11, Year = 2026, Month = 5, Day = d })];
@@ -270,7 +270,7 @@ public class StaffRetirementEngineTests
     public void Diagnostics_NeverNameSomeoneWhoNoLongerWorks()
     {
         var staff = Staff();
-        staff.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202604 });
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202604 });
         var request = Request(staff, 2026, 5);
         request.WantedRequests =
         [
@@ -289,7 +289,7 @@ public class StaffRetirementEngineTests
     public void ConflictSearch_NeverNamesSomeoneWhoNoLongerWorks()
     {
         var staff = Staff();
-        staff.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202604 });
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202604 });
         var request = Request(staff, 2026, 5);
         request.WantedRequests = [.. staff.Where(s => s.TeamId == 1).Select(s => new WantedOffEntity { StaffMemberId = s.Id, Year = 2026, Month = 5, Day = 12 })];
 
@@ -344,7 +344,7 @@ public class StaffRetirementEngineTests
     {
         var staff = Staff();
         var request = Request(staff, 2026, 2);
-        staff.Add(new StaffMemberEntity { Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀", LastWorkMonth = 202601 });
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
         Assert.True(result.IsFeasible, result.ErrorMessage);
 

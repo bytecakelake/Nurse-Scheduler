@@ -13,17 +13,17 @@ public class SchedulerEngineTests
     {
         return
         [
-            new StaffMemberEntity { Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 3, Name = "박간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 4, Name = "최간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 3, Name = "박간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 4, Name = "최간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = 4 },
 
-            new StaffMemberEntity { Id = 6, Name = "한수간", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 7, Name = "윤간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 8, Name = "장간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 9, Name = "임간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
-            new StaffMemberEntity { Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 6, Name = "한수간", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 7, Name = "윤간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 8, Name = "장간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 9, Name = "임간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 },
+            new StaffMemberEntity { TenureMonths = 24, Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = 4 },
         ];
     }
 
@@ -123,7 +123,7 @@ public class SchedulerEngineTests
     {
         var engine = new CpSatSchedulerEngine();
         var staff = CreateStandardStaffRoster();
-        var delegates = new HashSet<uint> { 2, 3, 4, 7, 8, 9 };
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
 
         var request = new ScheduleRequest
         {
@@ -172,8 +172,10 @@ public class SchedulerEngineTests
     {
         var engine = new CpSatSchedulerEngine();
         var staff = CreateStandardStaffRoster();
-        // Only designate staff 2 and 7 as night delegates
-        var delegates = new HashSet<uint> { 2, 7 };
+        // 한 사람이 한 달에 밤 근무를 7회까지만 하므로 팀마다 추가 밤 근무자가 4명 이상 필요하다. 11, 12번(팀마다 일반 한 명)을 추가 밤 근무자에서 뺀다.
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "추가1", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 });
+        staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = 12, Name = "추가2", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 });
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
 
         var request = new ScheduleRequest
         {
@@ -186,13 +188,7 @@ public class SchedulerEngineTests
         };
 
         var result = engine.GenerateSchedule(request);
-        // If 2 delegates is not enough to cover (due to max 3 consecutive nights and rest), it will fail or succeed.
-        // Let's test with 4 delegates: 2, 3, 7, 8
-        delegates = [2, 3, 7, 8];
-        request.LeaderNightDelegates = delegates;
-
-        result = engine.GenerateSchedule(request);
-        Assert.True(result.IsFeasible);
+        Assert.True(result.IsFeasible, result.ErrorMessage);
 
         var nonDelegates = staff.Where(s => s.Role != NurseRole.Leader && !delegates.Contains(s.Id)).ToList();
         int daysInMonth = DateTime.DaysInMonth(2026, 8);
@@ -211,7 +207,7 @@ public class SchedulerEngineTests
     {
         var engine = new CpSatSchedulerEngine();
         var staff = CreateStandardStaffRoster();
-        var delegates = new HashSet<uint> { 2, 3, 4, 7, 8, 9 };
+        var delegates = new HashSet<uint> { 2, 3, 4, 5, 7, 8, 9, 10 };
 
         var wanted = new List<WantedOffEntity>
         {

@@ -52,7 +52,7 @@ public class StaffRetirementRosterTests : IDisposable
     {
         Assert.Null(_db.RetireStaff(3, Year, Month - 1)); // 4월까지 일했다.
         Assert.Null(_db.RetireStaff(4, Year, Month)); // 5월까지 일한다.
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "보충", Role = NurseRole.General, TeamId = 1 })); // 1팀이 넷이면 근무 횟수가 모자라 대화상자가 막는다.
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "보충", Role = NurseRole.General, TeamId = 1 })); // 1팀이 넷이면 근무 횟수가 모자라 대화상자가 막는다.
         TestRosters.SavePreviousMonthAllOff(_db, Year, Month);
         var gen = new ControlledGenerator { Result = Failed() };
         var vm = NewVm(gen);
@@ -72,7 +72,7 @@ public class StaffRetirementRosterTests : IDisposable
     [UiFact]
     public async Task Generate_WithSomeoneWhoLeftInAnEarlierMonth_ReturnsAResultAndSavesIt()
     {
-        var left = new StaffMemberEntity { Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1 };
+        var left = new StaffMemberEntity { TenureMonths = 24, Name = "그만둔간호사", Role = NurseRole.General, TeamId = 1 };
         Assert.Null(_db.AddStaff(left));
         Assert.Null(_db.RetireStaff(left.Id, Year, Month - 1));
         var vm = new RosterViewModel(_db, TestRosters.Generate) { SelectedYear = Year, SelectedMonth = Month };
@@ -250,7 +250,7 @@ public class StaffRetirementRosterTests : IDisposable
     // ── 엑셀 ────────────────────────────────────────────────────────────────
 
     private static StaffMemberEntity Nurse(uint id, string name, int team = 1, int? last = null) =>
-        new() { Id = id, Name = name, Role = NurseRole.General, TeamId = team, TeamDisplayName = $"{team}팀", LastWorkMonth = last };
+        new() { TenureMonths = 24, Id = id, Name = name, Role = NurseRole.General, TeamId = team, TeamDisplayName = $"{team}팀", LastWorkMonth = last };
 
     private static Dictionary<uint, Dictionary<int, string>> Roster(params uint[] ids) =>
         ids.ToDictionary(id => id, id => Enumerable.Range(1, 30).ToDictionary(d => d, d => d % 2 == 0 ? ShiftCodes.Day : ShiftCodes.Off));
@@ -340,7 +340,7 @@ public class StaffRetirementRosterTests : IDisposable
     [UiFact]
     public async Task Import_ThroughTheScreen_GivesTheRetiredPersonsRowToNobodyWithTheSameName()
     {
-        var successor = new StaffMemberEntity { Name = _db.GetAllStaff().Single(s => s.Id == 2).Name, Role = NurseRole.General, TeamId = 1 };
+        var successor = new StaffMemberEntity { TenureMonths = 24, Name = _db.GetAllStaff().Single(s => s.Id == 2).Name, Role = NurseRole.General, TeamId = 1 };
         Assert.Null(_db.AddStaff(successor));
         var all = _db.GetAllStaff();
         string file = NewPath();
@@ -527,8 +527,8 @@ public class StaffRetirementRosterTests : IDisposable
     [Fact]
     public void StaffPage_TwoPeopleWithTheSameName_AreRetiredAndDeletedIndependently()
     {
-        _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
-        _db.AddStaff(new StaffMemberEntity { Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
+        _db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
+        _db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "동명이인", Role = NurseRole.General, TeamId = 1 });
         var vm = new StaffManagementViewModel(_db, new PromptViewModel());
         var twins = vm.Rows.Select(r => r.Staff).Where(s => s.Name == "동명이인").ToList();
 

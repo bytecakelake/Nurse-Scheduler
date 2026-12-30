@@ -30,6 +30,7 @@ public class TeamDeletionEngineTests
                 staff.Add(new StaffMemberEntity
                 {
                     Id = id++,
+                    TenureMonths = 24,
                     Name = $"{Names[team - 1]}직원{team}-{k}",
                     Role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General,
                     TeamId = team,

@@ -46,7 +46,18 @@ public static class InfeasibilityDiagnostics
             var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
             // 4. 팀 밤 근무: 리더가 4회씩, 나머지는 이 팀의 추가 밤 근무자만 맡는다.
-            int leaderNights = leaders.Count * 4;
+            int leaderNights = leaders.Count * RosterMath.LeaderNights;
+            var delegates = nonLeaders.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+
+            // 추가 밤 근무자의 근속 순서(하드 제약)를 가리려면 근속 월수가 있어야 한다. 입력하지 않은 사람이 하나라도 있으면 만들지 않는다.
+            var untenured = delegates.Where(s => s.TenureMonths is null).ToList();
+            if (untenured.Count > 0)
+            {
+                issues.Add($"[{teamName} 근속 월수 입력 필요] {teamName} 추가 밤 근무자 중 {string.Join(", ", untenured.Select(s => $"'{s.Name}'"))}의 근속 월수가 입력되지 않았습니다. " +
+                           "같은 팀 추가 밤 근무자 사이에서는 근속이 긴 사람이 밤 근무를 더 많이 하지 않아야 하므로, 직원 화면에서 근속 월수를 입력해 주세요. " +
+                           "밤 근무를 맡기지 않을 사람이면 생성하기 대화상자에서 추가 밤 근무자 선택을 풀어도 됩니다.");
+            }
+
             if (leaderNights > days)
             {
                 issues.Add($"[{teamName} 리더 수] {teamName} 리더 {leaders.Count}명이 4회씩 밤 근무를 하면 {leaderNights}회로, 한 달 밤 근무 {days}회보다 많습니다.");
@@ -54,7 +65,13 @@ public static class InfeasibilityDiagnostics
             }
 
             int remaining = days - leaderNights;
-            var delegates = nonLeaders.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+            if (remaining > delegates.Count * RosterMath.MaxNightsPerMonth && delegates.Count > 0)
+            {
+                issues.Add($"[{teamName} 추가 밤 근무자 부족(1인 월 {RosterMath.MaxNightsPerMonth}회 제한)] {teamName} 밤 근무 {days}회 중 리더가 맡는 {leaderNights}회를 빼면 {remaining}회가 남는데, " +
+                           $"한 사람이 한 달에 밤 근무를 {RosterMath.MaxNightsPerMonth}회까지만 할 수 있어 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})은 최대 {delegates.Count * RosterMath.MaxNightsPerMonth}회만 맡습니다. " +
+                           $"추가 밤 근무자를 {RosterMath.AdditionalNightStaffNeeded(days, leaders.Count)}명 이상 선택해 주세요.");
+            }
+
             if (remaining > 0 && delegates.Count == 0)
             {
                 issues.Add($"[{teamName} 추가 밤 근무자 없음] {teamName} 밤 근무 {days}회 중 리더가 맡는 {leaderNights}회를 빼면 {remaining}회가 남습니다. " +

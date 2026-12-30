@@ -31,7 +31,7 @@ public class VariableTeamsTests
                 var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
                 staff.Add(new StaffMemberEntity
                 {
-                    Id = id++, Name = $"{TeamNames[team - 1]}직원{k}", Role = role, TeamId = team, TeamDisplayName = TeamNames[team - 1], MaxConsecutiveDays = 4,
+                    Id = id++, Name = $"{TeamNames[team - 1]}직원{k}", Role = role, TeamId = team, TeamDisplayName = TeamNames[team - 1], MaxConsecutiveDays = 4, TenureMonths = 24,
                 });
             }
         }
@@ -329,9 +329,11 @@ public class VariableTeamsTests
     }
 
     // 두 팀의 모델은 팀을 둘로 고정했던 때와 같은 크기다(변수와 제약 수는 그 코드로 같은 입력에서 센 값).
+    // 밤 근무 규칙을 더하면서 값을 고쳤다: 직원마다 밤 근무 7회 제한 제약 하나씩이 늘고(직원 10명 +10, 14명 +14),
+    // 공정성 모델은 밤 근무 비교 그룹의 편차 변수(추가 밤 근무자 8명 +8, 12명 +12)와 그 제약 둘씩이 줄었다.
     [Theory]
-    [InlineData(5, 1920, 2728, 2276, 3287)]
-    [InlineData(7, 2664, 3560, 3160, 4299)]
+    [InlineData(5, 1920, 2738, 2268, 3281)]
+    [InlineData(7, 2664, 3574, 3148, 4289)]
     public void TwoTeamModel_HasTheSameSizeAsBeforeTeamsBecameData(int perTeam, int variables, int constraints, int fairnessVariables, int fairnessConstraints)
     {
         var request = Request(2, perTeam, month: 5);
@@ -387,7 +389,7 @@ public class VariableTeamsTests
     }
 
     [Fact]
-    public void FairnessGroups_ArePerTeamForDayEveningAndNight_AndWardWideForLeadersAndM()
+    public void FairnessGroups_ArePerTeamForDayAndEvening_AndWardWideForLeadersAndM_WithoutAnyNightGroup()
     {
         var request = Request(3, 5);
 
@@ -395,7 +397,7 @@ public class VariableTeamsTests
 
         foreach (int team in new[] { 1, 2, 3 })
         {
-            foreach (string shift in new[] { "D", "E", "N" })
+            foreach (string shift in new[] { "D", "E" })
             {
                 var group = Assert.Single(groups, g => g.Shift == shift && g.Members.All(m => m.TeamId == team) && g.Members.All(m => m.Role != NurseRole.Leader));
                 Assert.Equal(4, group.Members.Count);
@@ -405,7 +407,8 @@ public class VariableTeamsTests
         Assert.Equal(3, Assert.Single(groups, g => g.Shift == "D" && g.Members.All(m => m.Role == NurseRole.Leader)).Members.Count);
         Assert.Equal(3, Assert.Single(groups, g => g.Shift == "M" && g.Members.All(m => m.Role == NurseRole.Leader)).Members.Count);
         Assert.Equal(12, Assert.Single(groups, g => g.Shift == "M" && g.Members.All(m => m.Role != NurseRole.Leader)).Members.Count);
-        Assert.Equal(12, groups.Count);
+        Assert.Equal(9, groups.Count);
+        Assert.DoesNotContain(groups, g => g.Shift == ShiftCodes.Night); // 밤 근무는 비교 그룹이 없다(추가 밤 근무자 선택과 상관없이).
     }
 
     [Theory]
@@ -504,11 +507,11 @@ public class VariableTeamsTests
         // 소아과, ICU: 연속 근무를 하루로 제한해 근무 인원이 모자라고, 추가 밤 근무자는 없다. ICU는 희망 휴무가 겹친다.
         foreach (int team in new[] { 1, 2 })
         {
-            for (int k = 0; k < 3; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.General, TeamId = team, MaxConsecutiveDays = 1 });
+            for (int k = 0; k < 3; k++) staff.Add(new() { TenureMonths = 24, Id = id++, Name = $"직원{id}", Role = NurseRole.General, TeamId = team, MaxConsecutiveDays = 1 });
         }
 
-        for (int k = 0; k < 8; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 3, MaxConsecutiveDays = 4 }); // 응급실: 리더가 너무 많다.
-        for (int k = 0; k < 3; k++) staff.Add(new() { Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 4, MaxConsecutiveDays = 4 }); // 중환자실: 리더만 있다.
+        for (int k = 0; k < 8; k++) staff.Add(new() { TenureMonths = 24, Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 3, MaxConsecutiveDays = 4 }); // 응급실: 리더가 너무 많다.
+        for (int k = 0; k < 3; k++) staff.Add(new() { TenureMonths = 24, Id = id++, Name = $"직원{id}", Role = NurseRole.Leader, TeamId = 4, MaxConsecutiveDays = 4 }); // 중환자실: 리더만 있다.
         var request = new ScheduleRequest
         {
             Year = Year, Month = Month, StaffMembers = staff, Teams = teams,

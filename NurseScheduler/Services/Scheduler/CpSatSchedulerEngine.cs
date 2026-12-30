@@ -294,7 +294,7 @@ public class CpSatSchedulerEngine
     /// 비교 그룹:
     /// - 일반·신규는 팀 안에서 함께 비교한다(리더가 하지 않는 근무를 함께 나눠 맡는 구조).
     /// - 리더는 모든 팀의 리더끼리 비교한다.
-    /// - 밤 근무는 리더가 4회로 고정이므로 팀 안의 추가 밤 근무자끼리만 비교한다.
+    /// - 밤 근무(N)는 비교 그룹이 없다. 추가 밤 근무자 사이의 횟수는 하드 제약(같은 팀 추가 밤 근무자의 근속 순서, 1인 월 7회)이 정한다.
     /// - M 근무는 모든 팀의 일반·신규끼리, 리더끼리 비교한다.
     /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|. 2명 미만인 그룹은 비교할 것이 없어 뺀다.
     /// </summary>
@@ -311,13 +311,6 @@ public class CpSatSchedulerEngine
         }
 
         groups.Add((ShiftCodes.Day, leaders));
-
-        foreach (var team in staff
-                     .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id))
-                     .GroupBy(s => s.TeamId))
-        {
-            groups.Add((ShiftCodes.Night, team.ToList()));
-        }
 
         groups.Add((ShiftCodes.Mid, staff.Where(s => s.Role != NurseRole.Leader).ToList()));
         groups.Add((ShiftCodes.Mid, leaders));
@@ -633,6 +626,8 @@ internal sealed class RosterModel
             }
         }
 
+        AddNightLimits(request, built, staffList, days, Group, Add);
+
         // 5. 희망 휴무: 반드시 휴무, 전날 밤 근무 금지(전월 마지막 날 포함)
         foreach (var staffGroup in wantedDays.GroupBy(w => w.StaffMemberId))
         {
@@ -763,6 +758,54 @@ internal sealed class RosterModel
         }
 
         return built;
+    }
+
+    /// <summary>
+    /// 밤 근무(N)의 두 하드 제약을 넣는다. 둘 다 이번 달 날짜만 센다(미리 보는 날은 세지 않는다).
+    /// - 모든 직원은 한 달에 N을 <see cref="RosterMath.MaxNightsPerMonth"/>회까지만 한다.
+    /// - 같은 팀의 추가 밤 근무자끼리는 근속이 더 긴 사람이 더 짧은 사람보다 N을 많이 하지 않는다(근속이 같으면 순서 없음).
+    ///   리더는 밤 근무가 4회로 고정이라 비교하지 않고, 근속 월수가 없는 사람은 사전 점검이 먼저 막으므로 여기서는 건너뛴다.
+    /// 진단 모드에서는 팀마다 조건 묶음 하나씩 붙여 부딪히는 조건으로 알릴 수 있게 한다.
+    /// </summary>
+    private static void AddNightLimits(
+        ScheduleRequest request,
+        RosterModel built,
+        IReadOnlyList<StaffMemberEntity> staffList,
+        int days,
+        Func<string, string, BoolVar?> group,
+        Action<BoundedLinearExpression, BoolVar?> add)
+    {
+        var teams = request.MonthTeams;
+        LinearExpr Nights(uint id) => LinearExpr.Sum(Enumerable.Range(1, days).Select(d => built.X[(id, d, ShiftCodes.Night)]));
+
+        foreach (var team in teams)
+        {
+            string teamName = TeamRoster.Label(team, teams);
+            var members = staffList.Where(s => s.TeamId == team.Id).ToList();
+
+            var cap = group($"night_cap_{team.Id}", $"{teamName} 직원의 밤 근무 한 달 {RosterMath.MaxNightsPerMonth}회 이하");
+            foreach (var s in members)
+            {
+                add(Nights(s.Id) <= RosterMath.MaxNightsPerMonth, cap);
+            }
+
+            var ranked = members
+                .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id) && s.TenureMonths is not null)
+                .ToList();
+            if (ranked.Select(s => s.TenureMonths).Distinct().Count() < 2)
+            {
+                continue;
+            }
+
+            var order = group($"tenure_order_{team.Id}", $"{teamName} 추가 밤 근무자의 근속 순서(근속이 긴 사람이 밤 근무를 더 많이 하지 않기: {string.Join(", ", ranked.OrderByDescending(s => s.TenureMonths).ThenBy(s => s.Id).Select(s => $"'{s.Name}' {s.TenureMonths}개월"))})");
+            foreach (var longer in ranked)
+            {
+                foreach (var shorter in ranked.Where(s => s.TenureMonths < longer.TenureMonths))
+                {
+                    add(Nights(longer.Id) <= Nights(shorter.Id), order);
+                }
+            }
+        }
     }
 }
 

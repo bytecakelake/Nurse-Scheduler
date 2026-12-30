@@ -53,16 +53,38 @@ public class SavedRosterInfoEntity
 
 /// <summary>
 /// 근무표 규칙에 영향을 주는 직원과 팀 정보의 짧은 지문. 이름은 규칙과 무관하므로 넣지 않는다(이름만 바뀌어도 근무표는 맞다).
-/// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일과 팀 번호 목록을 본다.
+/// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일, 근속 월수와 팀 번호 목록을 본다.
+/// 근속 월수는 같은 팀 추가 밤 근무자의 밤 근무 순서를 정하는 하드 제약에 들어가므로 지문에 넣는다.
+/// 근속 월수가 규칙에 들어오기 전 버전(2.0.0)의 지문은 접두사가 없고 근속 월수를 담지 않는다. 그 근무표는 근속 월수 없이 만들었으므로
+/// <see cref="Matches"/>가 옛 방식으로 견주어, 업그레이드만으로 저장된 달이 정보가 바뀐 것으로 보이지 않게 한다.
 /// </summary>
 public static class RosterFingerprint
 {
-    public static string Compute(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams)
+    /// <summary>근속 월수를 담은 지문의 접두사. 이 접두사가 없는 지문은 옛 방식(근속 월수 없음)이다.</summary>
+    public const string CurrentPrefix = "v2:";
+
+    /// <summary>지금 방식의 지문. 근속 월수가 없는 직원은 빈 칸으로 담는다.</summary>
+    public static string Compute(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams) =>
+        CurrentPrefix + Hash(year, month, staff, teams, withTenure: true);
+
+    /// <summary>저장된 지문이 지금의 직원과 팀 정보와 같은지. 접두사가 없는 옛 지문은 근속 월수를 빼고 견준다.</summary>
+    public static bool Matches(string saved, int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams) =>
+        saved.StartsWith(CurrentPrefix, StringComparison.Ordinal)
+            ? saved == Compute(year, month, staff, teams)
+            : saved == Hash(year, month, staff, teams, withTenure: false);
+
+    private static string Hash(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams, bool withTenure)
     {
         var text = new StringBuilder();
         foreach (var s in StaffRoster.WorkingIn(staff, year, month).OrderBy(s => s.Id))
         {
-            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays).Append(';');
+            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays);
+            if (withTenure)
+            {
+                text.Append(':').Append(s.TenureMonths);
+            }
+
+            text.Append(';');
         }
 
         foreach (var t in teams.OrderBy(t => t.Id))

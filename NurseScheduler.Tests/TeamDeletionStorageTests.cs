@@ -33,7 +33,7 @@ public class TeamDeletionStorageTests : IDisposable
         var team = _db.GetTeams().Last();
         for (int i = 0; i < staffCount; i++)
         {
-            Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = $"{name}직원{i}", Role = NurseRole.General, TeamId = team.Id }));
+            Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = $"{name}직원{i}", Role = NurseRole.General, TeamId = team.Id }));
         }
 
         return team;
@@ -135,7 +135,7 @@ public class TeamDeletionStorageTests : IDisposable
         Assert.Null(_db.RetireStaff(retiredElsewhere.Id, 2026, 3));
         int staffBefore = _db.GetAllStaff().Count;
 
-        var added = _db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = team.Id });
+        var added = _db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새직원", Role = NurseRole.General, TeamId = team.Id });
         active.TeamId = team.Id;
         var movedActive = _db.UpdateStaff(active);
         retiredElsewhere.TeamId = team.Id;
@@ -177,7 +177,7 @@ public class TeamDeletionStorageTests : IDisposable
 
         Assert.Null(_db.AddTeam(" 내과 "));
         var fresh = _db.GetTeams().Last();
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "새내과직원", Role = NurseRole.General, TeamId = fresh.Id }));
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새내과직원", Role = NurseRole.General, TeamId = fresh.Id }));
 
         Assert.NotEqual(old.Id, fresh.Id);
         Assert.Equal(2, _db.GetTeams().Count(t => t.Name == "내과"));

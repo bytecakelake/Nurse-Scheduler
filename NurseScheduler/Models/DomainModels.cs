@@ -177,6 +177,16 @@ public class StaffMemberEntity
     /// </summary>
     public int? LastWorkMonth { get; set; }
 
+    /// <summary>근속 월수의 상한. 화면과 저장소가 같은 범위를 쓴다.</summary>
+    public const int MaxTenureMonths = 1200;
+
+    /// <summary>
+    /// 근속 월수. 사용자가 직접 입력하며 저절로 늘지 않는다. 비어 있으면 입력하지 않은 것이다.
+    /// 같은 팀 추가 밤 근무자 사이의 밤 근무 순서(근속이 긴 사람이 더 많이 하지 않기)를 정하는 데만 쓴다.
+    /// 이전 버전의 파일에 더하는 열이므로 기본값이 비어 있다.
+    /// </summary>
+    public int? TenureMonths { get; set; }
+
     /// <summary>퇴사 처리했는지(마지막 근무 달이 정해져 있는지). 처리한 달이 아직 오지 않았어도 true다.</summary>
     public bool IsRetired => LastWorkMonth is not null;
 

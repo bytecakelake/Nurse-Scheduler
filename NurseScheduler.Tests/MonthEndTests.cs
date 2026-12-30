@@ -25,7 +25,7 @@ public class MonthEndTests
             for (int k = 0; k < perTeam; k++)
             {
                 var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
-                staff.Add(new StaffMemberEntity { Id = id++, Name = $"{team}팀-{k}", Role = role, TeamId = team, MaxConsecutiveDays = 4 });
+                staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = id++, Name = $"{team}팀-{k}", Role = role, TeamId = team, MaxConsecutiveDays = 4 });
             }
         }
 
@@ -239,7 +239,7 @@ public class MonthEndTests
     [Fact]
     public void Lookahead_KeepsNightsAwayFromThoseWhoAreNotExtraNightWorkers()
     {
-        var request = December2026();
+        var request = Request(Staff(6), December, 1); // 팀마다 추가 밤 근무자가 4명 이상이어야 한 명을 뺄 수 있다(1인 월 7회).
         request.LeaderNightDelegates.Remove(General3);
 
         Assert.False(CanBeSolved(request, 5, (General3, DaysInDecember + 2, ShiftCodes.Night)));

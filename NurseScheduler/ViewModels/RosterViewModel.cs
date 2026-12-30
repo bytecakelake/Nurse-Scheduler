@@ -467,8 +467,8 @@ public partial class RosterViewModel : ViewModelBase
             .SequenceEqual(after.Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order());
 
     private static bool IsSameStaff(IEnumerable<StaffMemberEntity> before, IEnumerable<StaffMemberEntity> after) =>
-        before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth))
-            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth)));
+        before.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth, s.TenureMonths))
+            .SequenceEqual(after.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth, s.TenureMonths)));
 
     // 팀의 번호가 같은지만 본다(팀은 번호 순서다).
     private static bool IsSameTeams(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>

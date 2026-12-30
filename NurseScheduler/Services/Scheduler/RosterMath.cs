@@ -31,14 +31,18 @@ public static class RosterMath
         return (min, max);
     }
 
-    /// <summary>추가 밤 근무자 한 명이 한 달에 맡을 밤 근무의 넉넉한 어림(3일 연속 뒤 이틀 휴무를 되풀이).</summary>
-    public const int NightsPerExtraStaff = 15;
+    /// <summary>모든 직원이 한 달에 할 수 있는 밤 근무(N)의 상한(이번 달 날짜만 센다).</summary>
+    public const int MaxNightsPerMonth = 7;
+
+    /// <summary>리더 한 명이 한 달에 맡는 밤 근무 횟수.</summary>
+    public const int LeaderNights = 4;
 
     /// <summary>
-    /// 한 팀이 추가 밤 근무자 몇 명이 필요한지. 팀의 밤 근무는 매일 1회이고 리더 한 명이 4회를 맡으며, 나머지를 추가 밤 근무자가 나눠 맡는다.
+    /// 한 팀이 추가 밤 근무자 몇 명이 필요한지. 팀의 밤 근무는 매일 1회이고 리더가 한 명당 4회를 맡으며,
+    /// 나머지를 추가 밤 근무자가 한 사람당 <see cref="MaxNightsPerMonth"/>회까지 나눠 맡는다.
     /// </summary>
     public static int AdditionalNightStaffNeeded(int daysInMonth, int leaders) =>
-        (int)Math.Ceiling(Math.Max(0, daysInMonth - leaders * 4) / (double)NightsPerExtraStaff);
+        (int)Math.Ceiling(Math.Max(0, daysInMonth - leaders * LeaderNights) / (double)MaxNightsPerMonth);
 
     /// <summary>
     /// 연속 근무 상한(maxRun일 근무 뒤 하루 휴무)만으로 본 한 달 최대 근무일 수.

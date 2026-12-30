@@ -13,6 +13,12 @@ public static class RosterValidator
     /// <summary>희망 휴무일에 근무가 있다는 경고의 규칙 이름.</summary>
     public const string WantedOffRule = "희망 휴무일 근무 금지";
 
+    /// <summary>한 사람의 한 달 밤 근무가 상한을 넘었다는 경고의 규칙 이름.</summary>
+    public const string NightCapRule = "한 달 밤 근무 상한";
+
+    /// <summary>같은 팀 추가 밤 근무자 사이에서 근속이 긴 사람이 더 많이 밤 근무를 한다는 경고의 규칙 이름.</summary>
+    public const string TenureOrderRule = "추가 밤 근무자 근속 순서";
+
     public static List<ValidationWarning> ValidateRoster(
         int year,
         int month,
@@ -241,6 +247,19 @@ public static class RosterValidator
                     Day = 1,
                     RuleName = "희망 휴무 전날(전월 말) 밤 근무 금지",
                     Message = $"'{staff.Name}'의 1일 희망 휴무(W) 전날인 전월 마지막 날에 밤(N) 근무가 있습니다.",
+                    IsHardViolation = true
+                });
+            }
+
+            // Rule: 한 달 밤 근무는 누구나 7회까지(이번 달 날짜만 센다)
+            if (totalNights > RosterMath.MaxNightsPerMonth)
+            {
+                warnings.Add(new ValidationWarning
+                {
+                    StaffMemberId = staff.Id,
+                    StaffName = staff.Name,
+                    RuleName = NightCapRule,
+                    Message = $"'{staff.Name}'의 밤(N) 근무가 {totalNights}회입니다. 한 달에 {RosterMath.MaxNightsPerMonth}회까지만 할 수 있습니다.",
                     IsHardViolation = true
                 });
             }
@@ -490,7 +509,54 @@ public static class RosterValidator
             }
         }
 
+        warnings.AddRange(TenureOrderWarnings(staffMembers, assignments, leaderNightDelegates, daysInMonth));
         return warnings;
+    }
+
+    /// <summary>
+    /// 같은 팀의 추가 밤 근무자 사이에서 근속이 더 긴 사람이 더 짧은 사람보다 밤 근무를 많이 하면 그 사람마다 경고 하나를 만든다(근속이 같으면 순서가 없다).
+    /// 선택한 추가 밤 근무자(<paramref name="delegates"/>)를 알면 그들끼리, 모르면(저장했거나 가져온 근무표) 같은 팀의 리더가 아닌 직원 중 그 달에
+    /// 밤 근무가 1회 이상 있는 사람끼리 지금의 근속 월수로 견준다. 근속 월수가 없는 사람은 견주지 않는다.
+    /// </summary>
+    private static IEnumerable<ValidationWarning> TenureOrderWarnings(
+        IReadOnlyList<StaffMemberEntity> staffMembers,
+        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
+        IReadOnlySet<uint>? delegates,
+        int daysInMonth)
+    {
+        int NightCount(StaffMemberEntity s) =>
+            Enumerable.Range(1, daysInMonth).Count(day => assignments[s.Id].GetValueOrDefault(day, ShiftCodes.Off) == ShiftCodes.Night);
+
+        var candidates = staffMembers
+            .Where(s => s.Role != NurseRole.Leader && s.TenureMonths is not null && assignments.ContainsKey(s.Id))
+            .Select(s => (Staff: s, Nights: NightCount(s)))
+            .Where(c => delegates is null ? c.Nights >= 1 : delegates.Contains(c.Staff.Id))
+            .ToList();
+
+        foreach (var team in candidates.GroupBy(c => c.Staff.TeamId))
+        {
+            foreach (var longer in team.OrderBy(c => c.Staff.Id))
+            {
+                var shorter = team
+                    .Where(c => c.Staff.TenureMonths < longer.Staff.TenureMonths)
+                    .OrderBy(c => c.Nights)
+                    .ThenBy(c => c.Staff.Id)
+                    .Cast<(StaffMemberEntity Staff, int Nights)?>()
+                    .FirstOrDefault();
+                if (shorter is { } other && longer.Nights > other.Nights)
+                {
+                    yield return new ValidationWarning
+                    {
+                        StaffMemberId = longer.Staff.Id,
+                        StaffName = longer.Staff.Name,
+                        RuleName = TenureOrderRule,
+                        Message = $"'{longer.Staff.Name}'(근속 {longer.Staff.TenureMonths}개월)의 밤(N) 근무가 {longer.Nights}회로, 같은 팀에서 근속이 더 짧은 '{other.Staff.Name}'(근속 {other.Staff.TenureMonths}개월)의 {other.Nights}회보다 많습니다. " +
+                                  "근속이 긴 추가 밤 근무자는 밤 근무를 더 많이 할 수 없습니다.",
+                        IsHardViolation = true
+                    };
+                }
+            }
+        }
     }
 
     private static string TeamNameOf(IReadOnlyList<TeamEntity> teams, StaffMemberEntity staff) =>

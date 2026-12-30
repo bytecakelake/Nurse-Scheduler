@@ -73,6 +73,7 @@ public class DatabaseService : IDisposable
         _db.Execute("BEGIN IMMEDIATE");
 
         _db.Schema.CreateTable<StaffMemberEntity>();
+        AddMissingStaffColumns();
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
         _db.Schema.CreateTable<SavedRosterInfoEntity>();
@@ -84,6 +85,17 @@ public class DatabaseService : IDisposable
 
         // 도중에 실패하면 COMMIT에 이르지 않고, 생성자가 연결을 닫을 때 SQLite가 이 열기에서 한 일을 모두 되돌린다.
         _db.Execute("COMMIT");
+    }
+
+    // CreateTable은 이미 있는 표에 열을 더하지 않으므로, 이전 버전이 만든 직원 표에 없는 열은 여기서 더한다.
+    // 더하는 열은 기본값이 비어 있어(NULL) 이전 파일의 직원이 그대로 열린다. 근속 월수는 모두 입력하지 않은 것으로 시작한다.
+    private void AddMissingStaffColumns()
+    {
+        var columns = _db.Query<string>("SELECT name FROM pragma_table_info('StaffMemberEntity')");
+        if (!columns.Contains(nameof(StaffMemberEntity.TenureMonths)))
+        {
+            _db.Execute("ALTER TABLE StaffMemberEntity ADD COLUMN TenureMonths INTEGER");
+        }
     }
 
     // 새 파일은 1팀과 2팀으로 시작한다. 직원은 넣지 않는다.
@@ -135,13 +147,20 @@ public class DatabaseService : IDisposable
             return TeamErrors.NotFound(staff.TeamId);
         }
 
+        if (IsInvalidTenure(staff.TenureMonths))
+        {
+            return StaffErrors.TenureInvalid(staff.Id, staff.TenureMonths!.Value);
+        }
+
         staff.LastWorkMonth = null;
         _db.Table<StaffMemberEntity>().Add(staff);
         return null;
     }
 
+    private static bool IsInvalidTenure(int? months) => months is < 0 or > StaffMemberEntity.MaxTenureMonths;
+
     /// <summary>
-    /// 직원의 이름, 역할, 팀, 최대 연속 근무일만 고친다. 저장된 마지막 근무 달은 건드리지 않는다(<see cref="RetireStaff"/>와 <see cref="ReinstateStaff"/>만 바꾼다).
+    /// 직원의 이름, 역할, 팀, 최대 연속 근무일, 근속 월수만 고친다. 저장된 마지막 근무 달은 건드리지 않는다(<see cref="RetireStaff"/>와 <see cref="ReinstateStaff"/>만 바꾼다).
     /// 팀이 없거나 직원이 없으면 고치지 않고 오류를 돌려준다. 지운 팀으로는 옮길 수 없고, 지운 팀에 속한 퇴사한 직원은 그 팀에 그대로 둘 수 있다.
     /// </summary>
     public AppError? UpdateStaff(StaffMemberEntity staff)
@@ -160,11 +179,17 @@ public class DatabaseService : IDisposable
             return StaffErrors.NotFound(staff.Id);
         }
 
+        if (IsInvalidTenure(staff.TenureMonths))
+        {
+            return StaffErrors.TenureInvalid(staff.Id, staff.TenureMonths!.Value);
+        }
+
         int previousTeamId = stored.TeamId;
         stored.Name = staff.Name;
         stored.Role = staff.Role;
         stored.TeamId = staff.TeamId;
         stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
+        stored.TenureMonths = staff.TenureMonths;
         _db.Table<StaffMemberEntity>().Update(stored);
         RemoveDeletedTeamIfUnused(previousTeamId);
         transaction.Commit();
