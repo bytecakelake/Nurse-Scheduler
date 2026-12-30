@@ -297,6 +297,8 @@ jobs:
           PRERELEASE: ${{ needs.test.outputs.prerelease }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          # vpk 버전과 아래 pack 인자(packId, 바로가기, --exclude 등)는 install-test.yml의 "Velopack pack V and V'"와
+          # 항상 같게 유지한다. 한쪽만 바꾸면 설치 시험이 실제 릴리즈와 다른 패키지를 시험한다.
           vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
           cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "publish/$RID/"
           # 릴리즈 빌드에서만 직전 릴리즈의 full 패키지를 받아 두어 pack이 차분(delta) 패키지를 함께 만들게 한다.
@@ -356,10 +358,21 @@ jobs:
           path: velopack/${{ matrix.rid }}
           if-no-files-found: error
 
+  # 릴리즈로 이어지는 실행(master 푸시, 새 <Version>)에서만, 만든 설치 파일로 설치·업데이트·제거를 시험한다.
+  # 이 job이 실패하면 아래 release job이 돌지 않아 릴리즈가 공개되지 않는다. 필요한 권한은 contents: read뿐이다.
+  # install-test.yml은 아티팩트를 따로 쓰지 않고 스스로 V, V'를 만든다(릴리즈 버전과 같은 코드).
+  install-test:
+    name: Install test
+    if: needs.test.outputs.release == 'true'
+    needs: test
+    permissions:
+      contents: read
+    uses: ./.github/workflows/install-test.yml
+
   release:
     name: GitHub release
     if: needs.test.outputs.release == 'true'
-    needs: [test, package]
+    needs: [test, package, install-test]
     runs-on: ubuntu-latest
     # 빌드 출처 증명(attestation)은 이 job의 마지막 단계에서만 만든다. 서명용 OIDC 토큰과 증명 저장 권한은
     # 릴리즈 job에만 주고, 릴리즈가 아닌 빌드(PR 포함)는 이 job에 오지 않는다.
