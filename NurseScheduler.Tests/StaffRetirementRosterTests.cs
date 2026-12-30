@@ -373,6 +373,25 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Empty(result.UnmatchedRows);
     }
 
+    [Fact]
+    public void Import_OfAWorkbookWithOnlyAnIdNameConflict_RefusesAndShowsBothNames()
+    {
+        var staff = new List<StaffMemberEntity> { Nurse(1, "옛직원", last: 202606), Nurse(2, "나") };
+        string file = NewPath();
+        XlsxTestFile.WriteSimpleSheet(file,
+        [
+            ["ID", "이름", .. Enumerable.Range(1, 31).Select(d => $"{d}일")],
+            ["1", "나", .. Enumerable.Range(1, 31).Select(_ => ShiftCodes.Day)],
+        ]);
+
+        var error = Assert.Throws<RosterImportException>(() => new RosterExcelService().ImportScheduleFromExcel(file, 2026, 7, staff)).Error;
+
+        Assert.Equal(NurseScheduler.Services.Errors.FileErrors.ImportNoMatchingStaffCode, error.Code);
+        string text = NurseScheduler.ViewModels.Errors.FileErrorTexts.Describe(error)!;
+        Assert.Contains("나(ID 1: 옛직원", text); // 파일의 이름과 ID가 가리키는 이름을 모두 알린다.
+        Assert.DoesNotContain("옛직원", string.Join(' ', error.Log.Values)); // 로그에는 이름을 남기지 않는다.
+    }
+
     [UiFact]
     public async Task Import_OfAnOldMonthThroughTheScreen_SavesTheRetiredPersonsRow()
     {

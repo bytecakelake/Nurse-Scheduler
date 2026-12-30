@@ -354,7 +354,7 @@ public class RosterExcelService
             int skipped = unmatchedRows.Count + conflictRows.Count + ambiguousRows.Count;
             throw new RosterImportException(skipped == 0
                 ? FileErrors.ImportNoStaffRows()
-                : FileErrors.ImportNoMatchingStaff(skipped));
+                : FileErrors.ImportNoMatchingStaff(skipped, conflictRows));
         }
 
         return new RosterImportResult(

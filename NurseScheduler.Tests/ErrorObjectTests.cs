@@ -61,6 +61,10 @@ public class ErrorObjectTests
         { "file.import-no-staff-rows", FileErrors.ImportNoStaffRows(), "파일에 직원 행이 없어 불러오지 않았습니다." + Kept },
         { "file.import-no-matching-staff", FileErrors.ImportNoMatchingStaff(3),
             "파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 3개)" + Kept },
+        { "file.import-no-matching-staff", FileErrors.ImportNoMatchingStaff(1, ["엑셀 2행 나(ID 1: 옛직원, 이 달에는 퇴사한 직원)"]),
+            "파일의 이름·ID와 일치하는 직원이 없어 불러오지 않았습니다. (맞지 않는 행 1개) ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행: 엑셀 2행 나(ID 1: 옛직원, 이 달에는 퇴사한 직원)." + Kept },
+        { "file.import-saved-but-not-shown", FileErrors.ImportSavedButNotShown(2026, 5, Cause),
+            "5월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요." },
         { "file.import-changed-while-reading", FileErrors.ImportChangedWhileReading(),
             "파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다." + Kept },
         { "file.import-prompt-open", FileErrors.ImportPromptOpen(),
@@ -178,6 +182,9 @@ public class ErrorObjectTests
         Assert.Equal(30, FileErrors.ImportWrongMonth(31, 30).Log["daysInMonth"]);
         Assert.Equal(5, FileErrors.ImportDuplicateDayColumn(5).Log["day"]);
         Assert.Equal(3, FileErrors.ImportNoMatchingStaff(3).Log["skippedRows"]);
+        var withNames = FileErrors.ImportNoMatchingStaff(1, ["엑셀 2행 나(ID 1: 옛직원)"]);
+        Assert.Equal(1, withNames.Log["skippedRows"]);
+        Assert.DoesNotContain(withNames.Log.Values, value => value.ToString()!.Contains("옛직원")); // 이름은 화면에만 보인다.
         Assert.Equal(1000, FileErrors.ImportTooManyRows(1000).Log["maxRows"]);
         Assert.Empty(FileErrors.ExportWriteFailed("a.xlsx", Cause).Log);
         Assert.Empty(FileErrors.ImportReadFailed("a.xlsx", Cause).Log);
