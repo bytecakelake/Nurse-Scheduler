@@ -40,6 +40,9 @@ public partial class StaffManagementViewModel : ViewModelBase
     private int? _committedTenure;
     private bool _refreshingTenure;
 
+    // 거절한 입력의 글자. 칸은 되돌려 두었으므로 사용자가 칸을 고치기 전까지 저장을 막는 데 쓴다(저장 단추를 누르며 포커스가 먼저 빠져나가 거절된 입력이 되돌려진 글자로 저장되지 않게).
+    private string? _rejectedTenure;
+
     /// <param name="prompt">묻는 대화상자. 근무표 화면과 같은 대화상자 자리를 쓴다.</param>
     /// <param name="toast">저장, 퇴사, 삭제 뒤의 알림. 없으면 이 화면만의 알림을 만든다.</param>
     public StaffManagementViewModel(DatabaseService databaseService, PromptViewModel? prompt = null, DiagnosticLog? log = null, ToastViewModel? toast = null)
@@ -426,9 +429,13 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     partial void OnTenureInputChanged(string value)
     {
-        if (!_refreshingTenure && TenureError.Length > 0)
+        if (!_refreshingTenure)
         {
-            TenureError = string.Empty;
+            _rejectedTenure = null;
+            if (TenureError.Length > 0)
+            {
+                TenureError = string.Empty;
+            }
         }
     }
 
@@ -436,9 +443,14 @@ public partial class StaffManagementViewModel : ViewModelBase
     /// 근속 월수 입력을 읽는다(Enter, 포커스를 잃을 때, 저장할 때). 비어 있으면 입력하지 않은 것이고, 0~<see cref="StaffMemberEntity.MaxTenureMonths"/>의
     /// 정수이면 글자를 다듬어 둔다. 읽을 수 없거나 범위를 벗어나면 입력한 글자를 넣어 이유를 보이고 칸을 마지막으로 읽은 올바른 값으로 되돌린다.
     /// </summary>
-    /// <returns>입력이 올바르면 true.</returns>
+    /// <returns>입력이 올바르면 true. 거절한 입력은 칸을 고치기 전까지 계속 false다.</returns>
     public bool CommitTenure()
     {
+        if (_rejectedTenure is not null)
+        {
+            return false; // 칸을 고치기 전에는 되돌려 둔 글자를 입력으로 받지 않는다.
+        }
+
         string text = TenureInput.Trim();
         if (text.Length == 0)
         {
@@ -454,6 +466,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
         string rejected = text;
         SetTenure(_committedTenure);
+        _rejectedTenure = rejected;
         TenureError = $"근속 월수는 0~{StaffMemberEntity.MaxTenureMonths} 사이의 정수(개월)로 입력해 주세요. 입력한 값: '{rejected}'";
         return false;
     }
@@ -515,6 +528,7 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     private void ClearFormErrors()
     {
+        _rejectedTenure = null;
         NameError = string.Empty;
         TenureError = string.Empty;
         SaveError = string.Empty;
@@ -566,6 +580,12 @@ public partial class StaffManagementViewModel : ViewModelBase
     [RelayCommand]
     private void SaveStaff()
     {
+        if (_rejectedTenure is not null)
+        {
+            FocusRequested?.Invoke(StaffFocusTarget.Tenure, 0); // 거절한 근속 월수가 그대로이므로 이유를 둔 채 저장하지 않는다.
+            return;
+        }
+
         ClearFormErrors();
         string name = NameInput.Trim();
         if (name.Length == 0)

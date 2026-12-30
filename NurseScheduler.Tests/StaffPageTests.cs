@@ -955,6 +955,35 @@ public class StaffPageTests : IDisposable
     }
 
     [UiFact]
+    public async Task SavingRightAfterTheTenureFieldLostFocusWithAnInvalidValue_DoesNotSaveTheRevertedValue()
+    {
+        var person = _db.GetAllStaff().Single(s => s.Id == 3);
+        person.TenureMonths = 38;
+        Assert.Null(_db.UpdateStaff(person));
+        _vm.LoadStaffList();
+        await Pick(3);
+        _vm.NameInput = "바뀐 이름";
+        _vm.TenureInput = "열두 달";
+
+        // 저장 단추를 누르면 포커스가 먼저 빠져나가 칸이 입력을 읽고(LostFocus), 이어서 저장 명령이 실행된다.
+        Assert.False(_vm.CommitTenure());
+        Assert.Equal("38", _vm.TenureInput);
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.True(_vm.IsFormOpen);
+        Assert.True(_vm.HasTenureError);
+        Assert.Contains("'열두 달'", _vm.TenureError);
+        Assert.Equal("박간호 (G2)", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+        Assert.Equal(38, _db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+
+        // 칸을 고치면 다시 저장할 수 있다.
+        _vm.TenureInput = "39";
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal(39, _db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+        Assert.Equal("바뀐 이름", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+    }
+
+    [UiFact]
     public async Task ChangingOnlyTheTenure_MarksTheFormAsChanged_AndRevertingClearsIt()
     {
         await Pick(3);
