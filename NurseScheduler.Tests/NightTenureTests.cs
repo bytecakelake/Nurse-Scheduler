@@ -323,10 +323,10 @@ public class NightTenureTests
         var delegates = staff.Where(s => s.Role != NurseRole.Leader && (s.Id - 1) % 6 <= perTeam).Select(s => s.Id).ToHashSet();
         var issues = Pre(Request(staff, delegates: delegates));
 
-        Assert.Equal(accepted, !issues.Any(i => i.StartsWith("[1팀 추가 밤 근무자 부족(1인 월 7회 제한)]")));
+        Assert.Equal(accepted, !issues.Any(i => i.StartsWith("[1팀 추가 밤 근무자 부족]")));
         if (!accepted)
         {
-            var issue = issues.First(i => i.StartsWith("[1팀 추가 밤 근무자 부족(1인 월 7회 제한)]"));
+            var issue = issues.First(i => i.StartsWith("[1팀 추가 밤 근무자 부족]"));
             Assert.Contains("26회가 남는데", issue);
             Assert.Contains("최대 21회", issue);
             Assert.Contains("4명 이상", issue);
@@ -341,7 +341,7 @@ public class NightTenureTests
         staff[1].Role = NurseRole.Leader;
         var three = staff.Where(s => s.Role != NurseRole.Leader && s.TeamId == 1 && s.Id <= 5).Select(s => s.Id)
             .Concat(staff.Where(s => s.TeamId == 2 && s.Role != NurseRole.Leader).Select(s => s.Id)).ToHashSet();
-        Assert.Contains(Pre(Request(staff, delegates: three)), i => i.StartsWith("[1팀 추가 밤 근무자 부족(1인 월 7회 제한)]") && i.Contains("22회가 남는데"));
+        Assert.Contains(Pre(Request(staff, delegates: three)), i => i.StartsWith("[1팀 추가 밤 근무자 부족]") && i.Contains("22회가 남는데"));
     }
 
     // ---- 부딪히는 조건 ----

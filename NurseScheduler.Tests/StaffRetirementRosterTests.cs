@@ -115,6 +115,8 @@ public class StaffRetirementRosterTests : IDisposable
     [UiFact]
     public async Task ExtraNightStaffNeed_UsesTheLeadersOfTheSelectedMonth()
     {
+        // 필요한 수는 팀의 리더가 아닌 직원 수까지만 센다. 1팀에 한 명을 더해 리더가 빠진 필요 수(5명)를 채울 수 있게 한다.
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "보충", Role = NurseRole.General, TeamId = 1 }));
         var vm = NewVm(new ControlledGenerator());
         var (setup, generation) = await OpenSetupAsync(vm);
         Assert.Equal([RosterMath.AdditionalNightStaffNeeded(31, 1), RosterMath.AdditionalNightStaffNeeded(31, 1)], setup.NightGroups.Select(g => g.Needed));

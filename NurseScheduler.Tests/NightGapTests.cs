@@ -220,7 +220,7 @@ public class NightGapTests
             for (int k = 0; k < perTeam; k++)
             {
                 var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
-                staff.Add(new StaffMemberEntity { Id = id++, Name = $"{TeamNames[team - 1]}직원{k}", Role = role, TeamId = team, TeamDisplayName = TeamNames[team - 1], MaxConsecutiveDays = 4 });
+                staff.Add(new StaffMemberEntity { TenureMonths = 24, Id = id++, Name = $"{TeamNames[team - 1]}직원{k}", Role = role, TeamId = team, TeamDisplayName = TeamNames[team - 1], MaxConsecutiveDays = 4 });
             }
         }
 
@@ -468,7 +468,7 @@ public class NightGapTests
     {
         var staff = Enumerable.Range(1, 14).Select(i => new StaffMemberEntity
         {
-            Id = (uint)i, Name = i == 1 ? "김리더" : $"일반{i}", Role = i == 1 ? NurseRole.Leader : NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4,
+            TenureMonths = 24, Id = (uint)i, Name = i == 1 ? "김리더" : $"일반{i}", Role = i == 1 ? NurseRole.Leader : NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4,
         }).ToList();
         int[] wantedDays = [4, .. Enumerable.Range(8, 12), .. Enumerable.Range(22, 7)];
         return new ScheduleRequest
@@ -608,26 +608,42 @@ public class NightGapTests
     }
 
     [Theory]
-    [InlineData(6, 26)] // 근무일 17일 안에 묶음 사이 근무 하루까지: 한 사람 13회
-    [InlineData(7, 24)] // 근무일 15일 안에: 한 사람 12회
-    [InlineData(8, 20)] // 근무일 13일 안에: 한 사람 10회
-    public void PreValidate_BlocksATeamWhoseNightHelpersCannotCoverTheNightsWithTheGapRule(int size, int capacity)
+    [InlineData(6, 14)] // 간격 규칙으로는 한 사람 13회지만 월 7회가 먼저 걸린다
+    [InlineData(7, 14)] // 간격 규칙 12회, 월 7회
+    [InlineData(8, 14)] // 간격 규칙 10회, 월 7회
+    public void PreValidate_BlocksATeamWhoseNightHelpersCannotCoverTheNights_OneIssueNamingBothLimits(int size, int capacity)
     {
         var (valid, issues) = InfeasibilityDiagnostics.PreValidate(OneTeamJanuary(size, 2));
 
         Assert.False(valid);
         var issue = Assert.Single(issues);
         Assert.StartsWith($"[{TeamNames[0]} 추가 밤 근무자 부족]", issue);
-        Assert.Contains("밤 근무 27회", issue);
-        Assert.Contains($"최대 {capacity}회만 가능", issue);
+        Assert.Contains("27회가 남는데", issue);
+        Assert.Contains($"최대 {capacity}회만 맡습니다", issue);
+        Assert.Contains("7회까지만", issue);
         Assert.Contains("낮·저녁·M 근무 하루", issue);
     }
 
+    [Fact]
+    public void PreValidate_TheGapRuleLowersTheNumberBelowTheMonthlyCap_AndTheMessageSaysWhy()
+    {
+        // 9명 한 팀의 1월: 휴무를 고르게 나누면 한 사람 19일 이상이라 근무일 12일뿐이다. 연속 근무 1일이면 밤 근무 N 사이에 휴무가 끼어 6회까지(2n − 1 ≤ 12).
+        var request = OneTeamJanuary(9, 2);
+        foreach (var s in request.StaffMembers.Where(s => request.LeaderNightDelegates.Contains(s.Id)))
+        {
+            s.MaxConsecutiveDays = 1;
+        }
+
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(request).Issues);
+        Assert.Contains("최대 12회만 맡습니다", issue);
+        Assert.Contains("연속 근무 상한이 3일보다 짧은", issue);
+    }
+
     [Theory]
-    [InlineData(6, 3)]
-    [InlineData(7, 3)]
-    [InlineData(8, 3)]
-    [InlineData(9, 3)]
+    [InlineData(6, 4)]
+    [InlineData(7, 4)]
+    [InlineData(8, 4)]
+    [InlineData(9, 4)]
     public void PreValidate_PassesTheTeamSizesTheSolverCanSolve_AndNoDelegateExceedsTheBound(int size, int delegates)
     {
         var request = OneTeamJanuary(size, delegates);
@@ -640,7 +656,7 @@ public class NightGapTests
         foreach (uint id in request.LeaderNightDelegates)
         {
             int nights = Enumerable.Range(1, 31).Count(d => result.Assignments[id][d] == ShiftCodes.Night);
-            Assert.True(nights <= RosterMath.MaxNightsWithGapRule(31, 4, minOff), $"직원 {id}: 밤 {nights}회");
+            Assert.True(nights <= RosterMath.MaxNightsPerPerson(31, 4, minOff), $"직원 {id}: 밤 {nights}회");
         }
     }
 
@@ -658,9 +674,12 @@ public class NightGapTests
     [Fact]
     public void GenerateDialogNeed_CountsTheMinimumOffDaysAndTheGapRule()
     {
-        // 6명 한 팀의 1월: 근무일이 17일뿐이라 한 사람이 13회까지이고, 27회를 맡으려면 3명이 필요하다. 2명으로는 불가능하다.
+        // 한 사람의 상한은 월 7회와 간격 규칙 중 작은 쪽이다. 6명 한 팀의 1월은 간격 규칙으로 13회까지라 7회가 먼저 걸려 (31 − 4) / 7 올림으로 4명이다.
         int minOff = RosterMath.OffDaysRange(2026, 1, 6, 1).Min;
-        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 1, minOff));
+        Assert.Equal(4, RosterMath.AdditionalNightStaffNeeded(31, 1, minOff));
+        // 최소 휴무가 26일이면 근무일 5일 안에 묶음 사이 근무까지 넣어 한 사람 4회뿐이라 7명이 필요하다. 최소 휴무를 빼면 4명이라 숫자가 달라진다.
+        Assert.Equal(7, RosterMath.AdditionalNightStaffNeeded(31, 1, minOffDays: 26));
+        Assert.Equal(4, RosterMath.AdditionalNightStaffNeeded(31, 1, minOffDays: 0));
     }
 
     // 2월(28일) 14명 한 팀. 리더 김리더의 희망 휴무가 4일과 9~28일이면 쉬지 않는 날은 1·2·3·5·6·7·8일뿐이다.
