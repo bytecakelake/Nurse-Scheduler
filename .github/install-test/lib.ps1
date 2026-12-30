@@ -14,6 +14,27 @@ function Get-InstalledVersion {
     throw "sq.version에서 버전을 읽지 못했습니다."
 }
 
+function Copy-Logs {
+    # 있는 로그만 $Destination으로 모은다. 같은 이름은 덮어쓴다(나중에 부른 쪽이 더 최신이다).
+    param([string]$Destination)
+    New-Item -ItemType Directory -Force $Destination | Out-Null
+    foreach ($f in @(
+            (Join-Path $env:RUNNER_TEMP 'setup.log'), (Join-Path $env:RUNNER_TEMP 'uninstall.log'),
+            (Join-Path $script:InstallRoot 'Velopack.log'), (Join-Path $script:InstallRoot 'Update.log'))) {
+        if (Test-Path $f) { Copy-Item $f $Destination -Force }
+    }
+    $appLogs = Join-Path $script:DataDir 'logs'
+    if (Test-Path $appLogs) {
+        New-Item -ItemType Directory -Force (Join-Path $Destination 'app') | Out-Null
+        Copy-Item (Join-Path $appLogs '*') (Join-Path $Destination 'app') -Recurse -Force
+    }
+}
+
+function Get-InstalledVersionOrNull {
+    # 대기 반복문용. 설치·업데이트가 파일을 쓰는 중이라 읽기가 일시적으로 실패하면 null로 보고 다시 시도하게 한다.
+    try { Get-InstalledVersion } catch { Write-Host "설치된 버전 읽기 일시 오류, 다시 시도: $($_.Exception.Message)"; $null }
+}
+
 function Get-AppProcess { Get-Process -Name NurseScheduler -ErrorAction SilentlyContinue }
 
 function Stop-App {
@@ -68,7 +89,9 @@ function Click-AppButton {
         (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Name)),
         (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
     $button = Wait-Until -What "단추 '$Name'" -Seconds $Seconds -Condition {
-        $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        # 앱이 막 뜨거나 다시 그리는 동안 UI Automation이 일시적으로 예외를 던질 수 있다. 제한 시간까지 다시 시도한다.
+        try { $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond) }
+        catch { Write-Host "UI Automation 일시 오류, 다시 시도: $($_.Exception.Message)" }
     }
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Write-Host "단추 '$Name'을(를) 눌렀습니다."

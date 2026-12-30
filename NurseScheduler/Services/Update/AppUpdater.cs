@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using NurseScheduler.Services.Logging;
 using Velopack;
 using Velopack.Locators;
 using Velopack.Sources;
@@ -60,25 +62,67 @@ public sealed class VelopackAppUpdater : IAppUpdater
     public static GithubSource CreateSource(string? channel) =>
         new(RepositoryUrl, accessToken: null, prerelease: IsBetaChannel(channel));
 
+    /// <summary>설치 시험으로 설치한 버전의 꼬리표(예: <c>2.0.0-beta.1.install.1</c>)에 들어 있는 낱말.</summary>
+    public const string TestVersionLabel = "install";
+
     /// <summary>
-    /// 업데이트 원본을 고른다. <see cref="TestSourceVariable"/>에 존재하는 폴더가 있으면 그 폴더를, 아니면 GitHub Releases를 쓴다.
-    /// 폴더가 없는 값은 잘못 설정한 것이므로 무시하고 GitHub Releases를 쓴다.
+    /// 업데이트 원본을 고른다. <see cref="TestSourceVariable"/>에 존재하는 폴더가 있고 설치된 버전의 꼬리표(prerelease)에
+    /// <see cref="TestVersionLabel"/>이 들어 있을 때만 그 폴더를, 아니면 GitHub Releases를 쓴다.
+    /// 실제 릴리즈로 설치한 앱은 환경 변수가 있어도 무시하므로, 변수 하나로 업데이트 경로를 바꿔치는 일을 막는다.
+    /// 폴더가 없는 값도 잘못 설정한 것이므로 무시한다. 변수가 설정되었으면 쓰였는지 무시되었는지 로그 한 줄을 남긴다(경로는 쓰지 않는다).
     /// </summary>
-    public static IUpdateSource ResolveSource(string? channel, Func<string, string?> getEnvironmentVariable)
+    public static IUpdateSource ResolveSource(string? channel, string? installedVersion, Func<string, string?> getEnvironmentVariable, DiagnosticLog? log = null)
     {
         string? folder = getEnvironmentVariable(TestSourceVariable);
-        return !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
-            ? new SimpleFileSource(new DirectoryInfo(folder))
-            : CreateSource(channel);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return CreateSource(channel);
+        }
+
+        bool testBuild = IsTestVersion(installedVersion);
+        if (testBuild && Directory.Exists(folder))
+        {
+            log?.Info("update.source.override", ("active", true));
+            return new SimpleFileSource(new DirectoryInfo(folder));
+        }
+
+        log?.Warn("update.source.override_ignored", ("testVersion", testBuild), ("folderExists", Directory.Exists(folder)));
+        return CreateSource(channel);
+    }
+
+    /// <summary>설치 시험용 버전인지: 꼬리표(첫 <c>-</c> 뒤, <c>+</c> 앞)에 <see cref="TestVersionLabel"/>이 들어 있다.</summary>
+    public static bool IsTestVersion(string? version)
+    {
+        if (string.IsNullOrEmpty(version))
+        {
+            return false;
+        }
+
+        int dash = version.IndexOf('-', StringComparison.Ordinal);
+        if (dash < 0)
+        {
+            return false;
+        }
+
+        int plus = version.IndexOf('+', dash);
+        string label = plus < 0 ? version[(dash + 1)..] : version[(dash + 1)..plus];
+        return label.Split('.').Any(part => part.Equals(TestVersionLabel, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
     /// Velopack 관리자. <c>Program.Main</c>의 <c>VelopackApp.Run()</c>을 거치지 않은 실행(Avalonia 디자이너 미리보기,
     /// 테스트에서 만든 <c>MainViewModel</c>)에서는 Velopack이 예외를 던지므로 만들지 않는다.
     /// </summary>
-    private readonly UpdateManager? _manager = VelopackLocator.IsCurrentSet
-        ? new UpdateManager(ResolveSource(VelopackLocator.Current.Channel, Environment.GetEnvironmentVariable))
-        : null;
+    private readonly UpdateManager? _manager;
+
+    public VelopackAppUpdater(DiagnosticLog? log = null)
+    {
+        if (VelopackLocator.IsCurrentSet)
+        {
+            var locator = VelopackLocator.Current;
+            _manager = new UpdateManager(ResolveSource(locator.Channel, locator.CurrentlyInstalledVersion?.ToString(), Environment.GetEnvironmentVariable, log));
+        }
+    }
 
     public bool IsInstalled => _manager?.IsInstalled == true;
 

@@ -41,7 +41,7 @@
 ## 시험판에서 안정판으로
 
 1. 새 기능은 시험판(`1.1.0-beta.1`)으로 먼저 냅니다.
-2. Actions의 `Install test` 워크플로(`.github/workflows/install-test.yml`)가 통과해야 합니다. 시험 PC에서 직접 확인하지 않습니다.
+2. Actions의 `Install test` 워크플로(`.github/workflows/install-test.yml`)가 통과해야 합니다. 시험 PC에서 직접 확인하지 않습니다. `release.yml`은 릴리즈를 공개하기 전에 이 워크플로를 먼저 돌리고, 실패하면 릴리즈하지 않습니다.
 3. 확인이 끝나면 같은 코드에서 꼬리표만 뗀 `1.1.0`으로 안정판을 냅니다.
 
 - 앱은 최근 GitHub 릴리즈 10개 안에서 업데이트를 찾습니다. 안정판 사이의 시험판과 OR-Tools native 릴리즈(`ortools-native-v*`, 업데이트 목록이 없어 건너뜀)는 합쳐 9개 이하로 유지합니다. 넘으면 업데이트가 늦은 안정판 PC가 최신 안정판을 찾지 못합니다.
@@ -56,7 +56,9 @@
 - 제거 뒤에도 `roster.db`와 직원이 남음
 - 이전 버전의 데이터 폴더(`%LOCALAPPDATA%\NurseScheduler\nurse_scheduler.db`)가 있는 PC에 설치하면 설치는 성공하고 그 폴더는 비워지는 것을 기록함(README의 경고와 같음. 남는지는 검사하지 않음)
 
-앱은 환경 변수 `NURSE_SCHEDULER_UPDATE_SOURCE`에 폴더가 있을 때만 GitHub 대신 그 폴더에서 업데이트를 찾습니다. 설정하지 않으면 아무 일도 하지 않으며 이 워크플로만 설정합니다.
+앱은 환경 변수 `NURSE_SCHEDULER_UPDATE_SOURCE`에 폴더가 있고, 설치된 버전의 꼬리표에 `install`이 들어 있을 때(`2.0.0-beta.1.install.1`)만 GitHub 대신 그 폴더에서 업데이트를 찾습니다. 실제 릴리즈로 설치한 앱은 변수가 있어도 무시하고 진단 로그에 한 줄을 남깁니다. 이 워크플로만 설정합니다.
+
+한계: V'는 V와 같은 코드로 만들므로, 실제 릴리즈 사이의 데이터베이스 스키마 변경은 이 시험이 아니라 단위 테스트로만 확인합니다.
 
 `pull_request`는 패키징, 업데이트, 릴리즈 워크플로, `<Version>` 파일을 바꿀 때만 자동으로 돌고, 그 밖에는 Actions에서 수동으로 실행합니다. **Velopack(`vpk`와 NuGet 패키지)을 올릴 때마다 다시 실행해 통과를 확인합니다.** Setup이 설치 폴더를 다루는 방식과 업데이트 적용은 Velopack 버전에 따라 달라질 수 있기 때문입니다. 로그는 아티팩트(`install-test-logs`, `install-test-legacy-logs`)로 남습니다.
 

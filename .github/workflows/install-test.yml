@@ -8,7 +8,7 @@ name: Install test
 #
 # 필수 상태 검사가 아니므로 on: paths 필터를 씁니다. Velopack 버전을 올리거나 패키징, 업데이트, 릴리즈
 # 워크플로를 바꾸는 PR에서만 자동으로 돌고, 그 밖에는 수동 실행(workflow_dispatch)이나 다른 워크플로의
-# 호출(workflow_call)로 돌립니다.
+# 호출(workflow_call)로 돌립니다. release.yml은 릴리즈를 만들기 전에 이 워크플로를 부르고, 통과해야 릴리즈 job이 돕니다.
 
 on:
   workflow_dispatch:
@@ -34,7 +34,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: install-test-${{ github.ref }}
+  # release.yml이 부르면 github.workflow가 호출한 쪽 이름이라, 직접 실행과 그룹이 갈린다. 호출한 쪽 그룹(installer-…)과도 다르다.
+  group: install-test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -61,8 +62,10 @@ jobs:
         with:
           global-json-file: global.json
 
-      # V와 V'는 csproj의 <Version> 뒤에 시험용 꼬리표를 붙여 만든다. 채널은 release.yml과 같은 규칙이다
-      # (시험판 기준이면 <rid>-beta). 꼬리표가 붙어 있어 어떤 공개 릴리즈보다도 높지도 같지도 않다.
+      # V와 V'는 csproj의 <Version> 뒤에 시험용 꼬리표(install.N)를 붙여 만든다. 채널은 release.yml과 같은 규칙이다
+      # (시험판 기준이면 <rid>-beta). 버전 순서는 2.0.0-beta.1 < 2.0.0-beta.1.install.1 < 2.0.0-beta.1.install.2
+      # (안정판 기준이면 2.0.0-install.N < 2.0.0)이라, 같은 기준의 공개 시험판보다 높다. 업데이트 원본이 로컬 폴더라
+      # 공개 릴리즈와 섞이지 않으므로 해롭지 않다. 앱은 이 꼬리표가 있는 버전에서만 로컬 폴더 원본을 따른다.
       - name: Resolve versions
         id: version
         shell: bash
@@ -93,7 +96,8 @@ jobs:
           -p:OrToolsSatOnly=true
           -o publish
 
-      # release.yml의 Velopack pack과 같은 인자(packId, 바로가기, 제외 목록)로 만든다. 같은 폴더에 V'를 이어서 만들어
+      # release.yml의 Velopack pack과 같은 인자(packId, 바로가기, 제외 목록)로 만든다. vpk 버전(vpk@1.2.161)과 pack 인자는
+      # release.yml의 "Velopack pack"과 항상 같게 유지한다(한쪽을 바꾸면 다른 쪽도 바꾼다). 같은 폴더에 V'를 이어서 만들어
       # V'의 차분(delta) 패키지까지 업데이트 폴더에 들어간다.
       - name: Velopack pack V and V'
         shell: bash
@@ -155,7 +159,11 @@ jobs:
           if ($installed -ne $env:VERSION) { throw "설치된 버전 기대 $env:VERSION / 실제 $installed" }
           if (-not (Test-Path $AppExe)) { throw "$AppExe 가 없습니다." }
           # Setup이 띄운 앱이 만든 데이터는 지우고, 아래 단계에서 직접 띄운 앱이 새로 만드는지 본다.
-          Remove-Item $DataDir -Recurse -Force -ErrorAction SilentlyContinue
+          # 앱이 살아 있으면 파일을 잡고 있으므로 먼저 모두 멈추고, 지우지 못하면 숨기지 않고 실패시킨다.
+          Stop-App
+          Wait-Until -What '앱 프로세스 종료' -Seconds 30 -Condition { -not (Get-AppProcess) } | Out-Null
+          if (Test-Path $DataDir) { Remove-Item $DataDir -Recurse -Force -ErrorAction Stop }
+          if (Test-Path $DataDir) { throw "데이터 폴더가 남아 있습니다: $DataDir" }
 
       - name: Start V and check the new database
         shell: pwsh
@@ -185,7 +193,7 @@ jobs:
           Click-AppButton -ProcessId $app.Id -Name '지금 업데이트'
           Click-AppButton -ProcessId $app.Id -Name '종료하고 업데이트'
           $version = Wait-Until -What "설치된 버전이 V'로 바뀜" -Seconds 180 -Condition {
-            $v = Get-InstalledVersion
+            $v = Get-InstalledVersionOrNull
             if ($v -eq $env:NEXT) { $v }
           }
           Write-Host "업데이트 후 설치된 버전: $version"
@@ -204,6 +212,14 @@ jobs:
           python .github/install-test/db.py verify-mark $RosterDb
           if ($LASTEXITCODE -ne 0) { throw '업데이트 뒤 데이터가 달라졌습니다.' }
 
+      # 제거하면 설치 폴더의 Velopack.log, Update.log가 지워지므로 그 전에 모은다. 아래 "Collect logs"는 실패했을 때도
+      # 돌며 같은 이름을 덮어쓰고, 제거 로그(uninstall.log)와 그때까지 남은 로그를 더한다.
+      - name: Collect logs before uninstall
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          Copy-Logs -Destination logs
+
       - name: Uninstall and check the data survives
         shell: pwsh
         run: |
@@ -221,18 +237,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '제거 뒤 데이터가 달라졌습니다.' }
           Write-Host '제거 뒤에도 roster.db와 데이터가 남아 있습니다.'
 
-      # 로그에는 직원·팀 이름이나 경로가 없다(진단 로그 규칙). Velopack 로그는 설치 폴더가 지워지기 전에 모은다.
+      # 로그에는 직원·팀 이름이나 경로가 없다(진단 로그 규칙).
       - name: Collect logs
         if: always()
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force logs | Out-Null
-          foreach ($f in @(
-              "$env:RUNNER_TEMP\setup.log", "$env:RUNNER_TEMP\uninstall.log",
-              "$env:LOCALAPPDATA\NurseScheduler\Velopack.log", "$env:LOCALAPPDATA\NurseScheduler\Update.log")) {
-            if (Test-Path $f) { Copy-Item $f logs }
-          }
-          if (Test-Path "$env:APPDATA\NurseScheduler\logs") { Copy-Item "$env:APPDATA\NurseScheduler\logs" logs\app -Recurse }
+          . .github/install-test/lib.ps1
+          Copy-Logs -Destination logs
           Get-ChildItem -Recurse logs | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -249,6 +260,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
+      VERSION: ${{ needs.package.outputs.version }}
       CHANNEL: ${{ needs.package.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,7 +285,9 @@ jobs:
           Write-Host "설치 후: $((Get-ChildItem $InstallRoot).Name -join ', ')"
           Write-Host "기록: nurse_scheduler.db 남음 = $(Test-Path $legacy), other.txt 남음 = $(Test-Path (Join-Path $InstallRoot 'other.txt'))"
           if (-not (Test-Path $AppExe)) { throw "설치 뒤 $AppExe 가 없습니다." }
-          Write-Host "설치된 버전: $(Get-InstalledVersion)"
+          $installed = Get-InstalledVersion
+          Write-Host "설치된 버전: $installed"
+          if ($installed -ne $env:VERSION) { throw "설치된 버전 기대 $env:VERSION / 실제 $installed" }
           $app = Start-App
           Assert-Alive -Process $app -Seconds ([int]$env:ALIVE_SECONDS)
           Stop-App
@@ -282,8 +296,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force logs | Out-Null
-          if (Test-Path "$env:RUNNER_TEMP\setup.log") { Copy-Item "$env:RUNNER_TEMP\setup.log" logs }
+          . .github/install-test/lib.ps1
+          Copy-Logs -Destination logs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
