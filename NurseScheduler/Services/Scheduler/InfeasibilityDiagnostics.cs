@@ -180,8 +180,23 @@ public static class InfeasibilityDiagnostics
                 (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.")));
         }
 
+        // 4. 밤 근무를 맡을 사람: 리더가 아닌 직원이 추가 밤 근무자 필요 인원보다 적으면 누구를 고르든 밤 근무 7회 제한 때문에 채울 수 없다.
+        int leaderCount = members.Count(s => s.Role == NurseRole.Leader);
+        int nonLeaderCount = members.Count - leaderCount;
+        int nightStaffNeeded = RosterMath.AdditionalNightStaffNeeded(days, leaderCount);
+        if (nonLeaderCount < nightStaffNeeded)
+        {
+            found.Add(new TeamStaffingIssue(team.Id, NightStaffShortTitle,
+                $"[{teamName} {NightStaffShortTitle}] {teamName} 밤 근무 {days}회 중 리더 {leaderCount}명이 맡는 {leaderCount * RosterMath.LeaderNights}회를 빼면 {days - leaderCount * RosterMath.LeaderNights}회가 남는데, " +
+                $"한 사람이 한 달에 밤 근무를 {RosterMath.MaxNightsPerMonth}회까지만 할 수 있어 리더가 아닌 간호사가 {nightStaffNeeded}명 이상 있어야 합니다(현재 {nonLeaderCount}명). " +
+                (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.")));
+        }
+
         return found;
     }
+
+    /// <summary>팀의 리더가 아닌 직원이 추가 밤 근무자 필요 인원보다 적다는 사전 점검 결과의 짧은 이름.</summary>
+    public const string NightStaffShortTitle = "밤 근무 인원 부족";
 
     // 지운 팀으로는 직원을 옮길 수 없다(저장소가 거절한다). 직원의 팀과 마지막 근무 달은 직원 화면에서 바꾼다.
     private static string DeletedTeamAdvice() =>
