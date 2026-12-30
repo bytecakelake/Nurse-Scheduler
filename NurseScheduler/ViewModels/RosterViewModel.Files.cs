@@ -348,6 +348,11 @@ public partial class RosterViewModel
             DisplaySchedule(result.Assignments, year, month);
             assignments = CurrentAssignments();
         }
+        else
+        {
+            // 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)은 화면을 거치지 않으므로, 저장할 근무표를 화면에 보일 것과 같게 채운다.
+            assignments = DisplayAssignments(result.Assignments, year, month, staff);
+        }
 
         var info = new SavedRosterInfoEntity
         {
@@ -378,6 +383,36 @@ public partial class RosterViewModel
         }
 
         Announce(message);
+    }
+
+    // 화면에 보이지 않는 달의 저장에 쓸 근무표. DisplaySchedule이 채우는 것과 같다: 그 달에 일하는 모든 직원의 날마다
+    // 칸이 있고, 파일에 없는 직원은 모든 날을 휴무로 두며, 희망 휴무로 신청한 날의 휴무 칸은 W로 저장한다.
+    private Dictionary<uint, Dictionary<int, string>> DisplayAssignments(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, List<StaffMemberEntity> staff)
+    {
+        int daysInMonth = DateTime.DaysInMonth(year, month);
+        var wantedDays = _databaseService.GetWantedOffs(year, month)
+            .Select(item => (item.StaffMemberId, item.Day))
+            .ToHashSet();
+        var filled = new Dictionary<uint, Dictionary<int, string>>(assignments.Count);
+        foreach (var person in StaffRoster.InRoster(staff, year, month, assignments.Keys))
+        {
+            assignments.TryGetValue(person.Id, out var read);
+            var dayMap = new Dictionary<int, string>(daysInMonth);
+            for (int d = 1; d <= daysInMonth; d++)
+            {
+                string code = read is not null && read.TryGetValue(d, out var saved) ? saved : ShiftCodes.Off;
+                if (wantedDays.Contains((person.Id, d)) && ShiftCodes.IsOff(code))
+                {
+                    code = ShiftCodes.WantedOff;
+                }
+
+                dayMap[d] = code;
+            }
+
+            filled[person.Id] = dayMap;
+        }
+
+        return filled;
     }
 
     // 건너뛴 항목을 모두 늘어놓으면 길어지므로 앞의 3개만 보이고 나머지는 개수로 알린다.
