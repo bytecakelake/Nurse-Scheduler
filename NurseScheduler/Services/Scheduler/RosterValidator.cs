@@ -25,6 +25,8 @@ public static class RosterValidator
     /// <summary>같은 팀 추가 밤 근무자 사이에서 근속이 긴 사람이 더 많이 밤 근무를 한다는 경고의 규칙 이름.</summary>
     public const string TenureOrderRule = "추가 밤 근무자 근속 순서";
 
+    /// <param name="rules">검사할 규칙 모음. 저장된 근무표는 <see cref="RosterRuleSets.For"/>가 정한 값을 넘기고, <see cref="RosterRuleSet.Legacy"/>는 2.0.0 이전에 저장된 근무표를 그 시절 규칙으로만 검사한다
+    /// (밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 근속 순서를 보지 않는다). 새로 만든 근무표는 항상 <see cref="RosterRuleSet.Current"/>다.</param>
     /// <param name="savedRoster">저장했거나 가져온 근무표이면 true. 추가 밤 근무자 선택을 알 수 없으므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견주고,
     /// <paramref name="leaderNightDelegates"/>(리더가 아닌 모든 직원)는 밤 근무 허용 범위로만 쓴다. false이면 선택을 아는 근무표다.</param>
     public static List<ValidationWarning> ValidateRoster(
@@ -36,7 +38,8 @@ public static class RosterValidator
         IReadOnlySet<uint>? leaderNightDelegates = null,
         IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null,
         IReadOnlyList<TeamEntity>? teamList = null,
-        bool savedRoster = false)
+        bool savedRoster = false,
+        RosterRuleSet rules = RosterRuleSet.Current)
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);
@@ -261,7 +264,7 @@ public static class RosterValidator
             }
 
             // Rule: 한 달 밤 근무는 누구나 7회까지(이번 달 날짜만 센다)
-            if (totalNights > RosterMath.MaxNightsPerMonth)
+            if (rules == RosterRuleSet.Current && totalNights > RosterMath.MaxNightsPerMonth)
             {
                 warnings.Add(new ValidationWarning
                 {
@@ -454,7 +457,10 @@ public static class RosterValidator
             }
 
             // Rule: 밤 근무 묶음 사이에는 낮·저녁·M 근무가 하루 이상 있어야 한다(전월 말 포함)
-            AddNightGapWarnings(warnings, staff, dayMap, daysInMonth, staffCarry);
+            if (rules == RosterRuleSet.Current)
+            {
+                AddNightGapWarnings(warnings, staff, dayMap, daysInMonth, staffCarry);
+            }
 
             // Rule: Max 4 consecutive working days (including carryover)
             int currentConsecutiveWork = staffCarry?.ConsecutiveWorkDaysAtMonthEnd ?? 0;
@@ -521,7 +527,11 @@ public static class RosterValidator
             }
         }
 
-        warnings.AddRange(TenureOrderWarnings(staffMembers, assignments, savedRoster ? null : leaderNightDelegates ?? new HashSet<uint>(), daysInMonth));
+        if (rules == RosterRuleSet.Current)
+        {
+            warnings.AddRange(TenureOrderWarnings(staffMembers, assignments, savedRoster ? null : leaderNightDelegates ?? new HashSet<uint>(), daysInMonth));
+        }
+
         return warnings;
     }
 

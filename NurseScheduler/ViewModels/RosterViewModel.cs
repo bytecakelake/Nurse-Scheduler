@@ -479,8 +479,9 @@ public partial class RosterViewModel : ViewModelBase
         Teams.Select(t => (t.Id, t.Name, t.IsDeleted)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name, t.IsDeleted)));
 
     // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.
+    // rules는 저장하기 전에 보이는 근무표(불러온 파일)의 규칙 모음이다. 저장된 근무표는 저장된 정보가 정한다.
     // 저장하거나 가져온 근무표에는 선택이 없으므로(null) 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 검사한다.
-    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null)
+    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null, RosterRuleSet? rules = null)
     {
         ShowMonth(year, month);
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
@@ -517,7 +518,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
-        RunRealTimeValidation(wanted, nightWorkers);
+        RunRealTimeValidation(wanted, nightWorkers, rules);
     }
 
     // 화면에 보이는 근무표의 연월을 정한다. 근무표를 새로 채우는 모든 경로가 먼저 부른다.
@@ -564,7 +565,7 @@ public partial class RosterViewModel : ViewModelBase
         Dialog.Close(notice);
     }
 
-    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers)
+    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers, RosterRuleSet? rules)
     {
         var assignments = CurrentAssignments();
 
@@ -581,7 +582,9 @@ public partial class RosterViewModel : ViewModelBase
             delegates,
             carryover,
             Teams,
-            savedRoster: nightWorkers is null
+            savedRoster: nightWorkers is null,
+            // 저장된 근무표는 저장된 정보가 정한 규칙으로, 방금 만든 근무표는 지금 규칙으로 검사한다.
+            rules: nightWorkers is not null ? RosterRuleSet.Current : rules ?? RosterRuleSets.For(_databaseService.GetSavedRosterInfo(ShownYear, ShownMonth))
         );
 
         ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);

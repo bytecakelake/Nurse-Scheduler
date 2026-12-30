@@ -107,6 +107,7 @@ internal static class RosterIo
     /// <summary>
     /// 저장된 근무표에 쓰는 규칙 검사. 저장된 근무표에는 추가 밤 근무자 선택이 없으므로
     /// 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 본다(화면과 같다).
+    /// 규칙 모음은 저장된 정보가 정한다(<see cref="RosterRuleSets.For"/>): 2.0.0이 저장한 근무표는 그때의 규칙으로만 검사한다.
     /// </summary>
     public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid) =>
         RosterValidator.ValidateRoster(
@@ -118,7 +119,8 @@ internal static class RosterIo
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
             db.GetTeams(),
-            savedRoster: true);
+            savedRoster: true,
+            rules: RosterRuleSets.For(db.GetSavedRosterInfo(year, month)));
 
     /// <summary>
     /// 근무표를 저장한다. 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않는다(한 트랜잭션).

@@ -2,6 +2,7 @@ using System.Text;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
 using NurseScheduler.Services.Excel;
+using NurseScheduler.Services.Scheduler;
 using Xunit;
 
 namespace NurseScheduler.Cli.Tests;
@@ -619,6 +620,65 @@ public class CliCommandTests
         Assert.Equal(ExitCode.Failed, code);
         Assert.Contains("[규칙 위반", term.Output);
         Assert.Contains("김수간 (L1)", term.Output);
+    }
+
+    // 2.1.0이 더한 하드 제약(밤 근무 묶음 사이 근무일, 밤 7회)을 어기는 손으로 만든 근무표: 1일 N, 4~6일 N, 9~11일 N, 14일 N(밤 8회, 묶음 사이에 휴무만 있다).
+    private static Dictionary<uint, Dictionary<int, string>> NewRuleBreakingRoster(int days = 31)
+    {
+        int[] nights = [1, 4, 5, 6, 9, 10, 11, 14];
+        return Enumerable.Range(1, 10).ToDictionary(
+            id => (uint)id,
+            id => Enumerable.Range(1, days).ToDictionary(d => d, d => id == 2 && nights.Contains(d) ? ShiftCodes.Night : ShiftCodes.Off));
+    }
+
+    private static bool HasNewRuleWarning(string text) =>
+        text.Contains(RosterValidator.NightGapRule) || text.Contains(RosterValidator.NightCapRule);
+
+    [Theory]
+    [InlineData("abc123", false)] // 2.0.0이 저장한 근무표(접두사 없는 지문)
+    [InlineData(null, false)] // 부가 정보가 없는 근무표
+    [InlineData("v2", true)] // 2.1.0 이후의 근무표(지금 방식의 지문)
+    public void Check_NewRulesApplyOnlyToRostersMadeBy210OrLater(string? fingerprint, bool shown)
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            var info = fingerprint is null ? null : new SavedRosterInfoEntity
+            {
+                MadeOn = "2026-04-20",
+                Origin = RosterOrigin.Generated,
+                Fingerprint = fingerprint == "v2" ? RosterFingerprint.Compute(2026, 5, db.GetAllStaff(), db.GetTeams()) : fingerprint,
+            };
+            db.ReplaceSavedSchedule(2026, 5, NewRuleBreakingRoster(), info);
+        }
+
+        var (_, check) = cli.Run("check", Month);
+
+        Assert.Equal(shown, HasNewRuleWarning(check.Output));
+    }
+
+    [Fact]
+    public void Import_In210_ChecksTheImportedRosterWithTheNewRules()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            // 2.0.0이 저장한 4월 근무표를 내보낸 파일이라도, 2.1.0에서 불러오면 새 근무표라 새 규칙으로 검사한다.
+            db.ReplaceSavedSchedule(2026, 4, NewRuleBreakingRoster(30), new SavedRosterInfoEntity { MadeOn = "2026-03-20", Fingerprint = "abc123" });
+        }
+
+        string file = Path.Combine(cli.Folder, "legacy.xlsx");
+        var exported = cli.Run("export", "2026-04", file);
+        Assert.True(exported.Code == ExitCode.Ok, exported.Term.Errors + exported.Term.Output);
+        Assert.False(HasNewRuleWarning(cli.Run("check", "2026-04").Term.Output));
+
+        var (importCode, import) = cli.Run("import", "2026-06", file);
+
+        Assert.Equal(ExitCode.Ok, importCode);
+        Assert.Contains("확인할 내용", import.Output);
+        using var db2 = cli.Open();
+        Assert.Equal(RosterRuleSet.Current, RosterRuleSets.For(db2.GetSavedRosterInfo(2026, 6)));
+        Assert.True(HasNewRuleWarning(cli.Run("check", "2026-06").Term.Output));
     }
 
     [Fact]

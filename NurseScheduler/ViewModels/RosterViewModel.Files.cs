@@ -345,7 +345,7 @@ public partial class RosterViewModel
         var assignments = result.Assignments;
         if (shown)
         {
-            DisplaySchedule(result.Assignments, year, month);
+            DisplaySchedule(result.Assignments, year, month, rules: RosterRuleSet.Current); // 이 저장이 끝나면 2.1.0 이후의 근무표가 된다.
             assignments = CurrentAssignments();
         }
 

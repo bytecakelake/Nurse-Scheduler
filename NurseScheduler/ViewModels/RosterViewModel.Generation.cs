@@ -454,7 +454,7 @@ public partial class RosterViewModel
 
             if (changed != 0) return GenerationErrors.InputChangedWhileCalculating(changed, kept.Expected.Count != 0);
             var violations = RosterValidator.ValidateRoster(request.Year, request.Month, request.StaffMembers, kept.Assignments,
-                request.WantedRequests, request.LeaderNightDelegates, carryover, request.Teams)
+                request.WantedRequests, request.LeaderNightDelegates, carryover, request.Teams, rules: RosterRuleSet.Current)
                 .Where(w => w.IsHardViolation).ToList();
             return violations.Count == 0 ? null : GenerationErrors.ResultBreaksRules(violations, request.Year, request.Month, kept.Expected.Count != 0);
         });

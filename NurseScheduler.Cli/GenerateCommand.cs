@@ -188,7 +188,7 @@ internal static class GenerateCommand
             }
 
             var violations = RosterValidator.ValidateRoster(
-                    year, month, request.StaffMembers, grid, request.WantedRequests, request.LeaderNightDelegates, request.Carryover, request.Teams)
+                    year, month, request.StaffMembers, grid, request.WantedRequests, request.LeaderNightDelegates, request.Carryover, request.Teams, rules: RosterRuleSet.Current)
                 .Where(w => w.IsHardViolation).ToList();
             return violations.Count == 0 ? null : GenerationErrors.ResultBreaksRules(violations, year, month, expected.Count != 0);
         });

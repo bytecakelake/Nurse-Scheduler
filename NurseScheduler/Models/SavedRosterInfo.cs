@@ -51,6 +51,30 @@ public class SavedRosterInfoEntity
     public string Fingerprint { get; set; } = string.Empty;
 }
 
+/// <summary>저장된 근무표를 검사할 때 쓰는 규칙 모음. 새 하드 제약은 그 규칙을 아는 버전이 만든 근무표에만 적용한다.</summary>
+public enum RosterRuleSet
+{
+    /// <summary>2.0.0의 규칙. 밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 추가 밤 근무자의 근속 순서가 없다.</summary>
+    Legacy = 0,
+
+    /// <summary>2.1.0 이후의 규칙(Legacy에 위 세 가지를 더한 것).</summary>
+    Current = 1,
+}
+
+/// <summary>
+/// 저장된 근무표를 어느 규칙 모음으로 검사할지 정하는 유일한 곳. 부가 정보의 지문 접두사(<see cref="RosterFingerprint.CurrentPrefix"/>)로 가린다:
+/// 접두사가 있으면 2.1.0 이후에 만들거나 불러온 근무표(<see cref="RosterRuleSet.Current"/>)이고,
+/// 접두사가 없는 옛 지문이나 부가 정보가 없는 근무표는 2.0.0 이전에 저장된 것이라 <see cref="RosterRuleSet.Legacy"/>다.
+/// 새로 만드는 근무표를 저장하기 전에 검사할 때는 이 정보가 없으므로 호출하는 쪽이 <see cref="RosterRuleSet.Current"/>를 직접 넘긴다.
+/// </summary>
+public static class RosterRuleSets
+{
+    public static RosterRuleSet For(SavedRosterInfoEntity? info) =>
+        info is not null && info.Fingerprint.StartsWith(RosterFingerprint.CurrentPrefix, StringComparison.Ordinal)
+            ? RosterRuleSet.Current
+            : RosterRuleSet.Legacy;
+}
+
 /// <summary>
 /// 근무표 규칙에 영향을 주는 직원과 팀 정보의 짧은 지문. 이름은 규칙과 무관하므로 넣지 않는다(이름만 바뀌어도 근무표는 맞다).
 /// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일, 같은 팀 안의 근속 순위와 팀 번호 목록을 본다.

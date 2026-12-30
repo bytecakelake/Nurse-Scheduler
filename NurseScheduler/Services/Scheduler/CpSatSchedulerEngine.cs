@@ -214,7 +214,8 @@ public class CpSatSchedulerEngine
             request.WantedRequests,
             request.LeaderNightDelegates,
             request.Carryover,
-            request.Teams);
+            request.Teams,
+            rules: RosterRuleSet.Current);
         var violations = warnings.Where(w => w.IsHardViolation).ToList();
         if (violations.Count > 0)
         {
