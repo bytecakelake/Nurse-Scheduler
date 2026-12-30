@@ -191,10 +191,13 @@ public class MonthEndTests
         // 밤 근무 3일 연속은 2일 묶음 둘이 맞닿은 것이라 안 된다.
         Assert.False(CanBeSolved(request, 5,
             (Leader1, DaysInDecember + 1, ShiftCodes.Night), (Leader1, DaysInDecember + 2, ShiftCodes.Night), (Leader1, DaysInDecember + 3, ShiftCodes.Night)));
-        // 쉬는 이틀 뒤의 새 묶음은 괜찮다.
-        Assert.True(CanBeSolved(request, 5,
+        // 쉬는 이틀과 낮 근무 하루 뒤의 새 묶음은 괜찮다(휴무만 지나면 밤 근무 묶음 사이 근무일 규칙에 걸린다).
+        Assert.False(CanBeSolved(request, 5,
             (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night),
             (Leader1, DaysInDecember + 3, ShiftCodes.Night), (Leader1, DaysInDecember + 4, ShiftCodes.Night)));
+        Assert.True(CanBeSolved(request, 5,
+            (Leader1, DaysInDecember - 1, ShiftCodes.Night), (Leader1, DaysInDecember, ShiftCodes.Night), (Leader1, DaysInDecember + 3, ShiftCodes.Day),
+            (Leader1, DaysInDecember + 4, ShiftCodes.Night), (Leader1, DaysInDecember + 5, ShiftCodes.Night)));
     }
 
     [Fact]
@@ -203,9 +206,9 @@ public class MonthEndTests
         var request = December2026();
         int j = DaysInDecember;
 
-        // 마지막 날의 밤은 짝이 없어도 되므로, 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 9일일 때 밤 5회까지 들어간다. 4회 한도가 이것을 막는다.
-        Assert.False(CanBeSolved(request, 9, [.. new[] { 1, 2, 5, 6, 9 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
-        Assert.True(CanBeSolved(request, 9, [.. new[] { 1, 2, 5, 6 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+        // 마지막 날의 밤은 짝이 없어도 되므로, 짝 규칙, 밤 근무 뒤 휴무, 밤 근무 묶음 사이 근무일만으로는 미리 보는 날이 11일일 때 밤 5회까지 들어간다. 4회 한도가 이것을 막는다.
+        Assert.False(CanBeSolved(request, 11, [.. new[] { 1, 2, 6, 7, 11 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
+        Assert.True(CanBeSolved(request, 11, [.. new[] { 1, 2, 6, 7 }.Select(d => (Leader1, j + d, ShiftCodes.Night))]));
     }
 
     [Fact]

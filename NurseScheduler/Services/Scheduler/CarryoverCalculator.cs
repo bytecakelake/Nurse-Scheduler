@@ -58,6 +58,9 @@ public static class CarryoverCalculator
 
             bool followsNight = d >= 1 && ShiftOn(d) == ShiftCodes.Night;
             carryover.OffDaysAfterLastNightAtMonthEnd = followsNight ? Math.Min(offs, 2) : 2;
+
+            // 밤 근무 묶음이 끝난 뒤 휴무만 이어졌다면(며칠이든) 다음 밤 근무 전에 근무일이 필요하다. 위 값은 2로 막아 두므로 따로 센다.
+            carryover.OffOnlySinceLastNightAtMonthEnd = followsNight;
         }
 
         return carryover;

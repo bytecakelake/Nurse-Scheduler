@@ -612,7 +612,7 @@ internal sealed class RosterModel
                 // 묶음의 짝이 미리 보는 날 밖에 있을 수 있어 마지막 날은 짝을 요구하지 않고, 1일의 짝은 2일뿐이다(전월 마지막 날과는 묶이지 않는다).
                 if (lookaheadDays > 0)
                 {
-                    // 아래 짝 규칙과 밤 근무 뒤 휴무만으로는 미리 보는 날이 9일 이상일 때부터 4회를 넘을 수 있으므로, 이 한도는 그때부터 의미가 있다.
+                    // 아래 짝 규칙, 밤 근무 뒤 휴무, 밤 근무 묶음 사이 근무일만으로는 미리 보는 날이 11일 이상일 때부터 4회를 넘을 수 있으므로, 이 한도는 그때부터 의미가 있다.
                     Add(LinearExpr.Sum(Enumerable.Range(days + 1, lookaheadDays).Select(d => x[(staff.Id, d, ShiftCodes.Night)])) <= 4, g);
                     for (int d = days + 1; d < horizon; d++)
                     {
@@ -734,6 +734,14 @@ internal sealed class RosterModel
                 Add(x[(staff.Id, 1, ShiftCodes.Off)] == 1, gRest);
             }
 
+            // 9-1. 밤 근무 묶음 사이에는 낮·저녁·M 근무가 하루 이상 있어야 한다(휴무만으로는 두 묶음을 떼어 놓을 수 없다).
+            // 밤 근무를 맡을 수 없는 직원(추가 밤 근무자가 아닌 일반·신규)은 일반 모드에서 밤 근무가 0으로 고정되어 이 규칙이 비어 있으므로 만들지 않는다.
+            if (diagnosticMode || staff.Role == NurseRole.Leader || request.LeaderNightDelegates.Contains(staff.Id))
+            {
+                var gGap = Group($"night_gap_{staff.Id}", $"'{staff.Name}'의 밤 근무 묶음 사이 낮·저녁·M 근무 하루 이상");
+                AddNightGapRule(model, x, staff.Id, carry, horizon, gGap);
+            }
+
             // 10. 저녁 다음 날 낮 근무 금지(전월 마지막 날 포함)
             var gEd = Group($"e_to_d_{staff.Id}", $"'{staff.Name}'의 저녁 다음 날 낮 근무 금지");
             for (int d = 1; d < horizon; d++)
@@ -763,6 +771,59 @@ internal sealed class RosterModel
         }
 
         return built;
+    }
+
+    /// <summary>
+    /// 밤 근무 묶음이 끝난 뒤 휴무(OFF, W)만 이어지다가 밤 근무가 다시 시작되는 것을 막는다(N 휴무… N 금지, 사이에 D·E·M이 있으면 허용).
+    /// 보조 변수 gap[d]는 "d일이 휴무이고, d일까지 마지막으로 쉬지 않은 날이 밤 근무"라는 뜻이며 x로 완전히 정해진다.
+    /// 첫날의 앞 상태는 전월 이월에서 온다: 월말에 밤 근무가 이어지거나(그 묶음은 이번 달로 이어진다) 월말 전에 끝난 뒤 휴무만 이어졌으면 앞선 밤 근무가 있는 것이다.
+    /// 월말에 밤 근무가 이어지는 중이면 1일의 밤 근무는 같은 묶음이므로 막지 않고, 휴무만 이어진 뒤라면 1일의 밤 근무를 막는다.
+    /// <paramref name="horizon"/>까지 날 단위 규칙으로 적용하므로 미리 보는 날에도 같은 코드로 걸린다.
+    /// </summary>
+    private static void AddNightGapRule(
+        CpModel model,
+        Dictionary<(uint, int, string), BoolVar> x,
+        uint staffId,
+        PreviousMonthCarryover? carry,
+        int horizon,
+        BoolVar? group)
+    {
+        bool continuesNight = carry is { ConsecutiveNightsAtMonthEnd: > 0 };
+        bool offOnlyBefore = !continuesNight && carry is { OffOnlySinceLastNightAtMonthEnd: true };
+
+        void Forbid(BoundedLinearExpression expression)
+        {
+            var constraint = model.Add(expression);
+            if (group is not null)
+            {
+                constraint.OnlyEnforceIf(group);
+            }
+        }
+
+        // 마지막 날의 gap은 뒤에 쓰는 날이 없어 만들지 않는다.
+        var gap = new BoolVar?[horizon + 1];
+        for (int d = 1; d < horizon; d++)
+        {
+            LinearExpr before = d == 1
+                ? LinearExpr.Constant(continuesNight || offOnlyBefore ? 1 : 0)
+                : x[(staffId, d - 1, ShiftCodes.Night)] + gap[d - 1]!;
+            var off = x[(staffId, d, ShiftCodes.Off)];
+            var g = model.NewBoolVar($"night_gap_{staffId}_{d}");
+            gap[d] = g;
+            model.Add(g <= off);
+            model.Add(g <= before);
+            model.Add(g >= off + before - 1);
+        }
+
+        if (offOnlyBefore)
+        {
+            Forbid(x[(staffId, 1, ShiftCodes.Night)] == 0);
+        }
+
+        for (int d = 2; d <= horizon; d++)
+        {
+            Forbid(x[(staffId, d, ShiftCodes.Night)] + gap[d - 1]! <= 1);
+        }
     }
 }
 

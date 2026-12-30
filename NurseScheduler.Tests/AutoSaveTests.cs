@@ -1068,6 +1068,25 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
+    [UiFact]
+    public async Task ConcurrentMonth_OnlyTheOffOnlyCarryoverFlagChanging_StillDiscardsTheResult()
+    {
+        using var other = new DatabaseService(_dbPath);
+        uint worker = _db.GetAllStaff().First().Id;
+        // 4월 20·21일 밤 근무 뒤 월말까지 휴무만 이어졌다.
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night } });
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+
+        // 계산하는 동안 25일에 낮 근무가 들어갔다. 연속 근무, 밤 근무, 휴무 일수, 마지막 4일은 그대로이고 휴무만 이어졌는지만 달라진다.
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night, [25] = ShiftCodes.Day } });
+        gen.Let();
+        await Within(flow, vm);
+
+        Assert.Equal(old, Saved());
+        Assert.Contains("전월", vm.StatusMessage);
+        Assert.False(vm.HasKeptResult);
+    }
+
     // ---- 불러오기 ------------------------------------------------------------------------------------------------
 
     [UiFact]
@@ -1777,9 +1796,11 @@ public class AutoSaveTests : IDisposable
     [Fact]
     public void ExtraNightStaffNeeded_FollowsTheDaysAndTheLeaders()
     {
-        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 15 올림
-        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 15 올림
+        // 한 사람의 상한은 밤 근무 간격 규칙까지 본 MaxNightsWithGapRule이다(31일 16회, 28일 15회).
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 1)); // (31 − 4) / 16 올림
+        Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(31, 0)); // 31 / 16 올림
         Assert.Equal(2, RosterMath.AdditionalNightStaffNeeded(28, 1)); // 24 / 15 올림
+        Assert.Equal(3, RosterMath.AdditionalNightStaffNeeded(31, 1, minOffDays: 18)); // 근무일이 13일뿐이면 한 사람이 최대 10회
         Assert.Equal(0, RosterMath.AdditionalNightStaffNeeded(28, 7)); // 리더가 모두 맡는다
     }
 

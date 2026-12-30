@@ -13,6 +13,12 @@ public static class RosterValidator
     /// <summary>희망 휴무일에 근무가 있다는 경고의 규칙 이름.</summary>
     public const string WantedOffRule = "희망 휴무일 근무 금지";
 
+    /// <summary>밤 근무 묶음이 끝난 뒤 휴무만 지나 밤 근무가 다시 시작되었다는 경고의 규칙 이름.</summary>
+    public const string NightGapRule = "밤 근무 묶음 사이 근무일";
+
+    /// <summary>전월 말 밤 근무 묶음이 끝난 뒤 휴무만 지나 이번 달 밤 근무가 시작되었다는 경고의 규칙 이름.</summary>
+    public const string CarryoverNightGapRule = "전월 말 밤 근무 뒤 근무일";
+
     public static List<ValidationWarning> ValidateRoster(
         int year,
         int month,
@@ -425,6 +431,9 @@ public static class RosterValidator
                 }
             }
 
+            // Rule: 밤 근무 묶음 사이에는 낮·저녁·M 근무가 하루 이상 있어야 한다(전월 말 포함)
+            AddNightGapWarnings(warnings, staff, dayMap, daysInMonth, staffCarry);
+
             // Rule: Max 4 consecutive working days (including carryover)
             int currentConsecutiveWork = staffCarry?.ConsecutiveWorkDaysAtMonthEnd ?? 0;
             for (int day = 1; day <= daysInMonth; day++)
@@ -491,6 +500,60 @@ public static class RosterValidator
         }
 
         return warnings;
+    }
+
+    // 날짜 순서대로 한 번 훑으며 마지막 밤 근무 묶음이 끝난 뒤 휴무만 이어지는 중인지 따라간다.
+    private static void AddNightGapWarnings(
+        List<ValidationWarning> warnings,
+        StaffMemberEntity staff,
+        Dictionary<int, string> dayMap,
+        int daysInMonth,
+        PreviousMonthCarryover? carry)
+    {
+        bool previousWasNight = carry is { ConsecutiveNightsAtMonthEnd: > 0 };
+        bool offOnlySinceNight = carry is { ConsecutiveNightsAtMonthEnd: 0, OffOnlySinceLastNightAtMonthEnd: true };
+        int blockEndDay = previousWasNight ? 0 : -1; // 0 이하는 전월
+
+        for (int day = 1; day <= daysInMonth; day++)
+        {
+            string shift = dayMap.GetValueOrDefault(day, ShiftCodes.Off);
+            if (shift == ShiftCodes.Night)
+            {
+                if (!previousWasNight && offOnlySinceNight)
+                {
+                    bool fromPreviousMonth = blockEndDay < 1;
+                    string endText = fromPreviousMonth ? "전월 말" : $"{blockEndDay}일";
+                    warnings.Add(new ValidationWarning
+                    {
+                        StaffMemberId = staff.Id,
+                        StaffName = staff.Name,
+                        Day = day,
+                        RuleName = fromPreviousMonth ? CarryoverNightGapRule : NightGapRule,
+                        Message = $"'{staff.Name}'의 {endText} 밤 근무가 끝난 뒤 낮·저녁·M 근무 없이 휴무만 지나 {day}일에 밤(N) 근무가 다시 배정되었습니다. " +
+                                  "밤 근무 묶음 사이에는 낮(D), 저녁(E), M 근무가 하루 이상 있어야 합니다.",
+                        IsHardViolation = true
+                    });
+                }
+
+                previousWasNight = true;
+                offOnlySinceNight = false;
+            }
+            else if (ShiftCodes.IsOff(shift))
+            {
+                if (previousWasNight)
+                {
+                    offOnlySinceNight = true;
+                    blockEndDay = day - 1;
+                }
+
+                previousWasNight = false;
+            }
+            else
+            {
+                previousWasNight = false;
+                offOnlySinceNight = false;
+            }
+        }
     }
 
     private static string TeamNameOf(IReadOnlyList<TeamEntity> teams, StaffMemberEntity staff) =>

@@ -156,11 +156,12 @@ public partial class RosterViewModel
         }
 
         var groups = new List<NightGroup>();
+        int minOff = RosterMath.OffDaysRange(year, month, staff.Count, MonthTeams(year, month).Count).Min;
         int days = DateTime.DaysInMonth(year, month);
         foreach (var team in MonthTeams(year, month))
         {
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
-            int needed = RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader));
+            int needed = RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader), minOff);
             groups.Add(new NightGroup(
                 team.Name,
                 needed,
@@ -442,6 +443,7 @@ public partial class RosterViewModel
                 old.ConsecutiveWorkDaysAtMonthEnd != pair.Value.ConsecutiveWorkDaysAtMonthEnd ||
                 old.ConsecutiveNightsAtMonthEnd != pair.Value.ConsecutiveNightsAtMonthEnd ||
                 old.OffDaysAfterLastNightAtMonthEnd != pair.Value.OffDaysAfterLastNightAtMonthEnd ||
+                old.OffOnlySinceLastNightAtMonthEnd != pair.Value.OffOnlySinceLastNightAtMonthEnd ||
                 !old.Last4DaysShifts.SequenceEqual(pair.Value.Last4DaysShifts)))
             {
                 changed |= GenerationErrors.ChangedInput.Carryover;

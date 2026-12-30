@@ -62,13 +62,11 @@ public static class InfeasibilityDiagnostics
             }
             else if (remaining > 0)
             {
-                int nightCapacity = delegates.Sum(s => Math.Min(
-                    RosterMath.MaxNightsPerPerson(days, s.MaxConsecutiveDays),
-                    Math.Min(days - minOff, days - WantedOf(s.Id).Count)));
+                int nightCapacity = delegates.Sum(s => RosterMath.MaxNightsWithGapRule(days, s.MaxConsecutiveDays, Math.Max(minOff, WantedOf(s.Id).Count)));
                 if (nightCapacity < remaining)
                 {
                     issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})이 " +
-                               $"밤 근무 {remaining}회를 맡아야 하는데, 연속 근무 제한과 밤 근무 뒤 이틀 휴무를 지키면 최대 {nightCapacity}회만 가능합니다. " +
+                               $"밤 근무 {remaining}회를 맡아야 하는데, 밤 근무 묶음마다 뒤 이틀 휴무와 다음 묶음 전 낮·저녁·M 근무 하루가 필요하고 월 휴무도 지켜야 해서 최대 {nightCapacity}회만 가능합니다. " +
                                "추가 밤 근무자를 더 선택해 주세요.");
                 }
             }
@@ -106,10 +104,15 @@ public static class InfeasibilityDiagnostics
             {
                 issues.Add($"[리더 연속 근무일] 리더 '{s.Name}'의 최대 연속 근무일이 {s.MaxConsecutiveDays}일이라 밤 근무 2일 연속을 맡을 수 없습니다. 2일 이상으로 바꿔 주세요.");
             }
-            else if (s.Role == NurseRole.Leader && !HasRoomForLeaderNights(days, wanted))
+            else if (s.Role == NurseRole.Leader)
             {
-                issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 희망 휴무({string.Join(", ", wanted.Order())}일) 때문에 " +
-                           "밤 근무 2일 연속 2번과 그 뒤 이틀 휴무를 넣을 자리가 없습니다.");
+                var leaderCarry = request.Carryover.GetValueOrDefault(s.Id);
+                int firstStart = FirstLeaderNightDay(leaderCarry);
+                if (!HasRoomForLeaderNights(days, wanted, firstStart))
+                {
+                    issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 {LeaderNightRoomCause(wanted, leaderCarry, firstStart)} 때문에 " +
+                               "밤 근무 2일 연속 2번, 그 뒤 이틀 휴무, 두 묶음 사이의 낮(D)·M 근무 하루를 넣을 자리가 없습니다.");
+                }
             }
         }
 
@@ -172,13 +175,47 @@ public static class InfeasibilityDiagnostics
         "퇴사를 취소해 팀을 다시 쓸 수 있게 해 주세요(같은 이름의 팀이 있으면 그 팀의 이름을 먼저 바꿔야 합니다).";
 
     /// <summary>
+    /// 전월 이월만 보고 리더의 첫 밤 근무 묶음을 시작할 수 있는 가장 이른 날. 전월 마지막 밤 근무 뒤 휴무만 이어졌으면 낮 근무를 하루 한 뒤에야 시작할 수 있다.
+    /// 휴무를 이미 이틀 쉬었으면 1일에 근무하고 2일부터, 하루만 쉬었으면 1일도 쉬어야 하므로 2일에 근무하고 3일부터다.
+    /// 전월이 밤 근무 2일 이상 이어진 채 끝났으면 리더는 1일에 밤 근무를 이을 수 없다(리더의 묶음은 1일과 2일이라 연속 4일이 되어 3일 한도를 넘는다).
+    /// 1·2일은 휴무이고 3일은 밤 근무 뒤 근무일이어야 하므로 4일부터다. 그 외에는 1일이다.
+    /// </summary>
+    internal static int FirstLeaderNightDay(PreviousMonthCarryover? carry) => carry switch
+    {
+        { ConsecutiveNightsAtMonthEnd: >= 2 } => 4,
+        { ConsecutiveNightsAtMonthEnd: 0, OffOnlySinceLastNightAtMonthEnd: true } => carry.OffDaysAfterLastNightAtMonthEnd >= 2 ? 2 : 3,
+        _ => 1,
+    };
+
+    // 사전 점검 문장에 쓸 원인: 희망 휴무가 있으면 그 날짜, 전월 이월 때문에 첫 묶음이 늦어지면 그 사정과 시작할 수 있는 날. 둘 다 없으면 한 달 안에 자리가 모자랄 수 없으므로 빈 문장이 나오지 않는다.
+    private static string LeaderNightRoomCause(IReadOnlySet<int> wanted, PreviousMonthCarryover? carry, int firstStart)
+    {
+        var causes = new List<string>();
+        if (wanted.Count > 0)
+        {
+            causes.Add($"희망 휴무({string.Join(", ", wanted.Order())}일)");
+        }
+
+        if (firstStart > 1)
+        {
+            causes.Add(carry is { ConsecutiveNightsAtMonthEnd: >= 2 }
+                ? $"전월 말 밤 근무 {carry.ConsecutiveNightsAtMonthEnd}일 연속 뒤 이틀 휴무와 근무일 하루가 먼저 필요해 {firstStart}일부터만 밤 근무를 시작할 수 있는 사정"
+                : $"전월 말 밤 근무 뒤 휴무만 이어져 {firstStart}일부터만 밤 근무를 시작할 수 있는 사정");
+        }
+
+        return string.Join(", ", causes);
+    }
+
+    /// <summary>
     /// 희망 휴무만 보고 리더의 밤 근무 블록(NN, 뒤로 이틀 휴무) 두 개를 겹치지 않게 넣을 수 있는지 확인한다.
     /// 블록은 희망 휴무 날에 둘 수 없고, 블록 바로 다음 날도 희망 휴무이면 안 된다(희망 휴무 전날 밤 근무 금지).
+    /// 두 블록 사이에는 이틀 휴무 뒤에 낮 또는 M 근무가 하루 이상 있어야 하므로, 그 근무를 할 수 있는(희망 휴무가 아닌) 날이 필요하다.
+    /// <paramref name="firstStart"/>는 첫 블록을 시작할 수 있는 가장 이른 날(전월 이월 때문에 늦어질 수 있다).
     /// </summary>
-    internal static bool HasRoomForLeaderNights(int days, IReadOnlySet<int> wanted)
+    internal static bool HasRoomForLeaderNights(int days, IReadOnlySet<int> wanted, int firstStart = 1)
     {
         var starts = new List<int>();
-        for (int d = 1; d < days; d++)
+        for (int d = firstStart; d < days; d++)
         {
             if (!wanted.Contains(d) && !wanted.Contains(d + 1) && !wanted.Contains(d + 2))
             {
@@ -186,8 +223,8 @@ public static class InfeasibilityDiagnostics
             }
         }
 
-        // 두 블록 사이에는 이틀 휴무가 필요하다: 두 번째 블록 시작 >= 첫 블록 시작 + 4
-        return starts.Count > 0 && starts.Any(p => starts.Any(q => q >= p + 4));
+        // 두 블록 사이에는 이틀 휴무와 근무일 하루가 필요하다: 근무일은 첫 블록 시작 + 4일부터 두 번째 블록 시작 전날 사이의 희망 휴무가 아닌 날이다.
+        return starts.Any(p => starts.Any(q => q >= p + 5 && Enumerable.Range(p + 4, q - p - 4).Any(d => !wanted.Contains(d))));
     }
 }
 

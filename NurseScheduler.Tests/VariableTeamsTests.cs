@@ -329,9 +329,12 @@ public class VariableTeamsTests
     }
 
     // 두 팀의 모델은 팀을 둘로 고정했던 때와 같은 크기다(변수와 제약 수는 그 코드로 같은 입력에서 센 값).
+    // 단, 밤 근무 묶음 사이 근무일 규칙(AddNightGapRule)이 밤 근무를 맡을 수 있는 직원(여기서는 전원)마다 마지막 날을 뺀 날 수(일반 31일, 미리 보기 36일)만큼
+    // 보조 변수 하나와 제약 넷(정의 셋, 금지 하나)을 더한다: 직원 수 × 30 변수, × 120 제약, 미리 보기는 × 35 변수, × 140 제약.
+    // 이월 직원에게 새 이월 값이 켜져 있지 않아 1일 제약은 없다. 이 규칙 전의 값은 (1920, 2728, 2276, 3287)과 (2664, 3560, 3160, 4299).
     [Theory]
-    [InlineData(5, 1920, 2728, 2276, 3287)]
-    [InlineData(7, 2664, 3560, 3160, 4299)]
+    [InlineData(5, 2220, 3928, 2626, 4687)]
+    [InlineData(7, 3084, 5240, 3650, 6259)]
     public void TwoTeamModel_HasTheSameSizeAsBeforeTeamsBecameData(int perTeam, int variables, int constraints, int fairnessVariables, int fairnessConstraints)
     {
         var request = Request(2, perTeam, month: 5);
