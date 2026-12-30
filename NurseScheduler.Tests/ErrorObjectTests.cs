@@ -156,6 +156,16 @@ public class ErrorObjectTests
     }
 
     [Fact]
+    public void TenureInvalid_LogsOnlyTheStaffId()
+    {
+        var error = StaffErrors.TenureInvalid(7, -3);
+
+        Assert.Equal(7u, error.Log["staffId"]);
+        Assert.Single(error.Log);
+        Assert.Equal(-3, error.Screen["months"]);
+    }
+
+    [Fact]
     public void DeleteStaffFailure_CarriesTheStaffIdForTheLogAndOnlyTheNameForTheScreen()
     {
         var error = StorageErrors.DeleteStaffFailed(7, "김수간", Cause);

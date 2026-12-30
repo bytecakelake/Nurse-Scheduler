@@ -750,6 +750,56 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Staff_ShowsTheTenureMonths_OrADashWhenNotEntered()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 2);
+            person.TenureMonths = 38;
+            Assert.Null(db.UpdateStaff(person));
+            person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = null;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        var output = cli.Run("staff").Term.Output;
+
+        Assert.Contains("근속 월수", output);
+        Assert.Contains("이간호 (G1)\t1팀\t일반\t38\t재직", output);
+        Assert.Contains("박간호 (G2)\t1팀\t일반\t-\t재직", output);
+    }
+
+    [Fact]
+    public void Generate_WhenAnExtraNightWorkerHasNoTenure_NamesThemAndDoesNotCalculate()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = null;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("'박간호 (G2)'", term.Errors);
+        Assert.Contains("근속 월수", term.Errors);
+        Assert.Equal(0, cli.EngineCalls);
+
+        // 근속 월수를 입력하면 만든다.
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = 24;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+    }
+
+    [Fact]
     public void Staff_EmptyDatabase_SaysSo()
     {
         using var cli = new CliHarness(withStaff: false);
