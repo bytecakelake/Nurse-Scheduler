@@ -1,0 +1,287 @@
+name: Install test
+
+# 설치 파일로 설치하고 실행한 뒤 다음 버전으로 업데이트하고 제거하는 Windows 시험입니다(시험 PC 대신).
+# 현재 코드를 버전 V와 가짜 다음 버전 V'(같은 코드, 시험용 버전)로 vpk pack해 로컬 업데이트 폴더를 만들고,
+# V의 Setup.exe를 --silent로 설치해 실행, 데이터 기록, V'로 업데이트(앱의 업데이트 단추), 제거를 확인합니다.
+# 앱 코드는 환경 변수 NURSE_SCHEDULER_UPDATE_SOURCE(폴더)가 있을 때만 GitHub 대신 그 폴더에서 업데이트를 찾습니다.
+# 절차와 확인 항목은 docs/releasing.md의 "설치 시험"에 있습니다.
+#
+# 필수 상태 검사가 아니므로 on: paths 필터를 씁니다. Velopack 버전을 올리거나 패키징, 업데이트, 릴리즈
+# 워크플로를 바꾸는 PR에서만 자동으로 돌고, 그 밖에는 수동 실행(workflow_dispatch)이나 다른 워크플로의
+# 호출(workflow_call)로 돌립니다.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/install-test.yml
+      - .github/workflows/release.yml
+      - .github/install-test/**
+      - NurseScheduler/NurseScheduler.csproj
+      - NurseScheduler/Program.cs
+      - NurseScheduler/Services/AppFolders.cs
+      - NurseScheduler/Services/DatabaseService.cs
+      - NurseScheduler/Services/Update/**
+      - NurseScheduler/ViewModels/UpdateViewModel.cs
+      - NurseScheduler/Views/UpdateBanner.axaml
+      - native/ortools-sat/**
+      - installer/**
+      - global.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  RID: win-x64
+  # 앱이 켜진 채 살아 있어야 하는 시간(초).
+  ALIVE_SECONDS: 20
+
+jobs:
+  package:
+    name: Pack V and V'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      next: ${{ steps.version.outputs.next }}
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # V와 V'는 csproj의 <Version> 뒤에 시험용 꼬리표를 붙여 만든다. 채널은 release.yml과 같은 규칙이다
+      # (시험판 기준이면 <rid>-beta). 꼬리표가 붙어 있어 어떤 공개 릴리즈보다도 높지도 같지도 않다.
+      - name: Resolve versions
+        id: version
+        shell: bash
+        run: |
+          base=$(grep -oPm1 '(?<=<Version>)[0-9][^<]*' NurseScheduler/NurseScheduler.csproj)
+          test -n "$base" || { echo "No <Version> in NurseScheduler.csproj" >&2; exit 1; }
+          case "$base" in
+            *-*) sep=.; channel="$RID-beta" ;;
+            *)   sep=-; channel="$RID" ;;
+          esac
+          {
+            echo "version=$base${sep}install.1"
+            echo "next=$base${sep}install.2"
+            echo "channel=$channel"
+          } >> "$GITHUB_OUTPUT"
+          echo "V=$base${sep}install.1  V'=$base${sep}install.2  channel=$channel"
+
+      - name: Fetch OR-Tools native
+        shell: bash
+        run: native/ortools-sat/fetch.sh "$RID"
+
+      - name: Publish (NativeAOT)
+        shell: bash
+        run: >
+          dotnet publish NurseScheduler/NurseScheduler.csproj
+          -c Release -r "$RID"
+          -p:Version=${{ steps.version.outputs.version }}
+          -p:OrToolsSatOnly=true
+          -o publish
+
+      # release.yml의 Velopack pack과 같은 인자(packId, 바로가기, 제외 목록)로 만든다. 같은 폴더에 V'를 이어서 만들어
+      # V'의 차분(delta) 패키지까지 업데이트 폴더에 들어간다.
+      - name: Velopack pack V and V'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NEXT: ${{ steps.version.outputs.next }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
+        run: |
+          vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md publish/
+          for v in "$VERSION" "$NEXT"; do
+            vpk pack --shortcuts StartMenuRoot \
+              --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
+              --packVersion "$v" --packDir publish --mainExe NurseScheduler.exe \
+              --icon NurseScheduler/Assets/avalonia-logo.ico --runtime "$RID" --channel "$CHANNEL" \
+              --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \
+              --outputDir feed
+          done
+          ls -l feed
+          test -f "feed/NurseScheduler-$CHANNEL-Setup.exe"
+          test -f "feed/releases.$CHANNEL.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-test-feed
+          path: feed
+          if-no-files-found: error
+          retention-days: 7
+
+  install-update:
+    name: Install, run, update, uninstall
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      NEXT: ${{ needs.package.outputs.next }}
+      CHANNEL: ${{ needs.package.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-test-feed
+          path: feed
+
+      - name: Install V silently
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          Write-Host "Setup: feed/NurseScheduler-$env:CHANNEL-Setup.exe (V = $env:VERSION)"
+          Install-Silent -Setup (Resolve-Path "feed/NurseScheduler-$env:CHANNEL-Setup.exe")
+          $installed = Get-InstalledVersion
+          Write-Host "설치된 버전: $installed"
+          if ($installed -ne $env:VERSION) { throw "설치된 버전 기대 $env:VERSION / 실제 $installed" }
+          if (-not (Test-Path $AppExe)) { throw "$AppExe 가 없습니다." }
+          # Setup이 띄운 앱이 만든 데이터는 지우고, 아래 단계에서 직접 띄운 앱이 새로 만드는지 본다.
+          Remove-Item $DataDir -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Start V and check the new database
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          $app = Start-App
+          Assert-Alive -Process $app -Seconds ([int]$env:ALIVE_SECONDS)
+          Wait-Until -What 'roster.db' -Seconds 30 -Condition { Test-Path $RosterDb } | Out-Null
+          Stop-App
+          python .github/install-test/db.py check $RosterDb
+          if ($LASTEXITCODE -ne 0) { throw 'roster.db 확인 실패' }
+
+      - name: Write marker data
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          python .github/install-test/db.py mark $RosterDb
+          if ($LASTEXITCODE -ne 0) { throw '표시 데이터를 쓰지 못했습니다.' }
+
+      # 앱을 NURSE_SCHEDULER_UPDATE_SOURCE=feed로 띄우면 시작할 때 새 버전을 찾아 알림 막대를 보인다.
+      # 사용자처럼 "지금 업데이트"와 "종료하고 업데이트"를 눌러, 앱의 UpdateManager 경로로 V'가 설치되게 한다.
+      - name: Update to V' from the local feed
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          $app = Start-App -UpdateSource (Resolve-Path feed).Path
+          Click-AppButton -ProcessId $app.Id -Name '지금 업데이트'
+          Click-AppButton -ProcessId $app.Id -Name '종료하고 업데이트'
+          $version = Wait-Until -What "설치된 버전이 V'로 바뀜" -Seconds 180 -Condition {
+            $v = Get-InstalledVersion
+            if ($v -eq $env:NEXT) { $v }
+          }
+          Write-Host "업데이트 후 설치된 버전: $version"
+
+      - name: Check V' starts and data is kept
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          # 업데이트가 앱을 다시 실행한다. 그 프로세스가 살아 있는지 본다.
+          $app = Wait-Until -What '업데이트 뒤 앱 재실행' -Seconds 60 -Condition { Get-AppProcess | Select-Object -First 1 }
+          Assert-Alive -Process $app -Seconds ([int]$env:ALIVE_SECONDS)
+          Stop-App
+          $installed = Get-InstalledVersion
+          Write-Host "설치된 버전: $installed"
+          if ($installed -ne $env:NEXT) { throw "설치된 버전 기대 $env:NEXT / 실제 $installed" }
+          python .github/install-test/db.py verify-mark $RosterDb
+          if ($LASTEXITCODE -ne 0) { throw '업데이트 뒤 데이터가 달라졌습니다.' }
+
+      - name: Uninstall and check the data survives
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          $update = Join-Path $InstallRoot 'Update.exe'
+          $p = Start-Process -FilePath $update -ArgumentList 'uninstall', '--silent', '--verbose', '--log', (Join-Path $env:RUNNER_TEMP 'uninstall.log') -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw '제거가 2분 안에 끝나지 않았습니다.' }
+          Write-Host "Update.exe uninstall 종료 코드 $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "제거 종료 코드 $($p.ExitCode)" }
+          # 제거 프로그램이 폴더 삭제를 끝낼 때까지 기다린다.
+          Wait-Until -What '설치 폴더 삭제' -Seconds 60 -Condition { -not (Test-Path $AppExe) } | Out-Null
+          Write-Host "설치 폴더 남은 것: $(Test-Path $InstallRoot)"
+          if (-not (Test-Path $RosterDb)) { throw '제거 뒤 roster.db가 사라졌습니다.' }
+          python .github/install-test/db.py verify-mark $RosterDb
+          if ($LASTEXITCODE -ne 0) { throw '제거 뒤 데이터가 달라졌습니다.' }
+          Write-Host '제거 뒤에도 roster.db와 데이터가 남아 있습니다.'
+
+      # 로그에는 직원·팀 이름이나 경로가 없다(진단 로그 규칙). Velopack 로그는 설치 폴더가 지워지기 전에 모은다.
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          foreach ($f in @(
+              "$env:RUNNER_TEMP\setup.log", "$env:RUNNER_TEMP\uninstall.log",
+              "$env:LOCALAPPDATA\NurseScheduler\Velopack.log", "$env:LOCALAPPDATA\NurseScheduler\Update.log")) {
+            if (Test-Path $f) { Copy-Item $f logs }
+          }
+          if (Test-Path "$env:APPDATA\NurseScheduler\logs") { Copy-Item "$env:APPDATA\NurseScheduler\logs" logs\app -Recurse }
+          Get-ChildItem -Recurse logs | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: install-test-logs
+          path: logs
+          if-no-files-found: warn
+          retention-days: 14
+
+  legacy-folder:
+    name: Install over an old data folder
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CHANNEL: ${{ needs.package.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-test-feed
+          path: feed
+
+      # 이전 버전(1.1.0-beta.2까지)이 데이터를 두던 %LOCALAPPDATA%\NurseScheduler는 2.x의 설치 폴더와 같아서,
+      # 설치 파일이 그 폴더를 비우고 다시 만든다(README의 경고). 이 단계는 그 결과를 기록만 하고 파일이 남는지는 따지지 않는다.
+      # 설치가 성공하고 앱이 새로 설치되는지만 확인한다. 이전 데이터를 옮기는 기능은 없다.
+      - name: Silent install over a folder holding nurse_scheduler.db
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          New-Item -ItemType Directory -Force $InstallRoot | Out-Null
+          $legacy = Join-Path $InstallRoot 'nurse_scheduler.db'
+          [IO.File]::WriteAllBytes($legacy, [byte[]](1..64))
+          Set-Content (Join-Path $InstallRoot 'other.txt') 'legacy'
+          Write-Host "설치 전: $((Get-ChildItem $InstallRoot).Name -join ', ')"
+          Install-Silent -Setup (Resolve-Path "feed/NurseScheduler-$env:CHANNEL-Setup.exe")
+          Write-Host "설치 후: $((Get-ChildItem $InstallRoot).Name -join ', ')"
+          Write-Host "기록: nurse_scheduler.db 남음 = $(Test-Path $legacy), other.txt 남음 = $(Test-Path (Join-Path $InstallRoot 'other.txt'))"
+          if (-not (Test-Path $AppExe)) { throw "설치 뒤 $AppExe 가 없습니다." }
+          Write-Host "설치된 버전: $(Get-InstalledVersion)"
+          $app = Start-App
+          Assert-Alive -Process $app -Seconds ([int]$env:ALIVE_SECONDS)
+          Stop-App
+
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          if (Test-Path "$env:RUNNER_TEMP\setup.log") { Copy-Item "$env:RUNNER_TEMP\setup.log" logs }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: install-test-legacy-logs
+          path: logs
+          if-no-files-found: warn
+          retention-days: 14
