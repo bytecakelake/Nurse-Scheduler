@@ -193,6 +193,9 @@ public class CpSatSchedulerEngine
     /// </summary>
     private static CpSolverStatus Solve(CpSolver solver, CpModel model, SolutionProgressCallback? callback, CancellationToken cancellationToken)
     {
+        // CP-SAT은 기본으로 푸는 동안 SIGINT를 가로채 스스로 멈추고 결과만 돌려준다. 그러면 명령줄의 Ctrl+C가 프로그램의 취소 처리를
+        // 거치지 않으므로 끈다. 멈추는 일은 취소 토큰만 정한다.
+        solver.StringParameters += " catch_sigint_signal:false";
         using var stop = cancellationToken.Register(() => solver.StopSearch());
         return cancellationToken.IsCancellationRequested ? CpSolverStatus.Unknown : solver.Solve(model, callback);
     }
