@@ -46,7 +46,18 @@ public static class InfeasibilityDiagnostics
             var nonLeaders = members.Where(s => s.Role != NurseRole.Leader).ToList();
 
             // 4. 팀 밤 근무: 리더가 4회씩, 나머지는 이 팀의 추가 밤 근무자만 맡는다.
-            int leaderNights = leaders.Count * 4;
+            int leaderNights = leaders.Count * RosterMath.LeaderNights;
+            var delegates = nonLeaders.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+
+            // 추가 밤 근무자의 근속 순서(하드 제약)를 가리려면 근속 월수가 있어야 한다. 입력하지 않은 사람이 하나라도 있으면 만들지 않는다.
+            var untenured = delegates.Where(s => s.TenureMonths is null).ToList();
+            if (untenured.Count > 0)
+            {
+                issues.Add($"[{teamName} 근속 월수 입력 필요] {teamName} 추가 밤 근무자 중 {string.Join(", ", untenured.Select(s => $"'{s.Name}'"))}의 근속 월수가 입력되지 않았습니다. " +
+                           "같은 팀 추가 밤 근무자 사이에서는 근속이 긴 사람이 밤 근무를 더 많이 하지 않아야 하므로, 직원 화면에서 근속 월수를 입력해 주세요. " +
+                           "밤 근무를 맡기지 않을 사람이면 생성하기 대화상자에서 추가 밤 근무자 선택을 풀어도 됩니다.");
+            }
+
             if (leaderNights > days)
             {
                 issues.Add($"[{teamName} 리더 수] {teamName} 리더 {leaders.Count}명이 4회씩 밤 근무를 하면 {leaderNights}회로, 한 달 밤 근무 {days}회보다 많습니다.");
@@ -54,20 +65,29 @@ public static class InfeasibilityDiagnostics
             }
 
             int remaining = days - leaderNights;
-            var delegates = nonLeaders.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+
+            // 팀에 리더가 아닌 직원이 필요한 수보다 적으면 팀 점검이 이미 알리므로, 더 선택하라는 안내는 하지 않는다.
+            bool teamShort = nonLeaders.Count < RosterMath.AdditionalNightStaffNeeded(days, leaders.Count, minOff);
             if (remaining > 0 && delegates.Count == 0)
             {
                 issues.Add($"[{teamName} 추가 밤 근무자 없음] {teamName} 밤 근무 {days}회 중 리더가 맡는 {leaderNights}회를 빼면 {remaining}회가 남습니다. " +
                            $"{teamName}의 일반·신규 간호사 중에서 추가 밤 근무자를 선택해 주세요(다른 팀 사람은 이 팀 밤 근무를 맡을 수 없습니다).");
             }
-            else if (remaining > 0)
+            else if (remaining > 0 && !teamShort)
             {
-                int nightCapacity = delegates.Sum(s => RosterMath.MaxNightsWithGapRule(days, s.MaxConsecutiveDays, Math.Max(minOff, WantedOf(s.Id).Count)));
+                // 한 사람의 상한은 월 7회와 밤 근무 간격 규칙(희망 휴무·월 휴무 포함) 중 작은 쪽이다.
+                int nightCapacity = delegates.Sum(s => RosterMath.MaxNightsPerPerson(days, s.MaxConsecutiveDays, Math.Max(minOff, WantedOf(s.Id).Count)));
                 if (nightCapacity < remaining)
                 {
-                    issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})이 " +
-                               $"밤 근무 {remaining}회를 맡아야 하는데, 밤 근무 묶음마다 뒤 이틀 휴무와 다음 묶음 전 낮·저녁·M 근무 하루가 필요하고 월 휴무도 지켜야 해서 최대 {nightCapacity}회만 가능합니다. " +
-                               "추가 밤 근무자를 더 선택해 주세요.");
+                    int needMore = RosterMath.AdditionalNightStaffNeeded(days, leaders.Count, minOff);
+                    var shortRun = delegates.Where(s => s.MaxConsecutiveDays < 3).ToList();
+                    string runNote = shortRun.Count == 0
+                        ? string.Empty
+                        : $" 연속 근무 상한이 3일보다 짧은 {string.Join(", ", shortRun.Select(s => $"'{s.Name}'({s.MaxConsecutiveDays}일)"))}은 밤 근무 묶음이 그만큼 짧아 더 적게 맡습니다.";
+                    issues.Add($"[{teamName} 추가 밤 근무자 부족] {teamName} 밤 근무 {days}회 중 리더가 맡는 {leaderNights}회를 빼면 {remaining}회가 남는데, " +
+                               $"한 사람이 한 달에 밤 근무를 {RosterMath.MaxNightsPerMonth}회까지만 할 수 있고, 밤 근무 묶음마다 뒤 이틀 휴무와 다음 묶음 전 낮·저녁·M 근무 하루가 필요하며 월 휴무도 지켜야 해서 " +
+                               $"추가 밤 근무자 {delegates.Count}명({string.Join(", ", delegates.Select(s => s.Name))})은 최대 {nightCapacity}회만 맡습니다.{runNote} " +
+                               (needMore > delegates.Count ? $"추가 밤 근무자를 {needMore}명 이상 선택해 주세요." : "추가 밤 근무자를 더 선택해 주세요."));
                 }
             }
 
@@ -110,7 +130,7 @@ public static class InfeasibilityDiagnostics
                 int firstStart = FirstLeaderNightDay(leaderCarry);
                 if (!HasRoomForLeaderNights(days, wanted, firstStart))
                 {
-                    issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 {LeaderNightRoomCause(wanted, leaderCarry, firstStart)} 때문에 " +
+                    issues.Add($"[리더 밤 근무 자리 부족] 리더 '{s.Name}'의 {LeaderNightRoomCause(days, wanted, leaderCarry, firstStart)} 때문에 " +
                                "밤 근무 2일 연속 2번, 그 뒤 이틀 휴무, 두 묶음 사이의 낮(D)·M 근무 하루를 넣을 자리가 없습니다.");
                 }
             }
@@ -166,8 +186,24 @@ public static class InfeasibilityDiagnostics
                 (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.")));
         }
 
+        // 4. 밤 근무를 맡을 사람: 리더가 아닌 직원이 추가 밤 근무자 필요 인원보다 적으면 누구를 고르든 밤 근무 7회 제한 때문에 채울 수 없다.
+        int leaderCount = members.Count(s => s.Role == NurseRole.Leader);
+        int nonLeaderCount = members.Count - leaderCount;
+        int nightStaffNeeded = RosterMath.AdditionalNightStaffNeeded(days, leaderCount, minOff);
+        if (nonLeaderCount < nightStaffNeeded)
+        {
+            found.Add(new TeamStaffingIssue(team.Id, NightStaffShortTitle,
+                $"[{teamName} {NightStaffShortTitle}] {teamName} 밤 근무 {days}회" +
+                (leaderCount == 0 ? "를 모두 리더가 아닌 간호사가 맡는데, " : $" 중 리더 {leaderCount}명이 맡는 {leaderCount * RosterMath.LeaderNights}회를 빼면 {days - leaderCount * RosterMath.LeaderNights}회가 남는데, ") +
+                $"한 사람이 한 달에 밤 근무를 {RosterMath.MaxNightsPerMonth}회까지만 할 수 있고 밤 근무 묶음 사이에 휴무와 근무일이 필요해 리더가 아닌 간호사가 {nightStaffNeeded}명 이상 있어야 합니다(현재 {nonLeaderCount}명). " +
+                (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.")));
+        }
+
         return found;
     }
+
+    /// <summary>팀의 리더가 아닌 직원이 추가 밤 근무자 필요 인원보다 적다는 사전 점검 결과의 짧은 이름.</summary>
+    public const string NightStaffShortTitle = "밤 근무 인원 부족";
 
     // 지운 팀으로는 직원을 옮길 수 없다(저장소가 거절한다). 직원의 팀과 마지막 근무 달은 직원 화면에서 바꾼다.
     private static string DeletedTeamAdvice() =>
@@ -188,7 +224,7 @@ public static class InfeasibilityDiagnostics
     };
 
     // 사전 점검 문장에 쓸 원인: 희망 휴무가 있으면 그 날짜, 전월 이월 때문에 첫 묶음이 늦어지면 그 사정과 시작할 수 있는 날. 둘 다 없으면 한 달 안에 자리가 모자랄 수 없으므로 빈 문장이 나오지 않는다.
-    private static string LeaderNightRoomCause(IReadOnlySet<int> wanted, PreviousMonthCarryover? carry, int firstStart)
+    private static string LeaderNightRoomCause(int days, IReadOnlySet<int> wanted, PreviousMonthCarryover? carry, int firstStart)
     {
         var causes = new List<string>();
         if (wanted.Count > 0)
@@ -196,7 +232,8 @@ public static class InfeasibilityDiagnostics
             causes.Add($"희망 휴무({string.Join(", ", wanted.Order())}일)");
         }
 
-        if (firstStart > 1)
+        // 이월이 원인일 때만 전월을 말한다: 희망 휴무만으로도 자리가 없으면 전월이 없어도 같다.
+        if (firstStart > 1 && HasRoomForLeaderNights(days, wanted, 1))
         {
             causes.Add(carry is { ConsecutiveNightsAtMonthEnd: >= 2 }
                 ? $"전월 말 밤 근무 {carry.ConsecutiveNightsAtMonthEnd}일 연속 뒤 이틀 휴무와 근무일 하루가 먼저 필요해 {firstStart}일부터만 밤 근무를 시작할 수 있는 사정"

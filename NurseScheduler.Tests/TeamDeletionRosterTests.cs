@@ -51,7 +51,7 @@ public class TeamDeletionRosterTests : IDisposable
         for (int k = 0; k < 5; k++)
         {
             var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
-            Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = $"{name}직원{k}", Role = role, TeamId = team.Id }));
+            Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = $"{name}직원{k}", Role = role, TeamId = team.Id }));
         }
 
         return team;
@@ -139,7 +139,7 @@ public class TeamDeletionRosterTests : IDisposable
         Assert.Null(_db.DeleteTeam(old.Id));
         Assert.Null(_db.AddTeam("내과"));
         var fresh = _db.GetTeams().Last();
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "새내과직원", Role = NurseRole.General, TeamId = fresh.Id }));
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새내과직원", Role = NurseRole.General, TeamId = fresh.Id }));
         var staff = _db.GetAllStaff();
         var roster = staff.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, d => s.TeamId == fresh.Id ? ShiftCodes.Day : s.TeamId == old.Id ? ShiftCodes.Night : ShiftCodes.Off));
         var service = new RosterExcelService();
@@ -474,7 +474,7 @@ public class TeamDeletionRosterTests : IDisposable
         }
 
         Assert.Equal(2, _db.GetTeams().Count);
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
         setup.Start();
         await Within(TestRosters.FinishAsync(vm, running), vm);
 
@@ -492,7 +492,7 @@ public class TeamDeletionRosterTests : IDisposable
         var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
         var setup = await TestRosters.SetupDialogAsync(vm);
 
-        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "묻는중직원", Role = NurseRole.General, TeamId = 1 }));
         setup.Start();
         await Within(TestRosters.FinishAsync(vm, running), vm);
 

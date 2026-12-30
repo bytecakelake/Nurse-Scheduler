@@ -63,7 +63,7 @@ public static class RosterIssueFinder
             membership = true;
         }
 
-        if (info is not null && !membership && info.Fingerprint != RosterFingerprint.Compute(year, month, staff, teams))
+        if (info is not null && !membership && !RosterFingerprint.Matches(info.Fingerprint, year, month, staff, teams))
         {
             issues.Add(new RosterIssue(null, "직원 정보", null, InfoChangedText));
         }
@@ -72,8 +72,7 @@ public static class RosterIssueFinder
     }
 
     /// <summary>
-    /// 비교 그룹 안에서 근무별 횟수의 가장 큰 차이. 비교 그룹은 엔진이 공정성 목적에 쓰는 것과 같다.
-    /// 저장된 근무표에는 추가 밤 근무자 선택이 없으므로 밤 근무를 한 번이라도 한 일반·신규 직원을 그 선택으로 본다.
+    /// 비교 그룹 안에서 근무별 횟수의 가장 큰 차이. 비교 그룹은 엔진이 공정성 목적에 쓰는 것과 같다(밤 근무는 비교하지 않는다).
     /// </summary>
     public static int MaxSpread(
         int year,
@@ -90,10 +89,6 @@ public static class RosterIssueFinder
             // 그 달에 일하지 않는 직원도 줄이 있으면 비교에 넣는다.
             StaffMembers = shown.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name, Role = s.Role, TeamId = s.TeamId, MaxConsecutiveDays = s.MaxConsecutiveDays }).ToList(),
             Teams = [.. teams],
-            LeaderNightDelegates = shown
-                .Where(s => s.Role != NurseRole.Leader && assignments[s.Id].Values.Any(code => code == ShiftCodes.Night))
-                .Select(s => s.Id)
-                .ToHashSet(),
         };
         return CpSatSchedulerEngine.MaxFairnessSpread(request, assignments);
     }

@@ -45,6 +45,16 @@ public partial class StaffPage : UserControl
             }
         };
 
+        TenureBox.LostFocus += (_, _) => _vm?.CommitTenure();
+        TenureBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && _vm?.SaveStaffCommand.CanExecute(null) == true)
+            {
+                _vm.SaveStaffCommand.Execute(null);
+                e.Handled = true;
+            }
+        };
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && !e.Handled && _vm is { } vm)
@@ -97,6 +107,10 @@ public partial class StaffPage : UserControl
                 case StaffFocusTarget.Name:
                     NameBox.Focus(NavigationMethod.Tab);
                     NameBox.SelectAll();
+                    break;
+                case StaffFocusTarget.Tenure:
+                    TenureBox.Focus(NavigationMethod.Tab);
+                    TenureBox.SelectAll();
                     break;
                 case StaffFocusTarget.Row:
                     var row = RowsList.GetVisualDescendants().OfType<Button>()

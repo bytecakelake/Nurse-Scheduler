@@ -1059,7 +1059,7 @@ public class ViewModelTests : IDisposable
     [Fact]
     public void NurseNames_AreKoreanOnScreenAndExcel()
     {
-        var staff = new StaffMemberEntity { Name = "가", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" };
+        var staff = new StaffMemberEntity { TenureMonths = 24, Name = "가", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" };
 
         Assert.Equal("신규", staff.RoleDisplayName);
         Assert.Equal("2팀", staff.TeamDisplayName);

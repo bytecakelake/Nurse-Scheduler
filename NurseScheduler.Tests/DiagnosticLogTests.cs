@@ -571,7 +571,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         // 짝수 번호는 1팀, 홀수 번호는 2팀. `Id = (uint)id`와 `TeamId = 1 + id % 2`를 한 초기화에 함께 쓰면 .NET 10.0.16의 arm64 JIT가
         // 최적화한 코드에서 홀수 id의 팀을 0으로 계산한다(Windows·Linux arm64에서 확인). 그러면 0팀이 생겨 팀 수가 틀어지므로 삼항으로 쓴다.
-        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General, TeamId = id % 2 == 0 ? 1 : 2 }).ToList();
+        var members = Enumerable.Range(1, staff).Select(id => new StaffMemberEntity { TenureMonths = 24, Id = (uint)id, Name = $"직원이름{id}", Role = NurseRole.General, TeamId = id % 2 == 0 ? 1 : 2 }).ToList();
         return new ScheduleRequest
         {
             Year = 2026,
@@ -633,7 +633,7 @@ public sealed class DiagnosticLogTests : IDisposable
     {
         var request = Request();
         request.Teams.Add(new TeamEntity { Id = 3, Name = "팀이름다", IsDeleted = true });
-        request.StaffMembers.Add(new StaffMemberEntity { Id = 11, Name = "직원이름11", Role = NurseRole.General, TeamId = 3, LastWorkMonth = lastWorkMonth });
+        request.StaffMembers.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "직원이름11", Role = NurseRole.General, TeamId = 3, LastWorkMonth = lastWorkMonth });
 
         string line = GenerationLine(new ScheduleResult { Year = 2026, Month = 5, IsFeasible = true }, request: request);
 
@@ -645,7 +645,7 @@ public sealed class DiagnosticLogTests : IDisposable
     public void Generation_CountsOnlyWhoWorksThatMonth()
     {
         var request = Request(); // 직원 1~10(희망 휴무 2건은 1번 직원, 추가 밤 근무자 1~3번)
-        request.StaffMembers.Add(new StaffMemberEntity { Id = 11, Name = "그만둔이름", Role = NurseRole.General, TeamId = 3, LastWorkMonth = 202604 });
+        request.StaffMembers.Add(new StaffMemberEntity { TenureMonths = 24, Id = 11, Name = "그만둔이름", Role = NurseRole.General, TeamId = 3, LastWorkMonth = 202604 });
         request.StaffMembers[0].LastWorkMonth = 202604; // 1번 직원도 4월까지만 일했다.
         request.WantedRequests.Add(new WantedOffEntity { StaffMemberId = 11, Year = 2026, Month = 5, Day = 9 });
         request.LeaderNightDelegates.Add(11);

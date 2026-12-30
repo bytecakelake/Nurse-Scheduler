@@ -231,6 +231,30 @@ public class TeamSaveTests : IDisposable
     }
 
     [Fact]
+    public void TeamStaffing_ATeamWithTooFewNonLeadersForTheNightCapIsFlagged_AndOnlyBelowTheNeededCount()
+    {
+        var teams = new[] { new TeamEntity { Id = 1, Name = "내과" }, new TeamEntity { Id = 2, Name = "외과" }, new TeamEntity { Id = 3, Name = "소아과" } };
+
+        // 5월(31일): 리더 1명이 4회, 남은 27회는 한 사람이 7회까지라 리더가 아닌 직원이 4명 필요하다. 리더 둘이면 23회라 마찬가지로 4명이다.
+        var staff = People(1, 1, 3).Concat(People(2, 1, 4)).Concat(People(3, 2, 3));
+        var issues = InfeasibilityDiagnostics.TeamStaffing(Request(staff, teams));
+
+        Assert.Equal([1, 3], issues.Where(i => i.Title == InfeasibilityDiagnostics.NightStaffShortTitle).Select(i => i.TeamId));
+        var first = issues.Single(i => i.TeamId == 1 && i.Title == "밤 근무 인원 부족");
+        Assert.StartsWith("[내과 밤 근무 인원 부족]", first.Text);
+        Assert.Contains("4명 이상", first.Text);
+        Assert.Contains("현재 3명", first.Text);
+        Assert.DoesNotContain(issues, i => i.TeamId == 2 && i.Title == "밤 근무 인원 부족");
+
+        // 사전 점검도 같은 문장을 쓴다.
+        var request = Request(People(1, 1, 3), teams.Take(1));
+        request.LeaderNightDelegates = request.StaffMembers.Where(m => m.Role != NurseRole.Leader).Select(m => m.Id).ToHashSet();
+        var (valid, texts) = InfeasibilityDiagnostics.PreValidate(request);
+        Assert.False(valid);
+        Assert.Contains(first.Text, texts);
+    }
+
+    [Fact]
     public void PreValidate_StillReportsTheSameTeamSentencesAsTeamStaffing()
     {
         var teams = new[] { new TeamEntity { Id = 1, Name = "내과" }, new TeamEntity { Id = 2, Name = "외과" } };

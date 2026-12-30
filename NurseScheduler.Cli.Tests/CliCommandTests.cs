@@ -194,9 +194,47 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Check_AfterGenerateWithShortTenureStaffExcludedFromNights_ReportsNoTenureOrderViolation()
+    {
+        using var cli = new CliHarness(withStaff: false);
+        using (var db = cli.Open())
+        {
+            // 팀마다 리더 하나와 근속이 모두 다른 일반 직원. 1팀에서 근속이 가장 짧은 둘은 밤 근무에서 뺀다.
+            (string Name, NurseRole Role, int Team, int Tenure)[] people =
+            [
+                ("김수간", NurseRole.Leader, 1, 100), ("긴1", NurseRole.General, 1, 60), ("긴2", NurseRole.General, 1, 50),
+                ("긴3", NurseRole.General, 1, 40), ("긴4", NurseRole.General, 1, 30), ("짧은1", NurseRole.General, 1, 5), ("짧은2", NurseRole.General, 1, 6),
+                ("한수간", NurseRole.Leader, 2, 100), ("다1", NurseRole.General, 2, 70), ("다2", NurseRole.General, 2, 60),
+                ("다3", NurseRole.General, 2, 50), ("다4", NurseRole.General, 2, 40), ("다5", NurseRole.General, 2, 30), ("다6", NurseRole.General, 2, 20),
+            ];
+            foreach (var (name, role, team, tenure) in people)
+            {
+                Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = tenure, Name = name, Role = role, TeamId = team, MaxConsecutiveDays = 4 }));
+            }
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--exclude-night", "짧은1,짧은2").Code);
+        var (checkCode, check) = cli.Run("check", Month);
+        Assert.Equal(ExitCode.Ok, checkCode);
+        Assert.DoesNotContain("근속 순서", check.Output + check.Errors);
+    }
+
+    [Fact]
     public void Generate_ExcludeNight_RemovesThatStaffFromNightDelegates()
     {
         using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            // 한 사람이 한 달에 밤 근무를 7회까지만 하므로 팀마다 추가 밤 근무자가 4명 이상이어야 둘을 뺄 수 있다.
+            foreach (int team in new[] { 1, 2 })
+            {
+                foreach (int k in new[] { 1, 2 })
+                {
+                    Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = $"추가{team}-{k}", Role = NurseRole.General, TeamId = team }));
+                }
+            }
+        }
+
         ScheduleRequest? seen = null;
         cli.Engine = (request, progress, token) =>
         {
@@ -207,7 +245,7 @@ public class CliCommandTests
         Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--exclude-night", "이간호 (G1),3").Code);
 
         Assert.DoesNotContain(seen!.LeaderNightDelegates, id => id is 2 or 3);
-        Assert.Equal(6, seen.LeaderNightDelegates.Count);
+        Assert.Equal(10, seen.LeaderNightDelegates.Count);
     }
 
     [Fact]
@@ -761,6 +799,56 @@ public class CliCommandTests
         var may = cli.Run("staff", Month);
         Assert.Contains("직원 9명", may.Term.Output);
         Assert.DoesNotContain("이간호 (G1)", may.Term.Output);
+    }
+
+    [Fact]
+    public void Staff_ShowsTheTenureMonths_OrADashWhenNotEntered()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 2);
+            person.TenureMonths = 38;
+            Assert.Null(db.UpdateStaff(person));
+            person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = null;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        var output = cli.Run("staff").Term.Output;
+
+        Assert.Contains("근속 월수", output);
+        Assert.Contains("이간호 (G1)\t1팀\t일반\t38\t재직", output);
+        Assert.Contains("박간호 (G2)\t1팀\t일반\t-\t재직", output);
+    }
+
+    [Fact]
+    public void Generate_WhenAnExtraNightWorkerHasNoTenure_NamesThemAndDoesNotCalculate()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = null;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("'박간호 (G2)'", term.Errors);
+        Assert.Contains("근속 월수", term.Errors);
+        Assert.Equal(0, cli.EngineCalls);
+
+        // 근속 월수를 입력하면 만든다.
+        using (var db = cli.Open())
+        {
+            var person = db.GetAllStaff().Single(s => s.Id == 3);
+            person.TenureMonths = 24;
+            Assert.Null(db.UpdateStaff(person));
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
     }
 
     [Fact]

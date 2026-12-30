@@ -29,7 +29,10 @@ public sealed partial class StaffRowViewModel : ObservableObject
     /// <summary>마지막 열: 재직 중이면 최대 연속 근무일, 퇴사했으면 마지막 근무 달.</summary>
     public string LastColumn => Staff.IsRetired ? $"퇴사 · {Staff.LastWorkMonthLabel}까지" : $"{Staff.MaxConsecutiveDays}일";
 
-    public string AutomationName => $"{Name}, {TeamLabel}, {RoleText}, {LastColumn}";
+    /// <summary>근속 월수 열. 입력하지 않았으면 `-`.</summary>
+    public string TenureText => Staff.TenureMonths is { } months ? $"{months}개월" : "-";
+
+    public string AutomationName => $"{Name}, {TeamLabel}, {RoleText}, 근속 {(Staff.TenureMonths is null ? "입력 안 함" : TenureText)}, {LastColumn}";
 
     [ObservableProperty]
     private bool _isSelected;
@@ -90,5 +93,6 @@ public enum StaffFocusTarget
     Search,
     SearchEnd,
     Name,
+    Tenure,
     Row,
 }

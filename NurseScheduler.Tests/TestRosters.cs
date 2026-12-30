@@ -52,7 +52,7 @@ internal static class TestRosters
         ];
         foreach (var (name, role, teamId) in people)
         {
-            Assert.Null(db.AddStaff(new StaffMemberEntity { Name = name, Role = role, TeamId = teamId, MaxConsecutiveDays = 4 }));
+            Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = name, Role = role, TeamId = teamId, MaxConsecutiveDays = 4 }));
         }
     }
 

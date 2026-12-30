@@ -28,11 +28,11 @@ internal static class StaffCommand
         }
 
         c.Term.Line(when is { } t ? $"{RosterIo.MonthText(t.Year, t.Month)} 직원 {shown.Count}명" : $"직원 {shown.Count}명");
-        c.Term.Line("번호\t이름\t팀\t역할\t상태");
+        c.Term.Line("번호\t이름\t팀\t역할\t근속 월수\t상태");
         foreach (var s in shown)
         {
             string status = s.LastWorkMonth is { } last ? $"퇴사({last / 100}-{last % 100:D2}까지 근무)" : "재직";
-            c.Term.Line($"{s.Id}\t{s.Name}\t{s.TeamLabel}\t{s.RoleDisplayName}\t{status}");
+            c.Term.Line($"{s.Id}\t{s.Name}\t{s.TeamLabel}\t{s.RoleDisplayName}\t{(s.TenureMonths is { } tenure ? tenure.ToString() : "-")}\t{status}");
         }
 
         return ExitCode.Ok;

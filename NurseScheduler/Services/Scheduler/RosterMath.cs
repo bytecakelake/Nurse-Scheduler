@@ -31,15 +31,28 @@ public static class RosterMath
         return (min, max);
     }
 
+    /// <summary>모든 직원이 한 달에 할 수 있는 밤 근무(N)의 상한(이번 달 날짜만 센다).</summary>
+    public const int MaxNightsPerMonth = 7;
+
+    /// <summary>리더 한 명이 한 달에 맡는 밤 근무 횟수.</summary>
+    public const int LeaderNights = 4;
+
     /// <summary>
-    /// 한 팀이 추가 밤 근무자 몇 명이 필요한지. 팀의 밤 근무는 매일 1회이고 리더 한 명이 4회를 맡으며, 나머지를 추가 밤 근무자가 나눠 맡는다.
-    /// 한 사람이 맡을 수 있는 상한은 <see cref="MaxNightsWithGapRule"/>의 필요조건이라, 이 수는 최소한 이만큼은 필요하다는 뜻이다.
+    /// 한 사람이 한 달에 할 수 있는 밤 근무 횟수의 상한: 월 상한 <see cref="MaxNightsPerMonth"/>회와 밤 근무 간격 규칙까지 본 <see cref="MaxNightsWithGapRule"/> 중 작은 쪽.
+    /// 사전 점검, 생성하기 대화상자, 직원 화면이 모두 이 값을 쓴다.
+    /// </summary>
+    public static int MaxNightsPerPerson(int days, int maxRun, int offDays = 0) =>
+        Math.Min(MaxNightsPerMonth, MaxNightsWithGapRule(days, maxRun, offDays));
+
+    /// <summary>
+    /// 한 팀이 추가 밤 근무자 몇 명이 필요한지. 팀의 밤 근무는 매일 1회이고 리더가 한 명당 4회를 맡으며, 나머지를 추가 밤 근무자가 나눠 맡는다.
+    /// 한 사람이 맡을 수 있는 상한은 <see cref="MaxNightsPerPerson"/>의 가장 큰 경우(연속 근무 3일 이상)라, 이 수는 최소한 이만큼은 필요하다는 뜻이다.
     /// <paramref name="minOffDays"/>는 1인당 최소 휴무 일수(<see cref="OffDaysRange"/>의 최소)이며 모르면 0이다.
     /// </summary>
     public static int AdditionalNightStaffNeeded(int daysInMonth, int leaders, int minOffDays = 0)
     {
-        int remaining = Math.Max(0, daysInMonth - leaders * 4);
-        int perPerson = MaxNightsWithGapRule(daysInMonth, 3, minOffDays);
+        int remaining = Math.Max(0, daysInMonth - leaders * LeaderNights);
+        int perPerson = MaxNightsPerPerson(daysInMonth, 3, minOffDays);
         return remaining == 0 ? 0 : (int)Math.Ceiling(remaining / (double)Math.Max(1, perPerson));
     }
 

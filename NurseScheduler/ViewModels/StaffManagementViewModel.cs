@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -33,7 +34,14 @@ public partial class StaffManagementViewModel : ViewModelBase
     private double _listHeight;
 
     // 양식을 열었을 때의 값. 지금 입력과 다르면 바꾼 입력이 있는 것이다.
-    private (string Name, int TeamId, int RoleIndex, int MaxDaysIndex) _baseline = ("", 0, 1, 3);
+    private (string Name, int TeamId, int RoleIndex, int MaxDaysIndex, string Tenure) _baseline = ("", 0, 1, 3, "");
+
+    // 근속 월수 칸이 마지막으로 읽은 올바른 값. 잘못된 입력은 이 값으로 되돌린다.
+    private int? _committedTenure;
+    private bool _refreshingTenure;
+
+    // 거절한 입력의 글자. 칸은 되돌려 두었으므로 사용자가 칸을 고치기 전까지 저장을 막는 데 쓴다(저장 단추를 누르며 포커스가 먼저 빠져나가 거절된 입력이 되돌려진 글자로 저장되지 않게).
+    private string? _rejectedTenure;
 
     /// <param name="prompt">묻는 대화상자. 근무표 화면과 같은 대화상자 자리를 쓴다.</param>
     /// <param name="toast">저장, 퇴사, 삭제 뒤의 알림. 없으면 이 화면만의 알림을 만든다.</param>
@@ -407,6 +415,72 @@ public partial class StaffManagementViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(MaxConsecutiveDaysInput))]
     private int _maxDaysIndex = StaffMemberEntity.ConsecutiveDaysLimit - 1;
 
+    /// <summary>근속 월수 입력칸의 글자. 입력하는 동안에는 검사하지 않고 <see cref="CommitTenure"/>가 읽는다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    private string _tenureInput = string.Empty;
+
+    /// <summary>근속 월수 입력칸 아래의 이유. 비어 있으면 보이지 않는다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTenureError))]
+    private string _tenureError = string.Empty;
+
+    public bool HasTenureError => TenureError.Length > 0;
+
+    partial void OnTenureInputChanged(string value)
+    {
+        if (!_refreshingTenure)
+        {
+            _rejectedTenure = null;
+            if (TenureError.Length > 0)
+            {
+                TenureError = string.Empty;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 근속 월수 입력을 읽는다(Enter, 포커스를 잃을 때, 저장할 때). 비어 있으면 입력하지 않은 것이고, 0~<see cref="StaffMemberEntity.MaxTenureMonths"/>의
+    /// 정수이면 글자를 다듬어 둔다. 읽을 수 없거나 범위를 벗어나면 입력한 글자를 넣어 이유를 보이고 칸을 마지막으로 읽은 올바른 값으로 되돌린다.
+    /// </summary>
+    /// <returns>입력이 올바르면 true. 거절한 입력은 칸을 고치기 전까지 계속 false다.</returns>
+    public bool CommitTenure()
+    {
+        if (_rejectedTenure is not null)
+        {
+            return false; // 칸을 고치기 전에는 되돌려 둔 글자를 입력으로 받지 않는다.
+        }
+
+        string text = TenureInput.Trim();
+        if (text.Length == 0)
+        {
+            SetTenure(null);
+            return true;
+        }
+
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int months) && months <= StaffMemberEntity.MaxTenureMonths)
+        {
+            SetTenure(months);
+            return true;
+        }
+
+        string rejected = text;
+        SetTenure(_committedTenure);
+        _rejectedTenure = rejected;
+        TenureError = $"근속 월수는 0~{StaffMemberEntity.MaxTenureMonths} 사이의 정수(개월)로 입력해 주세요. 입력한 값: '{rejected}'";
+        return false;
+    }
+
+    // 칸을 이 값의 글자로 바꾸고 이유를 지운다.
+    private void SetTenure(int? months)
+    {
+        _committedTenure = months;
+        _refreshingTenure = true;
+        TenureInput = months?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        TenureError = string.Empty;
+        _refreshingTenure = false;
+    }
+
     public NurseRole SelectedRole => AvailableRoles[Math.Clamp(RoleIndex, 0, AvailableRoles.Length - 1)];
 
     public int MaxConsecutiveDaysInput => MaxDaysIndex + 1;
@@ -446,7 +520,7 @@ public partial class StaffManagementViewModel : ViewModelBase
     }
 
     /// <summary>입력이 양식을 열었을 때와 다른지.</summary>
-    public bool IsDirty => IsFormOpen && (NameInput, SelectedTeam?.Id ?? 0, RoleIndex, MaxDaysIndex) != _baseline;
+    public bool IsDirty => IsFormOpen && (NameInput, SelectedTeam?.Id ?? 0, RoleIndex, MaxDaysIndex, TenureInput.Trim()) != _baseline;
 
     partial void OnIsFormOpenChanged(bool value) => OnPropertyChanged(nameof(FormTitle));
 
@@ -454,7 +528,9 @@ public partial class StaffManagementViewModel : ViewModelBase
 
     private void ClearFormErrors()
     {
+        _rejectedTenure = null;
         NameError = string.Empty;
+        TenureError = string.Empty;
         SaveError = string.Empty;
     }
 
@@ -472,8 +548,9 @@ public partial class StaffManagementViewModel : ViewModelBase
         var team = AvailableTeams.FirstOrDefault(t => t.Id == staff?.TeamId) ?? AvailableTeams.FirstOrDefault();
         int role = staff is null ? 1 : Array.IndexOf(AvailableRoles, staff.Role);
         int maxIndex = (staff?.MaxConsecutiveDays ?? StaffMemberEntity.ConsecutiveDaysLimit) - 1;
-        _baseline = (staff?.Name ?? string.Empty, team?.Id ?? 0, role, maxIndex);
+        _baseline = (staff?.Name ?? string.Empty, team?.Id ?? 0, role, maxIndex, staff?.TenureMonths?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
         NameInput = _baseline.Name;
+        SetTenure(staff?.TenureMonths);
         SelectedTeam = team;
         RoleIndex = role;
         MaxDaysIndex = maxIndex;
@@ -503,6 +580,12 @@ public partial class StaffManagementViewModel : ViewModelBase
     [RelayCommand]
     private void SaveStaff()
     {
+        if (_rejectedTenure is not null)
+        {
+            FocusRequested?.Invoke(StaffFocusTarget.Tenure, 0); // 거절한 근속 월수가 그대로이므로 이유를 둔 채 저장하지 않는다.
+            return;
+        }
+
         ClearFormErrors();
         string name = NameInput.Trim();
         if (name.Length == 0)
@@ -524,6 +607,12 @@ public partial class StaffManagementViewModel : ViewModelBase
             return;
         }
 
+        if (!CommitTenure())
+        {
+            FocusRequested?.Invoke(StaffFocusTarget.Tenure, 0);
+            return;
+        }
+
         if (SelectedTeam is null)
         {
             SaveError = "팀을 골라 주세요";
@@ -537,6 +626,7 @@ public partial class StaffManagementViewModel : ViewModelBase
             Role = SelectedRole,
             TeamId = SelectedTeam.Id,
             MaxConsecutiveDays = MaxConsecutiveDaysInput,
+            TenureMonths = _committedTenure,
         };
 
         AppError? error;
@@ -568,14 +658,14 @@ public partial class StaffManagementViewModel : ViewModelBase
     private void ReloadKeepingForm()
     {
         var team = SelectedTeam;
-        var typed = (NameInput, RoleIndex, MaxDaysIndex);
+        var typed = (NameInput, RoleIndex, MaxDaysIndex, TenureInput);
         string reason = SaveError;
         bool wasEditing = Selected is not null;
         LoadStaffList();
         if (wasEditing && Selected is null)
         {
             OpenForm(null);
-            (NameInput, RoleIndex, MaxDaysIndex) = typed;
+            (NameInput, RoleIndex, MaxDaysIndex, TenureInput) = typed;
             SaveError = $"{reason} 입력한 내용은 새 직원으로 저장할 수 있습니다";
             FocusRequested?.Invoke(StaffFocusTarget.Name, 0);
         }

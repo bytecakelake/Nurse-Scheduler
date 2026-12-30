@@ -20,9 +20,9 @@ public class ExcelServiceTests : IDisposable
 
     private static readonly List<StaffMemberEntity> Staff =
     [
-        new() { Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, TeamDisplayName = "1팀" },
-        new() { Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀" },
-        new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" },
+        new() { TenureMonths = 24, Id = 1, Name = "김수간", Role = NurseRole.Leader, TeamId = 1, TeamDisplayName = "1팀" },
+        new() { TenureMonths = 24, Id = 2, Name = "이간호", Role = NurseRole.General, TeamId = 1, TeamDisplayName = "1팀" },
+        new() { TenureMonths = 24, Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2, TeamDisplayName = "2팀" },
     ];
 
     public ExcelServiceTests() => Directory.CreateDirectory(_directory);
@@ -77,7 +77,7 @@ public class ExcelServiceTests : IDisposable
         string path = NewPath();
         var assignments = SampleAssignments();
         _service.ExportScheduleToExcel(path, Year, Month, Staff, assignments);
-        var renamed = Staff.Select(s => new StaffMemberEntity { Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, TeamId = s.TeamId, TeamDisplayName = s.TeamDisplayName }).ToList();
+        var renamed = Staff.Select(s => new StaffMemberEntity { TenureMonths = 24, Id = s.Id, Name = s.Name + "(개명)", Role = s.Role, TeamId = s.TeamId, TeamDisplayName = s.TeamDisplayName }).ToList();
 
         var imported = _service.ImportScheduleFromExcel(path, Year, Month, renamed).Assignments;
 
@@ -118,7 +118,7 @@ public class ExcelServiceTests : IDisposable
     }
 
     private static StaffMemberEntity Member(uint id, string name, int teamId, string teamName) =>
-        new() { Id = id, Name = name, Role = NurseRole.General, TeamId = teamId, TeamDisplayName = teamName };
+        new() { TenureMonths = 24, Id = id, Name = name, Role = NurseRole.General, TeamId = teamId, TeamDisplayName = teamName };
 
     [Fact]
     public void Export_WritesTheStoredTeamNameAndImportStillReadsTheFileAfterTheTeamsAreRenamed()
@@ -178,7 +178,7 @@ public class ExcelServiceTests : IDisposable
         string dbPath = Path.Combine(_directory, "teams.db");
         using var db = TestRosters.OpenWithStaff(dbPath);
         Assert.Null(db.AddTeam("가나다"));
-        Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 3 }));
+        Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새직원", Role = NurseRole.General, TeamId = 3 }));
         Assert.Null(db.RenameTeam(1, "하하")); // 이름이 뒤로 가도 순서는 만든 순서다.
 
         string path = NewPath();
@@ -335,8 +335,8 @@ public class ExcelServiceTests : IDisposable
         // 이름이 근무 코드와 같은 직원: 날짜 열이 아닌 이름 칸에는 색을 입히면 안 된다.
         List<StaffMemberEntity> staff =
         [
-            new() { Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, TeamId = 1 },
-            new() { Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, TeamId = 1 },
+            new() { TenureMonths = 24, Id = 1, Name = ShiftCodes.Evening, Role = NurseRole.General, TeamId = 1 },
+            new() { TenureMonths = 24, Id = 2, Name = ShiftCodes.Off, Role = NurseRole.General, TeamId = 1 },
         ];
         string path = NewPath();
         _service.ExportScheduleToExcel(path, Year, Month, staff, new Dictionary<uint, Dictionary<int, string>>
@@ -604,9 +604,9 @@ public class ExcelServiceTests : IDisposable
     {
         StaffMemberEntity[] twins =
         [
-            new() { Id = 1, Name = "김간호", Role = NurseRole.General, TeamId = 1 },
-            new() { Id = 2, Name = "김간호", Role = NurseRole.General, TeamId = 2 },
-            new() { Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2 },
+            new() { TenureMonths = 24, Id = 1, Name = "김간호", Role = NurseRole.General, TeamId = 1 },
+            new() { TenureMonths = 24, Id = 2, Name = "김간호", Role = NurseRole.General, TeamId = 2 },
+            new() { TenureMonths = 24, Id = 3, Name = "박신입", Role = NurseRole.Newbie, TeamId = 2 },
         ];
         string path = NewPath();
         XlsxTestFile.WriteSimpleSheet(path,

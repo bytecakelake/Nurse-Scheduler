@@ -243,7 +243,7 @@ public class TeamStorageTests : IDisposable
         using var db = TestRosters.OpenWithStaff(_path);
         Assert.Null(db.AddTeam("내과"));
         var team = db.GetTeams().Single(t => t.Name == "내과");
-        Assert.Null(db.AddStaff(new StaffMemberEntity { Name = "내과직원", Role = NurseRole.General, TeamId = team.Id }));
+        Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "내과직원", Role = NurseRole.General, TeamId = team.Id }));
 
         var refused = db.DeleteTeam(team.Id)!;
 
@@ -274,7 +274,7 @@ public class TeamStorageTests : IDisposable
     {
         using var db = TestRosters.OpenWithStaff(_path);
 
-        var added = db.AddStaff(new StaffMemberEntity { Name = "새직원", Role = NurseRole.General, TeamId = 9 });
+        var added = db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "새직원", Role = NurseRole.General, TeamId = 9 });
         var member = db.GetAllStaff()[0];
         member.TeamId = 9;
         var updated = db.UpdateStaff(member);

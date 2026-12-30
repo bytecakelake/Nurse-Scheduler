@@ -15,16 +15,16 @@ public class EngineAuditTests
 {
     private static List<StaffMemberEntity> StandardStaff(int maxRun = 4) =>
     [
-        new() { Id = 1, Name = "김리더", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = maxRun },
-        new() { Id = 2, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
-        new() { Id = 3, Name = "박일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
-        new() { Id = 4, Name = "최일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
-        new() { Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = maxRun },
-        new() { Id = 6, Name = "한리더", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = maxRun },
-        new() { Id = 7, Name = "윤일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
-        new() { Id = 8, Name = "장일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
-        new() { Id = 9, Name = "임일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
-        new() { Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 1, Name = "김리더", Role = NurseRole.Leader, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 2, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 3, Name = "박일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 4, Name = "최일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 5, Name = "정신규", Role = NurseRole.Newbie, TeamId = 1, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 6, Name = "한리더", Role = NurseRole.Leader, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 7, Name = "윤일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 8, Name = "장일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 9, Name = "임일반", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = maxRun },
+        new() { TenureMonths = 24, Id = 10, Name = "강신규", Role = NurseRole.Newbie, TeamId = 2, MaxConsecutiveDays = maxRun },
     ];
 
     private static readonly HashSet<uint> AllNonLeaders = [2, 3, 4, 5, 7, 8, 9, 10];
@@ -176,8 +176,8 @@ public class EngineAuditTests
     {
         // 1팀 4명, 2팀 7명: 휴무를 전원 고르게 나누면 1팀은 매일 3명을 채울 수 없다(인원 이탈 상황).
         var staff = StandardStaff().Where(s => s.Id != 5).ToList();
-        staff.Add(new() { Id = 11, Name = "추가1", Role = NurseRole.General, TeamId = 2 });
-        staff.Add(new() { Id = 12, Name = "추가2", Role = NurseRole.General, TeamId = 2 });
+        staff.Add(new() { TenureMonths = 24, Id = 11, Name = "추가1", Role = NurseRole.General, TeamId = 2 });
+        staff.Add(new() { TenureMonths = 24, Id = 12, Name = "추가2", Role = NurseRole.General, TeamId = 2 });
 
         var issues = PreIssues(new ScheduleRequest
         {
@@ -278,7 +278,7 @@ public class EngineAuditTests
     [Fact]
     public void Infeasible_ListsConflictingConditionsByName()
     {
-        // 사전 점검은 통과하지만 불가능한 경우: 1팀 추가 밤 근무자(이일반·박일반)가 둘 다 10~12일에 희망 휴무를 내면
+        // 사전 점검은 통과하지만 불가능한 경우: 1팀 추가 밤 근무자 넷(이일반·박일반·최일반·정신규)이 모두 10~12일에 희망 휴무를 내면
         // 그 사흘의 1팀 밤 근무는 리더가 연속 3일 맡아야 하는데, 리더 밤 근무는 2일 연속 2번이어야 한다.
         var request = InfeasibleRequest();
         Assert.Empty(PreIssues(request));
@@ -289,13 +289,15 @@ public class EngineAuditTests
         Assert.Equal(ScheduleStopReason.None, result.StopReason);
         Assert.Contains("- '이일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
         Assert.Contains("- '박일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+        Assert.Contains("- '최일반'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
+        Assert.Contains("- '정신규'의 희망 휴무(10, 11, 12일)", result.DiagnosticBottlenecks);
     }
 
-    /// <summary>사전 점검은 통과하지만 근무표가 없는 입력(1팀 추가 밤 근무자 둘이 10~12일에 모두 희망 휴무).</summary>
+    /// <summary>사전 점검은 통과하지만 근무표가 없는 입력(1팀 추가 밤 근무자 넷이 10~12일에 모두 희망 휴무. 1팀에 추가 밤 근무자가 아닌 일반 둘이 더 있다).</summary>
     private static ScheduleRequest InfeasibleRequest()
     {
         var wanted = new List<WantedOffEntity>();
-        foreach (uint id in new uint[] { 2, 3 })
+        foreach (uint id in new uint[] { 2, 3, 4, 5 })
         {
             foreach (int d in new[] { 10, 11, 12 })
             {
@@ -303,9 +305,14 @@ public class EngineAuditTests
             }
         }
 
+        var staff = StandardStaff();
+        staff.Add(new() { TenureMonths = 24, Id = 11, Name = "추가1", Role = NurseRole.General, TeamId = 1 });
+        staff.Add(new() { TenureMonths = 24, Id = 12, Name = "추가2", Role = NurseRole.General, TeamId = 1 });
+        staff.Add(new() { TenureMonths = 24, Id = 13, Name = "추가3", Role = NurseRole.General, TeamId = 2 });
+        staff.Add(new() { TenureMonths = 24, Id = 14, Name = "추가4", Role = NurseRole.General, TeamId = 2 });
         return new ScheduleRequest
         {
-            Year = 2026, Month = 6, StaffMembers = StandardStaff(), LeaderNightDelegates = [2, 3, 7, 8, 9, 10],
+            Year = 2026, Month = 6, StaffMembers = staff, LeaderNightDelegates = [2, 3, 4, 5, 7, 8, 9, 10],
             WantedRequests = wanted, RandomSeed = 3,
         };
     }
@@ -481,7 +488,8 @@ public class EngineAuditTests
 
         Assert.Equal("2,3,4,5 | 7,8,9,10 | 1,6", Describe(ShiftCodes.Day));
         Assert.Equal("2,3,4,5 | 7,8,9,10", Describe(ShiftCodes.Evening));
-        Assert.Equal("2,3 | 7,8,9,10", Describe(ShiftCodes.Night));
+        Assert.Equal("", Describe(ShiftCodes.Night)); // 밤 근무는 공정성 비교 그룹이 없다. 근속 순서와 1인 월 7회가 정한다.
+        Assert.DoesNotContain(groups, g => g.Shift == ShiftCodes.Night);
         Assert.Equal("2,3,4,5,7,8,9,10 | 1,6", Describe(ShiftCodes.Mid));
     }
 
@@ -500,7 +508,7 @@ public class EngineAuditTests
         Assert.True(result.IsOptimal);
         foreach (var team in new uint[][] { [2, 3, 4, 5], [7, 8, 9, 10] })
         {
-            foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening, ShiftCodes.Night })
+            foreach (var shift in new[] { ShiftCodes.Day, ShiftCodes.Evening }) // 밤 근무는 공정성 목적이 아니다.
             {
                 var counts = team.Select(id => result.Assignments[id].Values.Count(v => v == shift)).ToList();
                 Assert.True(counts.Max() - counts.Min() <= 1, $"{shift}: {string.Join(", ", counts)}");
@@ -530,7 +538,15 @@ public class EngineAuditTests
         // 다른 팀, 다른 근무의 차이도 센다.
         for (int day = 10; day <= 12; day++)
         {
-            assignments[7][day] = ShiftCodes.Night;
+            assignments[7][day] = ShiftCodes.Evening;
+        }
+
+        Assert.Equal(3, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));
+
+        // 밤 근무 횟수의 차이는 세지 않는다.
+        for (int day = 20; day <= 22; day++)
+        {
+            assignments[8][day] = ShiftCodes.Night;
         }
 
         Assert.Equal(3, CpSatSchedulerEngine.MaxFairnessSpread(request, assignments));

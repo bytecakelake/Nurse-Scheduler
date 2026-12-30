@@ -46,11 +46,12 @@
         <!-- 목록: 모든 직원의 줄로 자리를 채우고(검색으로 줄어도 줄 높이는 그대로), 넘치면 스크롤한다. -->
         <Grid x:Name="ListArea" RowDefinitions="Auto,*">
             <Border Classes="list-header">
-                <Grid ColumnDefinitions="1.4*,1*,1*,1.6*">
+                <Grid ColumnDefinitions="1.4*,1*,1*,0.8*,1.6*">
                     <TextBlock Text="이름" />
                     <TextBlock Grid.Column="1" Text="팀" />
                     <TextBlock Grid.Column="2" Text="역할" />
-                    <TextBlock Grid.Column="3" Text="{Binding LastColumnHeader}" />
+                    <TextBlock Grid.Column="3" Text="근속" />
+                    <TextBlock Grid.Column="4" Text="{Binding LastColumnHeader}" />
                 </Grid>
             </Border>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
@@ -63,13 +64,14 @@
                                         AutomationProperties.Name="{Binding AutomationName}"
                                         Command="{Binding $parent[ItemsControl].((vm:StaffManagementViewModel)DataContext).PickCommand}" CommandParameter="{Binding}">
                                     <Grid>
-                                        <Grid ColumnDefinitions="1.4*,1*,1*,1.6*" Margin="20,0">
+                                        <Grid ColumnDefinitions="1.4*,1*,1*,0.8*,1.6*" Margin="20,0">
                                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                                             <TextBlock Grid.Column="1" Text="{Binding TeamLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                                             <Border Grid.Column="2" Classes="tag" Classes.leader="{Binding IsLeader}" Classes.newbie="{Binding IsNewbie}">
                                                 <TextBlock Text="{Binding RoleText}" />
                                             </Border>
-                                            <TextBlock Grid.Column="3" Text="{Binding LastColumn}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="3" Text="{Binding TenureText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                                            <TextBlock Grid.Column="4" Text="{Binding LastColumn}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         </Grid>
                                         <Border Width="4" HorizontalAlignment="Left" Background="{DynamicResource FocusBrush}" IsVisible="{Binding IsSelected}" />
                                         <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource LineBrush}" />
@@ -160,6 +162,16 @@
                                     <ListBoxItem Content="4일" />
                                 </ListBox>
                                 <TextBlock Classes="sub" Text="이 일수만큼 이어서 일하면 다음 날은 쉽니다" IsVisible="{Binding !HasSaveError}" />
+                            </StackPanel>
+                            <StackPanel Classes="field" Margin="16,10,16,2">
+                                <TextBlock Text="근속 월수" FontWeight="SemiBold" />
+                                <Panel>
+                                    <TextBox x:Name="TenureBox" Classes="flat" Text="{Binding TenureInput, Mode=TwoWay}" PlaceholderText="예: 38 (개월)" AutomationProperties.Name="근속 월수" />
+                                    <Border BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="2" CornerRadius="{DynamicResource ControlCornerRadius}"
+                                            IsHitTestVisible="False" IsVisible="{Binding HasTenureError}" />
+                                </Panel>
+                                <TextBlock Classes="error" Text="{Binding TenureError}" IsVisible="{Binding HasTenureError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                <TextBlock Classes="sub" Text="개월 수를 직접 입력합니다. 저절로 늘지 않으니 바뀌면 고쳐 주세요. 같은 팀 추가 밤 근무자의 밤 근무 순서에 쓰입니다" TextWrapping="Wrap" IsVisible="{Binding !HasTenureError}" />
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

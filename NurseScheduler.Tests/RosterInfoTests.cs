@@ -100,7 +100,8 @@ public class RosterInfoTests : IDisposable
         var staff = new List<StaffMemberEntity> { Nurse(1, "가", NurseRole.Leader), Nurse(2, "나") };
         string before = RosterFingerprint.Compute(Year, Month, staff, Teams);
 
-        Assert.Equal(16, before.Length);
+        Assert.StartsWith("v2:", before);
+        Assert.Equal(3 + 16, before.Length);
         Assert.Equal(before, RosterFingerprint.Compute(Year, Month, [Nurse(2, "나"), Nurse(1, "가", NurseRole.Leader)], Teams)); // 순서와 상관없다
         Assert.Equal(before, RosterFingerprint.Compute(Year, Month, [Nurse(1, "다른 이름", NurseRole.Leader), Nurse(2, "나")], [new() { Id = 1, Name = "새 이름" }, Teams[1]]));
         Assert.NotEqual(before, RosterFingerprint.Compute(Year, Month, [Nurse(1, "가", NurseRole.General), Nurse(2, "나")], Teams));
@@ -110,6 +111,109 @@ public class RosterInfoTests : IDisposable
         var shorter = Nurse(2, "나");
         shorter.MaxConsecutiveDays = 3;
         Assert.NotEqual(before, RosterFingerprint.Compute(Year, Month, [staff[0], shorter], Teams));
+        var tenured = Nurse(2, "나");
+        tenured.TenureMonths = 12;
+        string withTenure = RosterFingerprint.Compute(Year, Month, [staff[0], tenured], Teams);
+        Assert.NotEqual(before, withTenure); // 근속 월수가 있는지는 순위에 들어간다.
+    }
+
+    private static StaffMemberEntity WithTenure(uint id, int? tenure, int team = 1)
+    {
+        var member = Nurse(id, $"직원{id}", team: team);
+        member.TenureMonths = tenure;
+        return member;
+    }
+
+    [Fact]
+    public void Fingerprint_FollowsTheTenureOrderInATeam_NotTheRawMonths()
+    {
+        var leader = Nurse(1, "가", NurseRole.Leader);
+        string Fingerprint(params StaffMemberEntity[] members) => RosterFingerprint.Compute(Year, Month, [leader, .. members], Teams);
+        string before = Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 20));
+
+        Assert.Equal(before, Fingerprint(WithTenure(2, 11), WithTenure(3, 21), WithTenure(4, 21))); // 모두 한 달씩 늘었다.
+        Assert.Equal(before, Fingerprint(WithTenure(2, 1), WithTenure(3, 90), WithTenure(4, 90))); // 순서가 같으면 값이 달라도 같다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 25), WithTenure(3, 20), WithTenure(4, 20))); // 순서가 뒤집혔다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 21))); // 같던 둘이 갈렸다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, null))); // 근속 월수가 없어졌다.
+
+        // 다른 팀의 근속과는 견주지 않는다.
+        string twoTeams = Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 5, team: 2));
+        Assert.Equal(twoTeams, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 500, team: 2)));
+
+        // 리더의 근속은 순서에 들어가지 않는다.
+        var tenuredLeader = Nurse(1, "가", NurseRole.Leader);
+        tenuredLeader.TenureMonths = 300;
+        Assert.Equal(before, RosterFingerprint.Compute(Year, Month, [tenuredLeader, WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 20)], Teams));
+    }
+
+    [Fact]
+    public void Matches_AfterEveryoneGainsAMonthOfTenure_StillMatches()
+    {
+        var members = new List<StaffMemberEntity> { Nurse(1, "가", NurseRole.Leader), WithTenure(2, 10), WithTenure(3, 20) };
+        string saved = RosterFingerprint.Compute(Year, Month, members, Teams);
+        foreach (var m in members) m.TenureMonths = m.TenureMonths is { } t ? t + 1 : null;
+        Assert.True(RosterFingerprint.Matches(saved, Year, Month, members, Teams));
+        members[1].TenureMonths = 40; // 순서가 뒤집혔다.
+        Assert.False(RosterFingerprint.Matches(saved, Year, Month, members, Teams));
+    }
+
+    // 2.0.0이 쓰던 지문 식(접두사와 근속 월수 없음). 업그레이드한 앱이 저장된 근무표를 바뀐 것으로 보지 않는지 이 식으로 만든 지문으로 확인한다.
+    private static string FingerprintOf200(IEnumerable<StaffMemberEntity> staff, IEnumerable<TeamEntity> teams)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var s in StaffRoster.WorkingIn(staff, Year, Month).OrderBy(s => s.Id))
+        {
+            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays).Append(';');
+        }
+
+        foreach (var t in teams.OrderBy(t => t.Id))
+        {
+            text.Append('t').Append(t.Id).Append(';');
+        }
+
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())), 0, 8);
+    }
+
+    [Fact]
+    public void Fingerprint200_StillMatches_AlsoAfterTenureWasEntered_ButNotAfterOtherChanges()
+    {
+        var (staff, roster) = Base();
+        var old = new SavedRosterInfoEntity { Fingerprint = FingerprintOf200(staff, Teams) };
+        Assert.Equal(16, old.Fingerprint.Length);
+
+        // 업그레이드만 한 상태: 저장된 달은 정보가 바뀐 것으로 보이지 않는다.
+        Assert.True(RosterFingerprint.Matches(old.Fingerprint, Year, Month, staff, Teams));
+        Assert.Empty(Find(staff, roster, info: old));
+
+        // 그 뒤 근속 월수를 입력해도, 근속 월수 없이 만든 근무표라 바뀐 것으로 보이지 않는다.
+        staff[0].TenureMonths = 36;
+        staff[1].TenureMonths = 12;
+        Assert.Empty(Find(staff, roster, info: old));
+
+        // 그 밖의 정보가 바뀌면 옛 지문으로도 알아챈다.
+        staff[1].Role = NurseRole.Newbie;
+        Assert.Equal(RosterIssueFinder.InfoChangedText, Assert.Single(Find(staff, roster, info: old)).Text);
+    }
+
+    [Fact]
+    public void Fingerprint2_ReportsAChangedTenureOrder_ButNotAMonthlyIncrease()
+    {
+        var (staff, roster) = Base();
+        staff[0].TenureMonths = 36;
+        staff[1].TenureMonths = 12;
+        var info = InfoFor(staff);
+        Assert.Empty(Find(staff, roster, info: info));
+
+        staff[0].TenureMonths = 37; // 달마다 모두 한 달씩 늘어난다.
+        staff[1].TenureMonths = 13;
+        Assert.Empty(Find(staff, roster, info: info));
+
+        staff[1].TenureMonths = 40; // 순서가 뒤집혔다.
+        Assert.Equal(RosterIssueFinder.InfoChangedText, Assert.Single(Find(staff, roster, info: info)).Text);
+
+        staff[1].TenureMonths = null; // 입력을 지운 것도 바뀐 것이다.
+        Assert.Equal(RosterIssueFinder.InfoChangedText, Assert.Single(Find(staff, roster, info: info)).Text);
     }
 
     [Fact]

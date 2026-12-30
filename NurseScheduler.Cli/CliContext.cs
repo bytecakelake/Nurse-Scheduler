@@ -117,7 +117,8 @@ internal static class RosterIo
             db.GetWantedOffs(year, month),
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
-            db.GetTeams());
+            db.GetTeams(),
+            savedRoster: true);
 
     /// <summary>
     /// 근무표를 저장한다. 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않는다(한 트랜잭션).
@@ -203,7 +204,7 @@ internal static class RosterIo
 /// 저장하는 순간의 데이터베이스에서 한 번 만들어 견준다. 앱 화면과 달리 근무표를 찾지 못해도 이월을 비교한다.
 /// </summary>
 internal sealed record InputSnapshot(
-    List<(uint Id, string Name, NurseRole Role, int TeamId, int MaxDays, int? LastWork)> Staff,
+    List<(uint Id, string Name, NurseRole Role, int TeamId, int MaxDays, int? LastWork, int? Tenure)> Staff,
     List<int> Teams,
     List<string> TeamNames,
     List<(uint StaffId, int Day, string Shift)> Wanted,
@@ -241,7 +242,7 @@ internal sealed record InputSnapshot(
         var ids = working.Select(s => s.Id).ToHashSet();
         var nextWorking = working.Where(s => StaffRoster.WorksIn(s, following.Year, following.Month)).Select(s => s.Id).ToHashSet();
         return new InputSnapshot(
-            [.. working.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth)).Order()],
+            [.. working.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth, s.TenureMonths)).Order()],
             [.. teams.Select(t => t.Id).Order()],
             [.. teams.Select(t => t.Name)],
             [.. wanted.Where(w => w.Year == year && w.Month == month).Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()],

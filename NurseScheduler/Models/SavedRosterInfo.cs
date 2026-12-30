@@ -53,16 +53,63 @@ public class SavedRosterInfoEntity
 
 /// <summary>
 /// 근무표 규칙에 영향을 주는 직원과 팀 정보의 짧은 지문. 이름은 규칙과 무관하므로 넣지 않는다(이름만 바뀌어도 근무표는 맞다).
-/// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일과 팀 번호 목록을 본다.
+/// 그 달에 일하는 직원의 번호, 역할, 팀 번호, 최대 연속 근무일, 같은 팀 안의 근속 순위와 팀 번호 목록을 본다.
+/// 같은 팀 추가 밤 근무자의 밤 근무 순서는 근속의 순서로 정해지므로 근속 월수 자체가 아니라 순위만 넣는다(해마다 모두의 근속이 늘어도 지문은 그대로다).
+/// 근속 월수가 규칙에 들어오기 전 버전(2.0.0)의 지문은 접두사가 없고 근속 월수를 담지 않는다. 그 근무표는 근속 월수 없이 만들었으므로
+/// <see cref="Matches"/>가 옛 방식으로 견주어, 업그레이드만으로 저장된 달이 정보가 바뀐 것으로 보이지 않게 한다.
 /// </summary>
 public static class RosterFingerprint
 {
-    public static string Compute(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams)
+    /// <summary>근속 월수를 담은 지문의 접두사. 이 접두사가 없는 지문은 옛 방식(근속 월수 없음)이다.</summary>
+    public const string CurrentPrefix = "v2:";
+
+    /// <summary>지금 방식의 지문. 근속 월수가 없는 직원은 빈 칸으로 담는다.</summary>
+    public static string Compute(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams) =>
+        CurrentPrefix + Hash(year, month, staff, teams, withTenure: true);
+
+    /// <summary>저장된 지문이 지금의 직원과 팀 정보와 같은지. 접두사가 없는 옛 지문은 근속 월수를 빼고 견준다.</summary>
+    public static bool Matches(string saved, int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams) =>
+        saved.StartsWith(CurrentPrefix, StringComparison.Ordinal)
+            ? saved == Compute(year, month, staff, teams)
+            : saved == Hash(year, month, staff, teams, withTenure: false);
+
+    /// <summary>
+    /// 같은 팀 리더가 아닌 직원 사이에서 근속 월수의 순위(같으면 같은 순위, 짧은 쪽이 0). 근속 월수가 없는 직원은 따로 한 순위("-")이고 리더는 "L"이다.
+    /// 순서만 보므로 모두의 근속이 같이 늘어도 지문은 그대로이고, 순서가 바뀌면 달라진다.
+    /// </summary>
+    private static string TenureRank(StaffMemberEntity member, System.Collections.Generic.IReadOnlyList<StaffMemberEntity> working)
+    {
+        if (member.Role == NurseRole.Leader)
+        {
+            return "L";
+        }
+
+        if (member.TenureMonths is not { } own)
+        {
+            return "-";
+        }
+
+        return working
+            .Where(o => o.Role != NurseRole.Leader && o.TeamId == member.TeamId && o.TenureMonths is not null && o.TenureMonths < own)
+            .Select(o => o.TenureMonths!.Value)
+            .Distinct()
+            .Count()
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string Hash(int year, int month, System.Collections.Generic.IEnumerable<StaffMemberEntity> staff, System.Collections.Generic.IEnumerable<TeamEntity> teams, bool withTenure)
     {
         var text = new StringBuilder();
-        foreach (var s in StaffRoster.WorkingIn(staff, year, month).OrderBy(s => s.Id))
+        var working = StaffRoster.WorkingIn(staff, year, month).OrderBy(s => s.Id).ToList();
+        foreach (var s in working)
         {
-            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays).Append(';');
+            text.Append('s').Append(s.Id).Append(':').Append((int)s.Role).Append(':').Append(s.TeamId).Append(':').Append(s.MaxConsecutiveDays);
+            if (withTenure)
+            {
+                text.Append(':').Append(TenureRank(s, working));
+            }
+
+            text.Append(';');
         }
 
         foreach (var t in teams.OrderBy(t => t.Id))

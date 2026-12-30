@@ -1,4 +1,5 @@
 using System;
+using NurseScheduler.Models;
 
 namespace NurseScheduler.Services.Errors;
 
@@ -9,6 +10,7 @@ public static class StaffErrors
     public const string LastWorkMonthInvalidCode = "staff.last-work-month-invalid";
     public const string DeleteActiveCode = "staff.delete-active";
     public const string SaveFailedCode = "staff.save-failed";
+    public const string TenureInvalidCode = "staff.tenure-invalid";
 
     /// <summary>다른 곳에서 이미 지워져 직원을 찾을 수 없다.</summary>
     public static AppError NotFound(uint staffId) =>
@@ -24,6 +26,12 @@ public static class StaffErrors
     public static AppError DeleteActive(uint staffId, string staffName) =>
         new(DeleteActiveCode,
             screen: AppError.Values(("staffName", staffName)),
+            log: AppError.Values(("staffId", staffId)));
+
+    /// <summary>근속 월수가 0~1200 밖이다. 아무것도 바꾸지 않았다.</summary>
+    public static AppError TenureInvalid(uint staffId, int months) =>
+        new(TenureInvalidCode,
+            screen: AppError.Values(("months", months), ("max", StaffMemberEntity.MaxTenureMonths)),
             log: AppError.Values(("staffId", staffId)));
 
     /// <summary>저장소가 직원 등록, 수정, 퇴사 처리, 되돌리기를 거부했다. 아무것도 바뀌지 않았다.</summary>

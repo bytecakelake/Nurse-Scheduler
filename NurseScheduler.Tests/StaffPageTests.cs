@@ -859,4 +859,138 @@ public class StaffPageTests : IDisposable
         _vm.LoadStaffList();
         Assert.Equal(44, _vm.RowHeight); // 퇴사한 직원이 숨겨져 9명이 된다.
     }
+
+    // ---- 근속 월수 ----
+
+    [UiFact]
+    public async Task TheFormShowsTheStoredTenure_AndSavesWhatWasTyped()
+    {
+        var person = _db.GetAllStaff().Single(s => s.Id == 3);
+        person.TenureMonths = 38;
+        Assert.Null(_db.UpdateStaff(person));
+        _vm.LoadStaffList();
+
+        await Pick(3);
+        Assert.Equal("38", _vm.TenureInput);
+        Assert.False(_vm.IsDirty);
+        Assert.Equal("38개월", Row(3).TenureText);
+        Assert.Equal("24개월", Row(2).TenureText); // 시험용 직원은 모두 24개월이다.
+        Assert.Equal("-", new StaffRowViewModel(new StaffMemberEntity { Name = "x" }, false).TenureText);
+
+        _vm.TenureInput = " 007 ";
+        Assert.True(_vm.IsDirty);
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.Equal(7, _db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+        Assert.False(_vm.IsFormOpen);
+        Assert.Equal("7개월", Row(3).TenureText);
+    }
+
+    [UiFact]
+    public async Task AnEmptyTenureFieldMeansNotEntered()
+    {
+        await _vm.AddCommand.ExecuteAsync(null);
+        _vm.NameInput = "근속 없는 직원";
+        Assert.Equal(string.Empty, _vm.TenureInput);
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.Null(_db.GetAllStaff().Single(s => s.Name == "근속 없는 직원").TenureMonths);
+
+        await Pick(3);
+        _vm.TenureInput = "12";
+        _vm.SaveStaffCommand.Execute(null);
+        await Pick(3);
+        _vm.TenureInput = "  ";
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Null(_db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+    }
+
+    [UiTheory]
+    [InlineData("abc")]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("1201")]
+    [InlineData("99999999999")]
+    [InlineData("+3")]
+    public async Task InvalidTenure_IsCheckedWhenCommitted_NamesTheFieldAndTheText_AndRestoresTheOldValue(string typed)
+    {
+        var person = _db.GetAllStaff().Single(s => s.Id == 3);
+        person.TenureMonths = 38;
+        Assert.Null(_db.UpdateStaff(person));
+        _vm.LoadStaffList();
+        await Pick(3);
+
+        _vm.TenureInput = typed;
+        Assert.False(_vm.HasTenureError); // 입력하는 동안에는 검사하지 않는다.
+
+        Assert.False(_vm.CommitTenure());
+
+        Assert.True(_vm.HasTenureError);
+        Assert.Contains("근속 월수", _vm.TenureError);
+        Assert.Contains($"'{typed}'", _vm.TenureError);
+        Assert.Equal("38", _vm.TenureInput);
+
+        _vm.TenureInput = "40"; // 다시 입력하기 시작하면 이유가 사라진다.
+        Assert.False(_vm.HasTenureError);
+        Assert.True(_vm.CommitTenure());
+        Assert.Equal("40", _vm.TenureInput);
+    }
+
+    [UiFact]
+    public async Task SavingWithAnInvalidTenure_StopsAtTheField_AndStoresNothing()
+    {
+        await Pick(3);
+        _vm.NameInput = "바뀌면 안 됨";
+        _vm.TenureInput = "열두 달";
+        var focus = new List<StaffFocusTarget>();
+        _vm.FocusRequested += (target, _) => focus.Add(target);
+
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.True(_vm.IsFormOpen);
+        Assert.True(_vm.HasTenureError);
+        Assert.Equal([StaffFocusTarget.Tenure], focus);
+        Assert.Equal("박간호 (G2)", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+        Assert.Equal("바뀌면 안 됨", _vm.NameInput); // 입력은 그대로 남는다.
+    }
+
+    [UiFact]
+    public async Task SavingRightAfterTheTenureFieldLostFocusWithAnInvalidValue_DoesNotSaveTheRevertedValue()
+    {
+        var person = _db.GetAllStaff().Single(s => s.Id == 3);
+        person.TenureMonths = 38;
+        Assert.Null(_db.UpdateStaff(person));
+        _vm.LoadStaffList();
+        await Pick(3);
+        _vm.NameInput = "바뀐 이름";
+        _vm.TenureInput = "열두 달";
+
+        // 저장 단추를 누르면 포커스가 먼저 빠져나가 칸이 입력을 읽고(LostFocus), 이어서 저장 명령이 실행된다.
+        Assert.False(_vm.CommitTenure());
+        Assert.Equal("38", _vm.TenureInput);
+        _vm.SaveStaffCommand.Execute(null);
+
+        Assert.True(_vm.IsFormOpen);
+        Assert.True(_vm.HasTenureError);
+        Assert.Contains("'열두 달'", _vm.TenureError);
+        Assert.Equal("박간호 (G2)", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+        Assert.Equal(38, _db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+
+        // 칸을 고치면 다시 저장할 수 있다.
+        _vm.TenureInput = "39";
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.Equal(39, _db.GetAllStaff().Single(s => s.Id == 3).TenureMonths);
+        Assert.Equal("바뀐 이름", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+    }
+
+    [UiFact]
+    public async Task ChangingOnlyTheTenure_MarksTheFormAsChanged_AndRevertingClearsIt()
+    {
+        await Pick(3);
+        Assert.False(_vm.IsDirty);
+        _vm.TenureInput = "5";
+        Assert.True(_vm.IsDirty);
+        _vm.TenureInput = "24"; // 시험용 직원의 근속 월수
+        Assert.False(_vm.IsDirty);
+    }
 }

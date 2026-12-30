@@ -161,7 +161,10 @@ public partial class RosterViewModel
         foreach (var team in MonthTeams(year, month))
         {
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
-            int needed = RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader), minOff);
+            // 팀에 리더가 아닌 직원이 필요한 수보다 적으면 팀 점검이 알리므로, 있는 사람보다 많이 고르라고 하지 않는다.
+            int needed = Math.Min(
+                RosterMath.AdditionalNightStaffNeeded(days, members.Count(s => s.Role == NurseRole.Leader), minOff),
+                members.Count(s => s.Role != NurseRole.Leader));
             groups.Add(new NightGroup(
                 team.Name,
                 needed,
