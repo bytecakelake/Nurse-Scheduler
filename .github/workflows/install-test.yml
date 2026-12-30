@@ -21,6 +21,7 @@ on:
       - .github/install-test/**
       - NurseScheduler/NurseScheduler.csproj
       - NurseScheduler/Program.cs
+      - NurseScheduler.Cli/**
       - NurseScheduler/Services/AppFolders.cs
       - NurseScheduler/Services/DatabaseService.cs
       - NurseScheduler/Services/Update/**
@@ -96,6 +97,20 @@ jobs:
           -p:OrToolsSatOnly=true
           -o publish
 
+      # 명령줄도 release.yml과 같이 NativeAOT로 게시해 실행 파일만 앱의 게시 폴더에 넣는다(같은 패키지, 같은 설치 폴더).
+      # 명령줄은 자기 버전을 컴파일할 때 담으므로, 업데이트가 명령줄도 바꿨는지 보려고 V용과 V'용을 따로 게시한다.
+      - name: Publish CLI for V and V' (NativeAOT)
+        shell: bash
+        run: |
+          for pair in "version:${{ steps.version.outputs.version }}" "next:${{ steps.version.outputs.next }}"; do
+            dotnet publish NurseScheduler.Cli/NurseScheduler.Cli.csproj \
+              -c Release -r "$RID" \
+              "-p:Version=${pair#*:}" \
+              -p:OrToolsSatOnly=true \
+              -o "publish-cli-${pair%%:*}"
+            test -f "publish-cli-${pair%%:*}/nurse-scheduler.exe"
+          done
+
       # release.yml의 Velopack pack과 같은 인자(packId, 바로가기, 제외 목록)로 만든다. vpk 버전(vpk@1.2.161)과 pack 인자는
       # release.yml의 "Velopack pack"과 항상 같게 유지한다(한쪽을 바꾸면 다른 쪽도 바꾼다). 같은 폴더에 V'를 이어서 만들어
       # V'의 차분(delta) 패키지까지 업데이트 폴더에 들어간다.
@@ -111,6 +126,8 @@ jobs:
           # Setup.exe는 pack할 때마다 같은 이름으로 그때의 최신 버전을 담아 덮어쓰므로, V의 것을 따로 둔다.
           mkdir -p setup
           for v in "$VERSION" "$NEXT"; do
+            if [ "$v" = "$VERSION" ]; then cli=publish-cli-version; else cli=publish-cli-next; fi
+            cp "$cli/nurse-scheduler.exe" publish/nurse-scheduler.exe
             vpk pack --shortcuts StartMenuRoot \
               --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
               --packVersion "$v" --packDir publish --mainExe NurseScheduler.exe \
@@ -158,6 +175,7 @@ jobs:
           Write-Host "설치된 버전: $installed"
           if ($installed -ne $env:VERSION) { throw "설치된 버전 기대 $env:VERSION / 실제 $installed" }
           if (-not (Test-Path $AppExe)) { throw "$AppExe 가 없습니다." }
+          if (-not (Test-Path $CliExe)) { throw "설치 폴더에 명령줄이 없습니다: $CliExe" }
           # Setup이 띄운 앱이 만든 데이터는 지우고, 아래 단계에서 직접 띄운 앱이 새로 만드는지 본다.
           # 앱이 살아 있으면 파일을 잡고 있으므로 먼저 모두 멈추고, 지우지 못하면 숨기지 않고 실패시킨다.
           Stop-App
@@ -182,6 +200,13 @@ jobs:
           . .github/install-test/lib.ps1
           python .github/install-test/db.py mark $RosterDb
           if ($LASTEXITCODE -ne 0) { throw '표시 데이터를 쓰지 못했습니다.' }
+
+      # 명령줄이 앱이 만든 같은 roster.db를 읽는지(설치 폴더의 current\nurse-scheduler.exe, 버전 V).
+      - name: CLI of V reads the same roster.db
+        shell: pwsh
+        run: |
+          . .github/install-test/lib.ps1
+          Assert-CliInstalled -ExpectedVersion $env:VERSION -MarkerName '설치시험 직원'
 
       # 앱을 NURSE_SCHEDULER_UPDATE_SOURCE=feed로 띄우면 시작할 때 새 버전을 찾아 알림 막대를 보인다.
       # 사용자처럼 "지금 업데이트"와 "종료하고 업데이트"를 눌러, 앱의 UpdateManager 경로로 V'가 설치되게 한다.
@@ -211,6 +236,8 @@ jobs:
           if ($installed -ne $env:NEXT) { throw "설치된 버전 기대 $env:NEXT / 실제 $installed" }
           python .github/install-test/db.py verify-mark $RosterDb
           if ($LASTEXITCODE -ne 0) { throw '업데이트 뒤 데이터가 달라졌습니다.' }
+          # 업데이트가 명령줄도 V'로 바꿨는지, 같은 데이터를 보는지.
+          Assert-CliInstalled -ExpectedVersion $env:NEXT -MarkerName '설치시험 직원'
 
       # 제거하면 설치 폴더의 Velopack.log, Update.log가 지워지므로 그 전에 모은다. 아래 "Collect logs"는 실패했을 때도
       # 돌며 같은 이름을 덮어쓰고, 제거 로그(uninstall.log)와 그때까지 남은 로그를 더한다.

@@ -5,6 +5,7 @@ $script:InstallRoot = Join-Path $env:LOCALAPPDATA 'NurseScheduler'
 $script:DataDir = Join-Path $env:APPDATA 'NurseScheduler'
 $script:AppExe = Join-Path $script:InstallRoot 'current\NurseScheduler.exe'
 $script:RosterDb = Join-Path $script:DataDir 'roster.db'
+$script:CliExe = Join-Path $script:InstallRoot 'current\nurse-scheduler.exe'
 
 function Get-InstalledVersion {
     # Velopack은 현재 버전의 매니페스트를 current\sq.version에 둔다.
@@ -106,4 +107,32 @@ function Install-Silent {
     # Setup은 설치가 끝나면 앱을 실행한다. 이 시험이 앱을 직접 띄우므로 먼저 닫는다.
     Start-Sleep -Seconds 5
     Stop-App
+}
+
+function Invoke-Cli {
+    # 설치된 명령줄(nurse-scheduler)을 실행해 표준 출력을 줄 배열로 돌려준다. 명령줄은 UTF-8로 출력하므로 그대로 읽는다.
+    param([string[]]$Arguments)
+    if (-not (Test-Path $script:CliExe)) { throw "$($script:CliExe) 가 없습니다." }
+    $previous = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    try {
+        $lines = @(& $script:CliExe @Arguments)
+        if ($LASTEXITCODE -ne 0) { throw "nurse-scheduler $($Arguments -join ' ') 종료 코드 $LASTEXITCODE" }
+        $lines
+    }
+    finally { [Console]::OutputEncoding = $previous }
+}
+
+function Assert-CliInstalled {
+    # 설치 폴더에 명령줄이 있고, 알리는 버전이 설치된 버전과 같으며, 앱이 만든 roster.db의 직원을 같이 본다.
+    param([string]$ExpectedVersion, [string]$MarkerName)
+    if (-not (Test-Path $script:CliExe)) { throw "설치 폴더에 명령줄이 없습니다: $($script:CliExe)" }
+    $version = (Invoke-Cli -Arguments 'version') -join ''
+    Write-Host "명령줄 버전: $version"
+    if ($version.Trim() -ne "nurse-scheduler $ExpectedVersion") { throw "명령줄 버전 기대 nurse-scheduler $ExpectedVersion / 실제 $version" }
+    if ($MarkerName) {
+        $staff = Invoke-Cli -Arguments 'staff'
+        Write-Host ($staff -join "`n")
+        if (-not ($staff | Where-Object { $_ -like "*$MarkerName*" })) { throw "명령줄 staff에 표시용 직원 '$MarkerName'이(가) 보이지 않습니다." }
+    }
 }

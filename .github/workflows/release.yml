@@ -238,6 +238,40 @@ jobs:
           -p:OrToolsSatOnly=${{ matrix.sat }}
           -o publish/${{ matrix.rid }}
 
+      # 명령줄(nurse-scheduler)은 앱과 별도의 콘솔 실행 파일이다(앱은 WinExe라 Windows에서 콘솔에 출력할 수 없다).
+      # 앱과 같은 RID로 NativeAOT 게시한 뒤 실행 파일 하나만 앱의 게시 폴더에 넣어, 같은 Velopack 패키지와 설치 폴더에 함께 담는다.
+      # native 라이브러리(OR-Tools 등)는 앱의 것을 그대로 쓴다. 같은 버전·같은 RID라 내용이 같고, 실행 파일 옆에서 찾는다.
+      - name: Publish CLI (NativeAOT)
+        if: needs.changes.outputs.build != 'false'
+        shell: bash
+        run: |
+          dotnet publish NurseScheduler.Cli/NurseScheduler.Cli.csproj \
+            -c Release -r ${{ matrix.rid }} \
+            "-p:Version=$VERSION" \
+            -p:OrToolsSatOnly=${{ matrix.sat }} \
+            -o publish-cli/${{ matrix.rid }}
+          exe=nurse-scheduler
+          [ "${{ matrix.kind }}" = windows ] && exe=nurse-scheduler.exe
+          test -f "publish-cli/${{ matrix.rid }}/$exe"
+          cp "publish-cli/${{ matrix.rid }}/$exe" "publish/${{ matrix.rid }}/$exe"
+
+      # 만든 실행 파일이 실제로 실행되고 같은 버전을 알리는지, 데이터베이스(SQLite native)를 여는지 확인한다.
+      # Linux는 XDG_DATA_HOME, macOS는 HOME 아래 임시 폴더를 쓴다. Windows의 데이터 폴더는 APPDATA 환경 변수가 아니라 운영체제의 알려진 폴더에서 찾으므로
+      # 이 시험은 러너의 실제 %APPDATA%\NurseScheduler에 빈 데이터베이스를 만든다(일회용 러너라 남지 않는다).
+      # osx-x64는 러너(arm64)와 아키텍처가 달라 실행하지 않는다.
+      - name: Smoke test CLI
+        if: needs.changes.outputs.build != 'false' && matrix.rid != 'osx-x64'
+        shell: bash
+        run: |
+          exe=publish/${{ matrix.rid }}/nurse-scheduler
+          [ "${{ matrix.kind }}" = windows ] && exe=$exe.exe
+          export HOME="$RUNNER_TEMP/cli-smoke" XDG_DATA_HOME="$RUNNER_TEMP/cli-smoke/data" APPDATA="$RUNNER_TEMP/cli-smoke/appdata"
+          mkdir -p "$HOME"
+          out=$("$exe" version | tr -d '\r')
+          echo "$out"
+          [ "$out" = "nurse-scheduler $VERSION" ] || { echo "::error::명령줄 버전이 $VERSION이 아닙니다: $out"; exit 1; }
+          "$exe" staff
+
       # 배포 파일은 Velopack(vpk)이 만든다. RID마다(시험판은 <rid>-beta) 채널을 나눠 서로의 업데이트를 받지 않게 한다.
       # 결과: 설치 파일(Windows Setup.exe, macOS .pkg, Linux AppImage), 이동식 zip, 업데이트 패키지(full/delta nupkg),
       # 업데이트 목록(releases.<채널>.json). 파일 이름은 README의 "설치", 채널은 docs/releasing.md 참고.

@@ -1,0 +1,804 @@
+using System.Text;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
+using Xunit;
+
+namespace NurseScheduler.Cli.Tests;
+
+/// <summary>입출력을 글자로 받는 가짜 터미널. 입력이 한 줄도 없으면 대화할 수 없는 입력(파이프)처럼 동작한다.</summary>
+internal sealed class FakeTerminal : Terminal
+{
+    private readonly StringWriter _out;
+    private readonly StringWriter _err;
+    private Action? _first;
+    private Action? _second;
+
+    private FakeTerminal(StringWriter output, StringWriter error, string? answers)
+        : base(output, error, new StringReader(answers ?? string.Empty), interactive: answers is not null)
+    {
+        _out = output;
+        _err = error;
+    }
+
+    /// <summary>대화할 수 없는 입력(파이프나 파일).</summary>
+    public static FakeTerminal Piped() => new(new StringWriter(), new StringWriter(), null);
+
+    /// <summary>터미널. 답은 줄마다 질문 한 번에 쓰인다.</summary>
+    public static FakeTerminal Answering(params string[] answers) =>
+        new(new StringWriter(), new StringWriter(), string.Concat(answers.Select(a => a + "\n")));
+
+    public string Output => _out.ToString();
+
+    public string Errors => _err.ToString();
+
+    public int InterruptHandlers { get; private set; }
+
+    public override IDisposable OnInterrupt(Action first, Action second)
+    {
+        (_first, _second) = (first, second);
+        InterruptHandlers++;
+        return new Release(this);
+    }
+
+    /// <summary>Ctrl+C를 누른 것처럼 처음 누름 처리를 부른다.</summary>
+    public void PressInterrupt() => _first!();
+
+    public void PressInterruptAgain() => _second!();
+
+    public bool HandlerInstalled => _first is not null;
+
+    private sealed class Release(FakeTerminal terminal) : IDisposable
+    {
+        public void Dispose() => terminal._first = terminal._second = null;
+    }
+}
+
+/// <summary>명령마다 새 데이터베이스 연결을 여는 시험 환경. 실제 실행처럼 명령 하나가 끝나면 연결을 닫는다.</summary>
+internal sealed class CliHarness : IDisposable
+{
+    public string Folder { get; } = Path.Combine(Path.GetTempPath(), $"cli_test_{Guid.NewGuid():N}");
+
+    public string DbPath => Path.Combine(Folder, "roster.db");
+
+    public Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> Engine { get; set; } = CliTestRosters.Generate;
+
+    public int EngineCalls { get; private set; }
+
+    public int? ForcedExit { get; private set; }
+
+    public CliHarness(bool withStaff = true)
+    {
+        Directory.CreateDirectory(Folder);
+        using var db = new DatabaseService(DbPath);
+        if (withStaff)
+        {
+            CliTestRosters.AddStaffTo(db);
+        }
+    }
+
+    public DatabaseService Open() => new(DbPath);
+
+    public (int Code, FakeTerminal Term) Run(string[]? answers, params string[] args)
+    {
+        var term = answers is null ? FakeTerminal.Piped() : FakeTerminal.Answering(answers);
+        int code = CliApp.Run(args, term, () => new CliContext(Open(), term)
+        {
+            Generate = (request, progress, token) =>
+            {
+                EngineCalls++;
+                return Engine(request, progress, token);
+            },
+            Today = () => new DateTime(2026, 4, 20),
+            WorkingDirectory = Folder,
+            ForceExit = code => ForcedExit = code,
+        });
+        return (code, term);
+    }
+
+    public (int Code, FakeTerminal Term) Run(params string[] args) => Run(null, args);
+
+    public Dictionary<uint, Dictionary<int, string>> Saved(int year, int month)
+    {
+        using var db = Open();
+        return RosterIo.LoadSaved(db, year, month);
+    }
+
+    public DatabaseService.RosterRevision Revision(int year, int month)
+    {
+        using var db = Open();
+        return db.GetRosterRevision(year, month);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Folder, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}
+
+public class CliCommandTests
+{
+    private const string Month = "2026-05";
+
+    [Fact]
+    public void Generate_SavesWithoutAskingAndCheckPasses()
+    {
+        using var cli = new CliHarness();
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Contains("2026-05 근무표를 만들어 저장했습니다", term.Output);
+        Assert.Equal(1, cli.EngineCalls);
+        var saved = cli.Saved(2026, 5);
+        Assert.Equal(10, saved.Count);
+        Assert.All(saved.Values, days => Assert.Equal(31, days.Count));
+        using (var db = cli.Open())
+        {
+            var info = db.GetSavedRosterInfo(2026, 5)!;
+            Assert.Equal(RosterOrigin.Generated, info.Origin);
+            Assert.Equal("2026-04-20", info.MadeOn);
+        }
+
+        var (checkCode, check) = cli.Run("check", Month);
+        Assert.Equal(ExitCode.Ok, checkCode);
+        Assert.Contains("직원 10명", check.Output);
+    }
+
+    [Fact]
+    public void Generate_UsesAppSettingsUnlessOptionsOverride()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            Assert.Null(db.SetSetting(AppSettings.DefaultFairnessName, "thorough"));
+            Assert.Null(db.SetSetting(AppSettings.FixedSeedName, "77"));
+        }
+
+        ScheduleRequest? seen = null;
+        cli.Engine = (request, progress, token) =>
+        {
+            seen = request;
+            return CliTestRosters.Generate(request, progress, token);
+        };
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        Assert.Equal(FairnessEffort.Thorough, seen!.Options.FairnessEffort);
+        Assert.Equal(77, seen.Options.FixedSeed);
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--fairness", "fast", "--seed", "5", "--replace").Code);
+        Assert.Equal(FairnessEffort.Fast, seen.Options.FairnessEffort);
+        Assert.Equal(5, seen.Options.FixedSeed);
+    }
+
+    [Fact]
+    public void Generate_RejectsBadOptionsBeforeTouchingAnything()
+    {
+        using var cli = new CliHarness();
+
+        Assert.Equal(ExitCode.Usage, cli.Run("generate", "2026-13").Code);
+        Assert.Equal(ExitCode.Usage, cli.Run("generate", Month, "--fairness", "max").Code);
+        Assert.Equal(ExitCode.Usage, cli.Run("generate", Month, "--seed", "abc").Code);
+        var (code, term) = cli.Run("generate", Month, "--exclude-night", "없는사람");
+        Assert.Equal(ExitCode.Usage, code);
+        Assert.Contains("없는사람", term.Errors);
+        Assert.Equal(ExitCode.Usage, cli.Run("generate", Month, "--exclude-night", "김수간 (L1)").Code); // 리더
+        Assert.Equal(0, cli.EngineCalls);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_ExcludeNight_RemovesThatStaffFromNightDelegates()
+    {
+        using var cli = new CliHarness();
+        ScheduleRequest? seen = null;
+        cli.Engine = (request, progress, token) =>
+        {
+            seen = request;
+            return CliTestRosters.Generate(request, progress, token);
+        };
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--exclude-night", "이간호 (G1),3").Code);
+
+        Assert.DoesNotContain(seen!.LeaderNightDelegates, id => id is 2 or 3);
+        Assert.Equal(6, seen.LeaderNightDelegates.Count);
+    }
+
+    [Fact]
+    public void Generate_WithTooFewStaff_FailsWithoutCalculating()
+    {
+        using var cli = new CliHarness(withStaff: false);
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("최소 6명", term.Errors);
+        Assert.Equal(0, cli.EngineCalls);
+    }
+
+    [Fact]
+    public void Generate_PreCheckFailure_ExplainsAndKeepsSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+        using (var db = cli.Open())
+        {
+            // 한 팀 전원이 같은 날 쉬겠다고 하면 근무자가 없어 불가능하다.
+            foreach (var staff in db.GetAllStaff().Where(s => s.TeamId == 1))
+            {
+                db.SetWantedOff(staff.Id, 2026, 5, 6);
+            }
+        }
+
+        var (code, term) = cli.Run("generate", Month, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("조건이 갖춰지지 않았습니다", term.Errors);
+        Assert.Equal(1, cli.EngineCalls);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_ExistingMonth_NonInteractiveRefusesUnlessReplace()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Declined, code);
+        Assert.Contains("--replace", term.Errors);
+        Assert.Equal(1, cli.EngineCalls); // 거절은 계산하기 전에 한다.
+        Assert.Equal(before, cli.Revision(2026, 5));
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--replace").Code);
+        Assert.Equal(2, cli.EngineCalls);
+        Assert.NotEqual(before, cli.Revision(2026, 5));
+    }
+
+    [Theory]
+    [InlineData("y", true)]
+    [InlineData("예", true)]
+    [InlineData("n", false)]
+    [InlineData("", false)]
+    [InlineData("글쎄", false)]
+    public void Generate_ExistingMonth_InteractiveAsksBeforeCalculating(string answer, bool replaced)
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+
+        var (code, term) = cli.Run([answer], "generate", Month);
+
+        Assert.Contains("이미 저장되어 있습니다", term.Errors);
+        Assert.Equal(replaced ? ExitCode.Ok : ExitCode.Declined, code);
+        Assert.Equal(replaced ? 2 : 1, cli.EngineCalls);
+        Assert.Equal(replaced, before != cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_NoSolution_SavesNothingAndKeepsSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+        cli.Engine = (_, _, _) => new ScheduleResult { IsFeasible = false, ErrorMessage = "규칙을 모두 지키는 근무표가 없습니다.", DiagnosticBottlenecks = ["김간호 5일 희망 휴무와 부딪힙니다"] };
+
+        var (code, term) = cli.Run("generate", Month, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("규칙을 모두 지키는 근무표가 없습니다", term.Errors);
+        Assert.Contains("김간호 5일 희망 휴무와 부딪힙니다", term.Errors);
+        Assert.Contains("저장된 근무표는 그대로입니다", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_NoSolutionAndInputChangedWhileCalculating_ReportsChangeInsteadOfStaleReasons()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+        cli.Engine = (_, _, _) =>
+        {
+            using var other = cli.Open(); // 계산하는 동안 앱에서 희망 휴무를 넣은 것과 같다.
+            other.SetWantedOff(1, 2026, 5, 20);
+            return new ScheduleResult { IsFeasible = false, ErrorMessage = "낡은 이유", DiagnosticBottlenecks = ["낡은 원인"] };
+        };
+
+        var (code, term) = cli.Run("generate", Month, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("희망 휴무", term.Errors);
+        Assert.DoesNotContain("낡은", term.Errors);
+        Assert.Contains("저장된 근무표는 그대로입니다", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_NoSolutionAndTeamRenamedWhileCalculating_ReportsChange()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (_, _, _) =>
+        {
+            using var other = cli.Open();
+            Assert.Null(other.RenameTeam(1, "새 팀 이름"));
+            return new ScheduleResult { IsFeasible = false, ErrorMessage = "낡은 이유", DiagnosticBottlenecks = ["- 낡은 원인"] };
+        };
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("팀", term.Errors);
+        Assert.DoesNotContain("낡은", term.Errors);
+    }
+
+    [Fact]
+    public void Generate_NoSolutionWithoutChange_PrintsEachCauseWithOneDash()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (_, _, _) => new ScheduleResult { IsFeasible = false, ErrorMessage = "이유", DiagnosticBottlenecks = ["- 원인 하나", "원인 둘"] };
+
+        var (_, term) = cli.Run("generate", Month);
+
+        Assert.Contains("  - 원인 하나", term.Errors);
+        Assert.Contains("  - 원인 둘", term.Errors);
+        Assert.DoesNotContain("- - ", term.Errors);
+    }
+
+    [Theory]
+    [InlineData("0001-01")]
+    [InlineData("9999-12")]
+    public void MonthsWhoseNeighbourIsOutOfDateRange_AreUsageErrors(string month)
+    {
+        using var cli = new CliHarness();
+        string file = Path.Combine(cli.Folder, "x.xlsx");
+        File.WriteAllText(file, "x");
+
+        foreach (string[] args in new string[][] { ["generate", month], ["check", month], ["export", month], ["import", month, file], ["staff", month] })
+        {
+            var (code, term) = cli.Run(args);
+            Assert.True(ExitCode.Usage == code, $"{args[0]} {month}: {code}");
+            Assert.Contains("범위", term.Errors);
+        }
+    }
+
+    [Theory]
+    [InlineData("0001-02")]
+    [InlineData("9999-11")]
+    public void MonthsNextToTheEdge_DoNotThrow(string month)
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Failed, cli.Run("check", month).Code);
+        Assert.Equal(ExitCode.Failed, cli.Run("export", month).Code);
+    }
+
+    [Fact]
+    public void Generate_ResultThatBreaksHardRules_IsNotSaved()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (request, _, _) => new ScheduleResult
+        {
+            Year = request.Year,
+            Month = request.Month,
+            IsFeasible = true,
+            // 모두 밤 근무인 근무표는 하드 제약을 어긴다.
+            Assignments = request.WorkingStaff.ToDictionary(s => s.Id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Night)),
+        };
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("근무 규칙을", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_InputChangedWhileCalculating_IsNotSaved()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (request, progress, token) =>
+        {
+            var result = CliTestRosters.Generate(request, progress, token);
+            using var other = cli.Open(); // 계산하는 동안 앱에서 희망 휴무를 넣은 것과 같다.
+            other.SetWantedOff(1, 2026, 5, 20);
+            return result;
+        };
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("희망 휴무", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_SavedByAppWhileCalculating_KeepsAppsRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var fromApp = Enumerable.Range(1, 10).ToDictionary(id => (uint)id, _ => Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Day));
+        cli.Engine = (request, progress, token) =>
+        {
+            var result = CliTestRosters.Generate(request, progress, token);
+            using var app = cli.Open(); // 앱이 먼저 같은 달을 저장했다.
+            app.ReplaceSavedSchedule(2026, 5, fromApp.ToDictionary(p => p.Key, p => new Dictionary<int, string>(p.Value)));
+            return result;
+        };
+
+        var (code, term) = cli.Run("generate", Month, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("다른 곳에서 2026년 5월 근무표가 바뀌어", term.Errors);
+        var kept = cli.Saved(2026, 5);
+        Assert.Equal(fromApp.Count, kept.Count);
+        Assert.All(fromApp, p => Assert.Equal(p.Value, kept[p.Key]));
+    }
+
+    [Fact]
+    public void Generate_Interrupt_WithoutRosterFound_SavesNothing()
+    {
+        using var cli = new CliHarness();
+        FakeTerminal? term = null;
+        cli.Engine = (request, _, token) =>
+        {
+            term!.PressInterrupt();
+            Assert.True(token.IsCancellationRequested);
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true };
+        };
+        term = FakeTerminal.Piped();
+        int code = CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine });
+
+        Assert.Equal(ExitCode.Declined, code);
+        Assert.Contains("생성을 취소했습니다", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Theory]
+    [InlineData("y", true)]
+    [InlineData("n", false)]
+    public void Generate_Interrupt_WithRosterFound_AsksWhetherToSave(string answer, bool saved)
+    {
+        using var cli = new CliHarness();
+        var term = FakeTerminal.Answering(answer);
+        Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> engine = (request, progress, token) =>
+        {
+            var found = CliTestRosters.Generate(request, progress, CancellationToken.None);
+            term.PressInterrupt();
+            found.StoppedByUser = true;
+            return found;
+        };
+
+        int code = CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = engine, Today = () => new DateTime(2026, 4, 20) });
+
+        Assert.Equal(saved ? ExitCode.Ok : ExitCode.Declined, code);
+        Assert.Contains("지금까지 찾은 근무표", term.Errors);
+        Assert.Equal(saved, cli.Saved(2026, 5).Count > 0);
+        if (saved)
+        {
+            using var db = cli.Open();
+            Assert.Equal(ScheduleStopReason.StoppedByUser, db.GetSavedRosterInfo(2026, 5)!.StopReason);
+        }
+    }
+
+    [Fact]
+    public void Generate_Interrupt_NonInteractive_DoesNotSavePartialResult()
+    {
+        using var cli = new CliHarness();
+        var term = FakeTerminal.Piped();
+        Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> engine = (request, progress, token) =>
+        {
+            var found = CliTestRosters.Generate(request, progress, CancellationToken.None);
+            term.PressInterrupt();
+            found.StoppedByUser = true;
+            return found;
+        };
+
+        int code = CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = engine });
+
+        Assert.Equal(ExitCode.Declined, code);
+        Assert.Contains("저장하지 않았습니다", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_SecondInterrupt_ForcesExit()
+    {
+        using var cli = new CliHarness();
+        var term = FakeTerminal.Piped();
+        int? forced = null;
+        Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult> engine = (_, _, _) =>
+        {
+            term.PressInterrupt();
+            term.PressInterruptAgain();
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true };
+        };
+
+        CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = engine, ForceExit = code => forced = code });
+
+        Assert.Equal(130, forced);
+        Assert.False(term.HandlerInstalled); // 끝난 뒤에는 원래 Ctrl+C 동작으로 돌아간다.
+    }
+
+    [Fact]
+    public void Check_NoSavedRoster_Fails()
+    {
+        using var cli = new CliHarness();
+
+        var (code, term) = cli.Run("check", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("저장되어 있지 않습니다", term.Errors);
+    }
+
+    [Fact]
+    public void Check_ReportsHardViolationsAndFails()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            // 직원 1이 한 달 내내 밤 근무인 근무표.
+            db.ReplaceSavedSchedule(2026, 5, new() { [1] = Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Night) });
+        }
+
+        var (code, term) = cli.Run("check", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("[규칙 위반", term.Output);
+        Assert.Contains("김수간 (L1)", term.Output);
+    }
+
+    [Fact]
+    public void Check_NeverChangesTheSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+
+        cli.Run("check", Month);
+        cli.Run("check", "2026-04");
+
+        Assert.Equal(before, cli.Revision(2026, 5));
+        Assert.Empty(cli.Saved(2026, 4));
+    }
+
+    [Fact]
+    public void Export_WritesFileThatImportReadsBack()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var saved = cli.Saved(2026, 5);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+
+        var (code, term) = cli.Run("export", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.True(File.Exists(file));
+        Assert.Contains(Path.GetFullPath(file), term.Output);
+
+        // 다른 달로 불러와도(같은 날 수) 같은 근무가 읽힌다.
+        var (importCode, import) = cli.Run("import", "2026-07", file);
+        Assert.Equal(ExitCode.Ok, importCode);
+        Assert.Contains("직원 10명의 근무를 읽었습니다", import.Output);
+        var imported = cli.Saved(2026, 7);
+        Assert.Equal(saved.Keys.Order(), imported.Keys.Order());
+        using var db = cli.Open();
+        Assert.Equal(RosterOrigin.Imported, db.GetSavedRosterInfo(2026, 7)!.Origin);
+    }
+
+    [Fact]
+    public void Export_DefaultName_GoesToWorkingDirectory()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month).Code);
+
+        Assert.True(File.Exists(Path.Combine(cli.Folder, "근무표_2026-05.xlsx")));
+    }
+
+    [Fact]
+    public void Export_WithoutSavedRoster_Fails()
+    {
+        using var cli = new CliHarness();
+
+        var (code, term) = cli.Run("export", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("내보낼 스케줄이 없습니다", term.Errors);
+        Assert.Empty(Directory.GetFiles(cli.Folder, "*.xlsx"));
+    }
+
+    [Fact]
+    public void Export_ExistingFile_IsNeverOverwrittenWithoutConsent()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        File.WriteAllText(file, "내 파일");
+
+        var (refused, term) = cli.Run("export", Month, file);
+        Assert.Equal(ExitCode.Declined, refused);
+        Assert.Contains("--replace", term.Errors);
+        Assert.Equal("내 파일", File.ReadAllText(file));
+
+        Assert.Equal(ExitCode.Declined, cli.Run(["n"], "export", Month, file).Code);
+        Assert.Equal("내 파일", File.ReadAllText(file));
+
+        Assert.Equal(ExitCode.Ok, cli.Run(["y"], "export", Month, file).Code);
+        Assert.NotEqual("내 파일", File.ReadAllText(file));
+
+        File.WriteAllText(file, "내 파일");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file, "--replace").Code);
+        Assert.NotEqual("내 파일", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Export_UnwritableFolder_FailsWithReason()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+
+        var (code, term) = cli.Run("export", Month, Path.Combine(cli.Folder, "없는폴더", "out.xlsx"));
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("스케줄 파일을 저장하지 못했습니다", term.Errors);
+    }
+
+    [Fact]
+    public void Import_MissingFile_FailsAndKeepsSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+
+        var (code, term) = cli.Run("import", Month, Path.Combine(cli.Folder, "없음.xlsx"), "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("존재하지 않습니다", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Import_NotAnExcelFile_FailsAndKeepsSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+        string file = Path.Combine(cli.Folder, "text.xlsx");
+        File.WriteAllText(file, "엑셀이 아닙니다");
+
+        var (code, _) = cli.Run("import", Month, file, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Import_ExistingMonth_AsksAndNeverReplacesWithoutConsent()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+        var before = cli.Revision(2026, 5);
+
+        Assert.Equal(ExitCode.Declined, cli.Run("import", Month, file).Code);
+        Assert.Equal(ExitCode.Declined, cli.Run(["n"], "import", Month, file).Code);
+        Assert.Equal(before, cli.Revision(2026, 5));
+
+        Assert.Equal(ExitCode.Ok, cli.Run(["y"], "import", Month, file).Code);
+        Assert.NotEqual(before, cli.Revision(2026, 5));
+        using var db = cli.Open();
+        Assert.Equal(RosterOrigin.Imported, db.GetSavedRosterInfo(2026, 5)!.Origin);
+    }
+
+    [Fact]
+    public void Import_WrongMonth_IsRejected()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code); // 31일
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+
+        var (code, term) = cli.Run("import", "2026-06", file); // 30일
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("다른 달의 파일", term.Errors);
+        Assert.Empty(cli.Saved(2026, 6));
+    }
+
+    [Fact]
+    public void Staff_ListsEveryoneOrOnlyThoseWorkingInTheMonth()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            Assert.Null(db.RetireStaff(2, 2026, 3));
+        }
+
+        var all = cli.Run("staff");
+        Assert.Equal(ExitCode.Ok, all.Code);
+        Assert.Contains("직원 10명", all.Term.Output);
+        Assert.Contains("이간호 (G1)", all.Term.Output);
+        Assert.Contains("퇴사(2026-03까지 근무)", all.Term.Output);
+
+        var may = cli.Run("staff", Month);
+        Assert.Contains("직원 9명", may.Term.Output);
+        Assert.DoesNotContain("이간호 (G1)", may.Term.Output);
+    }
+
+    [Fact]
+    public void Staff_EmptyDatabase_SaysSo()
+    {
+        using var cli = new CliHarness(withStaff: false);
+
+        var (code, term) = cli.Run("staff");
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Contains("등록된 직원이 없습니다", term.Output);
+    }
+
+    [Fact]
+    public void VersionAndHelp_NeedNoDatabase()
+    {
+        var term = FakeTerminal.Piped();
+        Assert.Equal(ExitCode.Ok, CliApp.Run(["version"], term, () => throw new InvalidOperationException("데이터베이스를 열면 안 됩니다")));
+        Assert.Equal($"nurse-scheduler {AppVersion.Current}{Environment.NewLine}", term.Output); // 앱과 같은 버전이다.
+
+        var help = FakeTerminal.Piped();
+        Assert.Equal(ExitCode.Ok, CliApp.Run([], help, () => throw new InvalidOperationException()));
+        Assert.Contains("generate <연-월>", help.Output);
+
+        var one = FakeTerminal.Piped();
+        Assert.Equal(ExitCode.Ok, CliApp.Run(["export", "--help"], one, () => throw new InvalidOperationException()));
+        Assert.Contains("덮어쓸지 묻습니다", one.Output);
+    }
+
+    [Fact]
+    public void UnknownCommand_IsAUsageError()
+    {
+        var term = FakeTerminal.Piped();
+
+        Assert.Equal(ExitCode.Usage, CliApp.Run(["굽기"], term, () => throw new InvalidOperationException()));
+        Assert.Contains("알 수 없는 명령", term.Errors);
+    }
+
+    [Fact]
+    public void Questions_AreNeverAskedOnANonInteractiveInput()
+    {
+        var term = FakeTerminal.Piped();
+
+        Assert.False(term.IsInteractive);
+        Assert.False(term.Confirm("묻지 않아야 합니다"));
+        Assert.Equal(string.Empty, term.Errors);
+    }
+
+    [Theory]
+    [InlineData("y", true)]
+    [InlineData(" YES ", true)]
+    [InlineData("네", true)]
+    [InlineData("아니오", false)]
+    [InlineData("yy", false)]
+    public void Terminal_ReadsOnlyClearYesAsYes(string answer, bool yes) => Assert.Equal(yes, Terminal.IsYes(answer));
+
+    [Fact]
+    public void Terminal_WritesKoreanToItsWriterAsUtf8()
+    {
+        var buffer = new MemoryStream();
+        var writer = new StreamWriter(buffer, new UTF8Encoding(false)) { AutoFlush = true };
+        var term = new Terminal(writer, TextWriter.Null, TextReader.Null, interactive: false);
+
+        term.Line("근무표");
+
+        Assert.Equal("근무표" + Environment.NewLine, Encoding.UTF8.GetString(buffer.ToArray()));
+    }
+}
