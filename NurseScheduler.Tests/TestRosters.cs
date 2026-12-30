@@ -302,8 +302,13 @@ internal static class TestRosters
                     notice.Cancel();
                     watch.Check(null);
                     break;
-                case SaveFailedDialogViewModel:
+                // 대답을 기다리는 저장 실패 대화상자에서만 돌아간다. 방금 대답한 대화상자는 그 대답의 처리가
+                // 화면 스레드에 아직 남아 있을 수 있으므로(부하가 크면 다음 차례로 밀린다) 만들기가 끝나기를 계속 기다린다.
+                case SaveFailedDialogViewModel saveFailed when !saveFailed.Result.IsCompleted:
                     return;
+                case SaveFailedDialogViewModel:
+                    watch.Check(null);
+                    break;
                 default:
                     watch.Check(vm.Dialog);
                     break;
