@@ -731,6 +731,82 @@ public class NightGapTests
     }
 
     [Fact]
+    public void PreValidate_LeaderRoomMessage_NamesThePreviousMonthOnlyWhenItIsReallyTheCause()
+    {
+        // 희망 휴무만으로도 1일부터 시작해도 자리가 없으면(전월이 없어도 같다) 전월 이월 때문이라고 말하지 않는다.
+        var request = LeaderTrapRequest();
+        request.Carryover = new() { [1] = CarryoverCalculator.Calculate(1, new Dictionary<int, string> { [26] = "N", [27] = "N" }, 31) };
+        Assert.False(InfeasibilityDiagnostics.HasRoomForLeaderNights(28, request.WantedRequests.Select(w => w.Day).ToHashSet(), 1));
+
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(request).Issues, i => i.StartsWith("[리더 밤 근무 자리 부족]"));
+
+        Assert.Contains("희망 휴무(", issue);
+        Assert.DoesNotContain("전월", issue);
+    }
+
+    // 8명 한 팀의 1월: 최소 휴무 18일, 최대 19일. 연속 근무 1일인 추가 밤 근무자는 근무일 13일 안에 2n − 1 ≤ 13이라 7회까지이고, 희망 휴무가 19일이면 근무일 12일이라 6회까지다.
+    private static ScheduleRequest WishedOffTeam(int delegatesWithWishes)
+    {
+        var request = OneTeamJanuary(8, 4);
+        var delegates = request.StaffMembers.Where(s => request.LeaderNightDelegates.Contains(s.Id)).ToList();
+        foreach (var s in delegates)
+        {
+            s.MaxConsecutiveDays = 1;
+        }
+
+        // 희망 휴무는 겹치지 않게 흩어 놓아(날짜마다 1명) 다른 사전 점검이 걸리지 않게 한다.
+        request.WantedRequests = [.. delegates.Take(delegatesWithWishes)
+            .SelectMany((s, i) => Enumerable.Range(1, 31).Where(d => d % 3 != i % 3).Take(19)
+                .Select(d => new WantedOffEntity { StaffMemberId = s.Id, Year = Year, Month = 1, Day = d }))];
+        return request;
+    }
+
+    [Fact]
+    public void PreValidate_TheTeamNightLimitCountsTheDelegatesWishedOffDays()
+    {
+        Assert.DoesNotContain(InfeasibilityDiagnostics.PreValidate(WishedOffTeam(0)).Issues, i => i.Contains("추가 밤 근무자 부족"));
+
+        // 희망 휴무 19일인 두 사람은 6회씩이라 4명이 26회만 맡는다(27회 필요).
+        var issue = Assert.Single(InfeasibilityDiagnostics.PreValidate(WishedOffTeam(2)).Issues, i => i.Contains("추가 밤 근무자 부족"));
+        Assert.Contains("최대 26회만 맡습니다", issue);
+    }
+
+    [Fact]
+    public void PreValidate_TheTeamNightLimitUsesEachDelegatesOwnConsecutiveDayLimit()
+    {
+        // 희망 휴무 19일인 두 사람 중 한 사람만 연속 근무 4일(밤 묶음 3일)이면 그 사람은 7회, 다른 사람은 6회라 27회를 맡을 수 있어 막지 않는다.
+        // 두 사람 모두 연속 1일이면 26회라 막는다(위 시험). 모두에게 같은 값을 쓰면 둘 중 하나가 틀린다.
+        var request = WishedOffTeam(2);
+        var wished = request.WantedRequests.Select(w => w.StaffMemberId).Distinct().OrderBy(id => id).ToList();
+        request.StaffMembers.Single(s => s.Id == wished[0]).MaxConsecutiveDays = 4;
+
+        Assert.DoesNotContain(InfeasibilityDiagnostics.PreValidate(request).Issues, i => i.Contains("추가 밤 근무자 부족"));
+    }
+
+    [Fact]
+    public void PreValidate_ATeamTooSmallForTheNightsAsksOnlyForTheTeamCheck_NotForMoreDelegatesThanItHas()
+    {
+        // 4명 팀(리더 1명)의 1월: 리더가 아닌 사람이 3명인데 4명이 필요하다. 팀 점검이 이미 알리므로 더 선택하라는 안내는 하지 않는다.
+        var request = OneTeamJanuary(4, 3);
+        var issues = InfeasibilityDiagnostics.PreValidate(request).Issues;
+
+        var team = Assert.Single(issues, i => i.StartsWith($"[{TeamNames[0]} {InfeasibilityDiagnostics.NightStaffShortTitle}]"));
+        Assert.Contains("4명 이상", team);
+        Assert.DoesNotContain(issues, i => i.StartsWith($"[{TeamNames[0]} 추가 밤 근무자 부족]"));
+    }
+
+    [Fact]
+    public void PreValidate_TeamNightShortage_OmitsTheLeaderClauseWhenTheTeamHasNoLeader()
+    {
+        var request = OneTeamJanuary(4, 3);
+        request.StaffMembers.Single(s => s.Role == NurseRole.Leader).Role = NurseRole.General;
+        var team = Assert.Single(InfeasibilityDiagnostics.PreValidate(request).Issues, i => i.StartsWith($"[{TeamNames[0]} {InfeasibilityDiagnostics.NightStaffShortTitle}]"));
+
+        Assert.DoesNotContain("리더 0명", team);
+        Assert.Contains("31회를 모두 리더가 아닌 간호사가", team);
+    }
+
+    [Fact]
     public void Model_LeaderCannotContinueANightPairAfterTwoNightsAtMonthEnd()
     {
         // FirstLeaderNightDay가 4를 돌려주는 근거: 월말에 밤 근무가 2일 이어졌으면 1일 밤 근무(리더는 2일 묶음)는 연속 4일이라 불가능하고,

@@ -132,6 +132,20 @@ public class StaffRetirementRosterTests : IDisposable
     }
 
     [UiFact]
+    public async Task ExtraNightStaffNeed_NeverAsksForMoreThanTheTeamHas()
+    {
+        // 1팀에서 리더가 아닌 두 명이 4월까지만 일하면 5월에는 리더 1명과 2명뿐이다. 필요한 수는 4명이지만 있는 2명보다 많이 고르라고 하지 않는다.
+        Assert.Null(_db.RetireStaff(3, Year, Month - 1));
+        Assert.Null(_db.RetireStaff(4, Year, Month - 1));
+        var vm = NewVm(new ControlledGenerator());
+        var (setup, generation) = await OpenSetupAsync(vm);
+
+        Assert.Equal(2, setup.NightGroups[0].Needed);
+        setup.Cancel();
+        await Within(generation, vm);
+    }
+
+    [UiFact]
     public async Task NightStaffChoices_FollowTheSelectedMonth_AndAreRemembered()
     {
         Assert.Null(_db.RetireStaff(3, Year, Month - 1));

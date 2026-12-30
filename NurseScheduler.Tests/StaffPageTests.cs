@@ -984,6 +984,29 @@ public class StaffPageTests : IDisposable
     }
 
     [UiFact]
+    public async Task ASecondCommitOfARejectedTenure_KeepsTheErrorAndSaveStaysBlocked()
+    {
+        var person = _db.GetAllStaff().Single(s => s.Id == 3);
+        person.TenureMonths = 38;
+        Assert.Null(_db.UpdateStaff(person));
+        _vm.LoadStaffList();
+        await Pick(3);
+        _vm.NameInput = "바뀐 이름";
+        _vm.TenureInput = "열두 달";
+
+        // 포커스가 빠질 때와 저장할 때 CommitTenure가 연달아 불린다. 되돌려 둔 글자(38)를 입력으로 받아 오류를 지우면 안 된다.
+        Assert.False(_vm.CommitTenure());
+        Assert.False(_vm.CommitTenure());
+
+        Assert.True(_vm.HasTenureError);
+        Assert.Contains("'열두 달'", _vm.TenureError);
+        Assert.Equal("38", _vm.TenureInput);
+        _vm.SaveStaffCommand.Execute(null);
+        Assert.True(_vm.IsFormOpen);
+        Assert.Equal("박간호 (G2)", _db.GetAllStaff().Single(s => s.Id == 3).Name);
+    }
+
+    [UiFact]
     public async Task ChangingOnlyTheTenure_MarksTheFormAsChanged_AndRevertingClearsIt()
     {
         await Pick(3);
