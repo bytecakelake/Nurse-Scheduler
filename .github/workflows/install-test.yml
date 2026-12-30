@@ -98,16 +98,18 @@ jobs:
           -o publish
 
       # 명령줄도 release.yml과 같이 NativeAOT로 게시해 실행 파일만 앱의 게시 폴더에 넣는다(같은 패키지, 같은 설치 폴더).
-      - name: Publish CLI (NativeAOT)
+      # 명령줄은 자기 버전을 컴파일할 때 담으므로, 업데이트가 명령줄도 바꿨는지 보려고 V용과 V'용을 따로 게시한다.
+      - name: Publish CLI for V and V' (NativeAOT)
         shell: bash
         run: |
-          dotnet publish NurseScheduler.Cli/NurseScheduler.Cli.csproj \
-            -c Release -r "$RID" \
-            "-p:Version=${{ steps.version.outputs.version }}" \
-            -p:OrToolsSatOnly=true \
-            -o publish-cli
-          test -f publish-cli/nurse-scheduler.exe
-          cp publish-cli/nurse-scheduler.exe publish/nurse-scheduler.exe
+          for pair in "version:${{ steps.version.outputs.version }}" "next:${{ steps.version.outputs.next }}"; do
+            dotnet publish NurseScheduler.Cli/NurseScheduler.Cli.csproj \
+              -c Release -r "$RID" \
+              "-p:Version=${pair#*:}" \
+              -p:OrToolsSatOnly=true \
+              -o "publish-cli-${pair%%:*}"
+            test -f "publish-cli-${pair%%:*}/nurse-scheduler.exe"
+          done
 
       # release.yml의 Velopack pack과 같은 인자(packId, 바로가기, 제외 목록)로 만든다. vpk 버전(vpk@1.2.161)과 pack 인자는
       # release.yml의 "Velopack pack"과 항상 같게 유지한다(한쪽을 바꾸면 다른 쪽도 바꾼다). 같은 폴더에 V'를 이어서 만들어
@@ -124,6 +126,8 @@ jobs:
           # Setup.exe는 pack할 때마다 같은 이름으로 그때의 최신 버전을 담아 덮어쓰므로, V의 것을 따로 둔다.
           mkdir -p setup
           for v in "$VERSION" "$NEXT"; do
+            if [ "$v" = "$VERSION" ]; then cli=publish-cli-version; else cli=publish-cli-next; fi
+            cp "$cli/nurse-scheduler.exe" publish/nurse-scheduler.exe
             vpk pack --shortcuts StartMenuRoot \
               --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
               --packVersion "$v" --packDir publish --mainExe NurseScheduler.exe \
