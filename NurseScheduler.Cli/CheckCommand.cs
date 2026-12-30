@@ -10,7 +10,7 @@ internal static class CheckCommand
     {
         if (!CliArgs.TryParseMonth(args.Positionals[0], out int year, out int month))
         {
-            c.Term.Notice($"연-월을 읽을 수 없습니다: {args.Positionals[0]} (예: 2027-01)");
+            c.Term.Notice(CliArgs.MonthError(args.Positionals[0]));
             return ExitCode.Usage;
         }
 

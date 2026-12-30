@@ -20,7 +20,7 @@ internal static class GenerateCommand
         var term = c.Term;
         if (!CliArgs.TryParseMonth(args.Positionals[0], out int year, out int month))
         {
-            term.Notice($"연-월을 읽을 수 없습니다: {args.Positionals[0]} (예: 2027-01)");
+            term.Notice(CliArgs.MonthError(args.Positionals[0]));
             return ExitCode.Usage;
         }
 
@@ -130,6 +130,19 @@ internal static class GenerateCommand
 
         if (!result.IsFeasible)
         {
+            // 계산하는 동안 입력이 바뀌었으면 이유가 지금 입력과 맞지 않을 수 있으므로 앱처럼 이유 대신 바뀐 것을 알린다.
+            var changedInput = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, request.StaffMembers), feasible: false);
+            if (changedInput != 0)
+            {
+                c.Fail(GenerationErrors.InputChangedWhileCalculating(changedInput, expected.Count != 0));
+                if (expected.Count != 0)
+                {
+                    term.Notice("저장된 근무표는 그대로입니다.");
+                }
+
+                return ExitCode.Failed;
+            }
+
             string reason = result.Error is { } error ? ErrorTexts.Describe(error) : result.ErrorMessage ?? "근무표를 만들지 못했습니다.";
             if (result.Error is { } logged)
             {
@@ -139,7 +152,7 @@ internal static class GenerateCommand
             term.Notice($"{RosterIo.MonthText(year, month)} 근무표를 만들지 못했습니다. {reason}");
             foreach (string cause in result.DiagnosticBottlenecks)
             {
-                term.Notice($"  - {cause}");
+                term.Notice($"  - {cause.TrimStart().TrimStart('-').TrimStart()}");
             }
 
             if (expected.Count != 0)

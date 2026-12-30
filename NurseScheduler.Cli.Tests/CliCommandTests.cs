@@ -302,6 +302,86 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Generate_NoSolutionAndInputChangedWhileCalculating_ReportsChangeInsteadOfStaleReasons()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var before = cli.Revision(2026, 5);
+        cli.Engine = (_, _, _) =>
+        {
+            using var other = cli.Open(); // 계산하는 동안 앱에서 희망 휴무를 넣은 것과 같다.
+            other.SetWantedOff(1, 2026, 5, 20);
+            return new ScheduleResult { IsFeasible = false, ErrorMessage = "낡은 이유", DiagnosticBottlenecks = ["낡은 원인"] };
+        };
+
+        var (code, term) = cli.Run("generate", Month, "--replace");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("희망 휴무", term.Errors);
+        Assert.DoesNotContain("낡은", term.Errors);
+        Assert.Contains("저장된 근무표는 그대로입니다", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_NoSolutionAndTeamRenamedWhileCalculating_ReportsChange()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (_, _, _) =>
+        {
+            using var other = cli.Open();
+            Assert.Null(other.RenameTeam(1, "새 팀 이름"));
+            return new ScheduleResult { IsFeasible = false, ErrorMessage = "낡은 이유", DiagnosticBottlenecks = ["- 낡은 원인"] };
+        };
+
+        var (code, term) = cli.Run("generate", Month);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("팀", term.Errors);
+        Assert.DoesNotContain("낡은", term.Errors);
+    }
+
+    [Fact]
+    public void Generate_NoSolutionWithoutChange_PrintsEachCauseWithOneDash()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (_, _, _) => new ScheduleResult { IsFeasible = false, ErrorMessage = "이유", DiagnosticBottlenecks = ["- 원인 하나", "원인 둘"] };
+
+        var (_, term) = cli.Run("generate", Month);
+
+        Assert.Contains("  - 원인 하나", term.Errors);
+        Assert.Contains("  - 원인 둘", term.Errors);
+        Assert.DoesNotContain("- - ", term.Errors);
+    }
+
+    [Theory]
+    [InlineData("0001-01")]
+    [InlineData("9999-12")]
+    public void MonthsWhoseNeighbourIsOutOfDateRange_AreUsageErrors(string month)
+    {
+        using var cli = new CliHarness();
+        string file = Path.Combine(cli.Folder, "x.xlsx");
+        File.WriteAllText(file, "x");
+
+        foreach (string[] args in new string[][] { ["generate", month], ["check", month], ["export", month], ["import", month, file], ["staff", month] })
+        {
+            var (code, term) = cli.Run(args);
+            Assert.True(ExitCode.Usage == code, $"{args[0]} {month}: {code}");
+            Assert.Contains("범위", term.Errors);
+        }
+    }
+
+    [Theory]
+    [InlineData("0001-02")]
+    [InlineData("9999-11")]
+    public void MonthsNextToTheEdge_DoNotThrow(string month)
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Failed, cli.Run("check", month).Code);
+        Assert.Equal(ExitCode.Failed, cli.Run("export", month).Code);
+    }
+
+    [Fact]
     public void Generate_ResultThatBreaksHardRules_IsNotSaved()
     {
         using var cli = new CliHarness();
@@ -711,7 +791,7 @@ public class CliCommandTests
     public void Terminal_ReadsOnlyClearYesAsYes(string answer, bool yes) => Assert.Equal(yes, Terminal.IsYes(answer));
 
     [Fact]
-    public void ConsoleTerminal_WritesKoreanAsUtf8()
+    public void Terminal_WritesKoreanToItsWriterAsUtf8()
     {
         var buffer = new MemoryStream();
         var writer = new StreamWriter(buffer, new UTF8Encoding(false)) { AutoFlush = true };

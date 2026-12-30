@@ -205,6 +205,7 @@ internal static class RosterIo
 internal sealed record InputSnapshot(
     List<(uint Id, string Name, NurseRole Role, int TeamId, int MaxDays, int? LastWork)> Staff,
     List<int> Teams,
+    List<string> TeamNames,
     List<(uint StaffId, int Day, string Shift)> Wanted,
     List<(uint StaffId, int Day, string Shift)> NextMonthWanted,
     List<(uint StaffId, int Work, int Nights, int OffAfter, string Last4)> Carryover)
@@ -215,7 +216,7 @@ internal sealed record InputSnapshot(
         var following = new DateTime(request.Year, request.Month, 1).AddMonths(1);
         return Build(
             request.Year, request.Month, working,
-            request.MonthTeams.Select(t => t.Id),
+            request.MonthTeams,
             request.WantedRequests,
             request.Carryover,
             following);
@@ -227,21 +228,22 @@ internal sealed record InputSnapshot(
         var all = db.GetAllStaff();
         return Build(
             year, month, db.GetStaffWorkingIn(year, month),
-            TeamRoster.Resolve(db.GetTeams(), all, year, month).Select(t => t.Id),
+            TeamRoster.Resolve(db.GetTeams(), all, year, month),
             [.. db.GetWantedOffs(year, month), .. db.GetWantedOffs(following.Year, following.Month)],
             db.GetCarryover(year, month, carryoverStaff),
             following);
     }
 
     private static InputSnapshot Build(
-        int year, int month, IReadOnlyList<StaffMemberEntity> working, IEnumerable<int> teams,
+        int year, int month, IReadOnlyList<StaffMemberEntity> working, IEnumerable<TeamEntity> teams,
         IEnumerable<WantedOffEntity> wanted, IReadOnlyDictionary<uint, PreviousMonthCarryover> carryover, DateTime following)
     {
         var ids = working.Select(s => s.Id).ToHashSet();
         var nextWorking = working.Where(s => StaffRoster.WorksIn(s, following.Year, following.Month)).Select(s => s.Id).ToHashSet();
         return new InputSnapshot(
             [.. working.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth)).Order()],
-            [.. teams.Order()],
+            [.. teams.Select(t => t.Id).Order()],
+            [.. teams.Select(t => t.Name)],
             [.. wanted.Where(w => w.Year == year && w.Month == month).Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()],
             [.. wanted.Where(w => w.Year == following.Year && w.Month == following.Month && w.Day >= 1 && w.Day <= CpSatSolverSettings.LookaheadDays && nextWorking.Contains(w.StaffMemberId))
                 .Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()],
@@ -251,7 +253,11 @@ internal sealed record InputSnapshot(
     }
 
     /// <summary>두 값에서 다른 것. 직원 이름만 바뀐 것은 근무표 규칙과 무관하지만 직원 정보가 바뀐 것으로 센다(앱과 같다).</summary>
-    public GenerationErrors.ChangedInput Differences(InputSnapshot now)
+    /// <param name="now">저장하는 순간(또는 실패를 알리는 순간)의 값.</param>
+    /// <param name="feasible">
+    /// 근무표를 찾았는지. 앱처럼 찾지 못했을 때는 이유가 되는 팀 이름도 견주고, 결과가 남지 않으므로 다음 달 희망 휴무는 보지 않는다.
+    /// </param>
+    public GenerationErrors.ChangedInput Differences(InputSnapshot now, bool feasible = true)
     {
         GenerationErrors.ChangedInput changed = 0;
         if (!Staff.SequenceEqual(now.Staff))
@@ -259,7 +265,7 @@ internal sealed record InputSnapshot(
             changed |= GenerationErrors.ChangedInput.Staff;
         }
 
-        if (!Teams.SequenceEqual(now.Teams))
+        if (!Teams.SequenceEqual(now.Teams) || (!feasible && !TeamNames.SequenceEqual(now.TeamNames)))
         {
             changed |= GenerationErrors.ChangedInput.Teams;
         }
@@ -269,7 +275,7 @@ internal sealed record InputSnapshot(
             changed |= GenerationErrors.ChangedInput.WantedOffs;
         }
 
-        if (!NextMonthWanted.SequenceEqual(now.NextMonthWanted))
+        if (feasible && !NextMonthWanted.SequenceEqual(now.NextMonthWanted))
         {
             changed |= GenerationErrors.ChangedInput.NextMonthWantedOffs;
         }

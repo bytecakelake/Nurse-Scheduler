@@ -68,7 +68,7 @@ macOS 앱은 ad-hoc 서명만 했고 `.pkg`는 서명이 없으며, 둘 다 공�
 |---|---|
 | Windows | `%LOCALAPPDATA%\NurseScheduler\current\nurse-scheduler.exe` (Portable zip은 압축을 푼 폴더) |
 | macOS | `/Applications/NurseScheduler.app/Contents/MacOS/nurse-scheduler` |
-| Linux | AppImage를 `./NurseScheduler….AppImage --appimage-extract`로 풀면 `squashfs-root/usr/bin/nurse-scheduler` |
+| Linux | AppImage를 `./NurseScheduler….AppImage --appimage-extract`로 풀면 `squashfs-root/usr/bin/nurse-scheduler` (풀어 낸 사본은 Velopack이 업데이트하지 않으므로 앱을 업데이트한 뒤에는 새 AppImage에서 다시 풀어야 합니다) |
 
 자주 쓰려면 그 폴더를 `PATH`에 더하거나 별칭을 만드세요. 예(Windows PowerShell): `& "$env:LOCALAPPDATA\NurseScheduler\current\nurse-scheduler.exe" generate 2027-01`
 

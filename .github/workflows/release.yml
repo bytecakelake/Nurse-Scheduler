@@ -255,7 +255,9 @@ jobs:
           test -f "publish-cli/${{ matrix.rid }}/$exe"
           cp "publish-cli/${{ matrix.rid }}/$exe" "publish/${{ matrix.rid }}/$exe"
 
-      # 만든 실행 파일이 실제로 실행되고 같은 버전을 알리는지, 임시 데이터 폴더에서 데이터베이스(SQLite native)를 여는지 확인한다.
+      # 만든 실행 파일이 실제로 실행되고 같은 버전을 알리는지, 데이터베이스(SQLite native)를 여는지 확인한다.
+      # Linux는 XDG_DATA_HOME, macOS는 HOME 아래 임시 폴더를 쓴다. Windows의 데이터 폴더는 APPDATA 환경 변수가 아니라 운영체제의 알려진 폴더에서 찾으므로
+      # 이 시험은 러너의 실제 %APPDATA%\NurseScheduler에 빈 데이터베이스를 만든다(일회용 러너라 남지 않는다).
       # osx-x64는 러너(arm64)와 아키텍처가 달라 실행하지 않는다.
       - name: Smoke test CLI
         if: needs.changes.outputs.build != 'false' && matrix.rid != 'osx-x64'

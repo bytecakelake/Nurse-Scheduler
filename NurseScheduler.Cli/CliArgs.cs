@@ -142,7 +142,10 @@ internal sealed class CliArgs
     }
 
     /// <summary>"2027-01", "2027-1", "2027/01", "202701"을 연과 월로 읽는다.</summary>
-    public static bool TryParseMonth(string text, out int year, out int month)
+    public static bool TryParseMonth(string text, out int year, out int month) =>
+        TryParseMonthText(text, out year, out month) && IsInSupportedRange(year, month);
+
+    private static bool TryParseMonthText(string text, out int year, out int month)
     {
         year = month = 0;
         string trimmed = text.Trim();
@@ -159,4 +162,13 @@ internal sealed class CliArgs
             && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out month)
             && NurseScheduler.Models.StaffRoster.IsValidMonth(year, month);
     }
+
+    /// <summary>앞 달과 다음 달을 날짜로 다룰 수 있는 달만 쓴다(0001-01과 9999-12는 이웃 달이 날짜 범위를 벗어난다).</summary>
+    public static bool IsInSupportedRange(int year, int month) => (year, month) is not (1, 1) and not (9999, 12);
+
+    /// <summary>읽을 수 없는 연-월에 보일 안내.</summary>
+    public static string MonthError(string text) =>
+        TryParseMonthText(text, out _, out _)
+            ? $"지원하는 범위를 벗어난 연-월입니다: {text} (0001-02부터 9999-11까지 쓸 수 있습니다)"
+            : $"연-월을 읽을 수 없습니다: {text} (예: 2027-01)";
 }

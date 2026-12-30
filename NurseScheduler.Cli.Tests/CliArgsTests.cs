@@ -24,6 +24,8 @@ public class CliArgsTests
     [InlineData("2027-01-01")]
     [InlineData("일월")]
     [InlineData("-2027-01")]
+    [InlineData("0001-01")]
+    [InlineData("9999-12")]
     public void TryParseMonth_RejectsOthers(string text) => Assert.False(CliArgs.TryParseMonth(text, out _, out _));
 
     [Fact]
