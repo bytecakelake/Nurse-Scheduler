@@ -26,6 +26,12 @@ internal static class ImportCommand
         var staff = StaffRoster.WorkingIn(allStaff, year, month);
         var started = InputSnapshot.FromDatabase(c.Db, year, month, staff);
 
+        // 읽기 시작할 때 잡은 입력만으로 근무표를 만들고, 저장 잠금도 같은 입력과 견준다. 중간에 다시 읽으면 그사이 바뀌었다 돌아온
+        // 값과 어긋난 근무표가 저장 검사를 지나갈 수 있다. 팀과 희망 휴무는 이 스냅샷에서 가져온다.
+        var wantedDays = started.Wanted.Select(w => (w.StaffId, w.Day)).ToHashSet();
+        var monthTeams = TeamRoster.Resolve(c.Db.GetTeams(), allStaff, year, month);
+        var startedStaff = StaffKeys(allStaff);
+
         RosterImportResult result;
         try
         {
@@ -41,7 +47,6 @@ internal static class ImportCommand
         }
 
         // 희망 휴무로 신청하지 않은 날의 W는 받아들이지 않고 휴무로 둔다(앱과 같다).
-        var wantedDays = c.Db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet();
         var unrequestedWanted = new List<string>();
         foreach (var (staffId, dayMap) in result.Assignments)
         {
@@ -80,19 +85,24 @@ internal static class ImportCommand
         // 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일은 경고와 함께 저장한다
         // (만든 근무표와 달리 하드 제약 검사로 거절하지 않는다. 앱과 같다). 묻는 동안 직원, 팀, 희망 휴무가 바뀌었으면
         // 저장하지 않는다. W를 정리할 때 희망 휴무를 읽었으므로, 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다.
-        var (rows, grid) = RosterIo.Fill(c.Db, year, month, result.Assignments);
+        var (rows, grid) = RosterIo.Fill(allStaff, wantedDays, year, month, result.Assignments);
         var info = new SavedRosterInfoEntity
         {
             MadeOn = c.Today().ToString("yyyy-MM-dd"),
             Origin = RosterOrigin.Imported,
             StopReason = ScheduleStopReason.None,
-            Fingerprint = RosterFingerprint.Compute(year, month, staff, TeamRoster.Resolve(c.Db.GetTeams(), allStaff, year, month)),
+            Fingerprint = RosterFingerprint.Compute(year, month, staff, monthTeams),
         };
         var error = RosterIo.Save(c.Db, year, month, grid, info, expected, () =>
         {
-            var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, staff));
-            return (changed & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams | GenerationErrors.ChangedInput.WantedOffs)) != 0
-                ? FileErrors.ImportChangedWhileAsking() : null;
+            var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, staff))
+                & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams | GenerationErrors.ChangedInput.WantedOffs);
+            if (!startedStaff.SequenceEqual(StaffKeys(c.Db.GetAllStaff())))
+            {
+                changed |= GenerationErrors.ChangedInput.Staff; // 이 달에 일하지 않는 직원의 ID와 이름도 행을 맞추는 데 썼다.
+            }
+
+            return changed != 0 ? FileErrors.ImportChangedWhileAsking(changed) : null;
         });
         if (error is not null)
         {
@@ -121,4 +131,8 @@ internal static class ImportCommand
 
         return ExitCode.Ok;
     }
+
+    // 가져오기가 행을 맞추는 데 쓰는 직원 정보 전부(퇴사한 직원 포함).
+    private static List<(uint Id, string Name, NurseRole Role, int TeamId, int MaxDays, int? LastWork)> StaffKeys(IEnumerable<StaffMemberEntity> staff) =>
+        [.. staff.Select(s => (s.Id, s.Name, s.Role, s.TeamId, s.MaxConsecutiveDays, s.LastWorkMonth)).Order()];
 }

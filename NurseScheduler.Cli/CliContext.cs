@@ -67,11 +67,19 @@ internal static class RosterIo
     /// 희망 휴무를 낸 날의 휴무는 W로 둔다. 화면이 저장·검사·내보내기에 쓰는 값(<c>CurrentAssignments</c>)과 같다.
     /// </summary>
     public static (List<StaffMemberEntity> Rows, Dictionary<uint, Dictionary<int, string>> Grid) Fill(
-        DatabaseService db, int year, int month, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+        DatabaseService db, int year, int month, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments) =>
+        Fill(db.GetAllStaff(), db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet(), year, month, assignments);
+
+    /// <summary>
+    /// <see cref="Fill(DatabaseService, int, int, IReadOnlyDictionary{uint, Dictionary{int, string}})"/>와 같되 직원과 희망 휴무를 넘겨받는다.
+    /// 가져오기는 읽기 시작할 때 잡아 둔 값으로 채워야 저장 잠금이 견주는 입력과 같은 입력으로 만든 근무표가 된다.
+    /// </summary>
+    public static (List<StaffMemberEntity> Rows, Dictionary<uint, Dictionary<int, string>> Grid) Fill(
+        IReadOnlyList<StaffMemberEntity> allStaff, IReadOnlySet<(uint StaffId, int Day)> wantedDays, int year, int month,
+        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
     {
         int days = DateTime.DaysInMonth(year, month);
-        var wantedDays = db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet();
-        var rows = StaffRoster.InRoster(db.GetAllStaff(), year, month, assignments.Keys);
+        var rows = StaffRoster.InRoster(allStaff, year, month, assignments.Keys);
         var grid = new Dictionary<uint, Dictionary<int, string>>();
         foreach (var staff in rows)
         {

@@ -66,5 +66,9 @@ public static class FileErrors
 
     public static AppError ImportPromptOpen() => new(ImportPromptOpenCode);
 
-    public static AppError ImportChangedWhileAsking() => new(ImportChangedWhileAskingCode);
+    /// <param name="changed">묻는 동안 바뀐 입력(직원 정보, 팀, 희망 휴무). 문구가 바뀐 것을 그대로 짚는다.</param>
+    public static AppError ImportChangedWhileAsking(GenerationErrors.ChangedInput changed) =>
+        new(ImportChangedWhileAskingCode,
+            screen: AppError.Values(("changed", changed)),
+            log: AppError.Values(("changed", changed.ToString())));
 }

@@ -95,7 +95,7 @@ public class ImportStaleInputTests : IDisposable
         });
 
         Assert.True(vm.HasError);
-        Assert.StartsWith("묻는 동안", vm.StatusMessage);
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
         Assert.Equal(before, _db.GetRosterRevision(2026, 5));
         Assert.False(_db.HasSavedSchedule(2026, 5)); // 짝이 없어진 W를 그대로 저장하지 않았다.
     }
@@ -116,7 +116,7 @@ public class ImportStaleInputTests : IDisposable
         });
 
         Assert.True(vm.HasError);
-        Assert.StartsWith("묻는 동안", vm.StatusMessage);
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
         Assert.Equal(before, _db.GetRosterRevision(2026, 5));
         Assert.False(_db.HasSavedSchedule(2026, 5)); // 희망 휴무로 정리해 두지 않은 근무표를 저장하지 않았다.
     }
@@ -136,11 +136,26 @@ public class ImportStaleInputTests : IDisposable
         }
     }
 
+    // 5월에 이미 저장된 근무표: 모두 휴무인 가짜 근무표. 저장이 막히면 이 내용 그대로여야 한다.
+    private List<(uint, int, string)> SeedExistingRoster()
+    {
+        var assignments = _db.GetAllStaff().ToDictionary(
+            member => member.Id,
+            member => Enumerable.Range(1, 31).ToDictionary(d => d, d => d == 3 ? ShiftCodes.Day : ShiftCodes.Off));
+        _db.ReplaceSavedSchedule(2026, 5, assignments);
+        return Saved(_db);
+    }
+
+    private static List<(uint, int, string)> Saved(DatabaseService db) =>
+        [.. db.GetSavedSchedule(2026, 5).Select(c => (c.StaffMemberId, c.Day, c.ShiftCode)).Order()];
+
     [UiFact]
-    public async Task Import_InputsChangedAfterTheAnswer_SaveLockRefusesAndKeepsTheSavedRoster()
+    public async Task Import_WantedOffRemovedAfterTheAnswer_SaveLockRefusesAndKeepsTheSavedRoster()
     {
         var first = _db.GetAllStaff().First();
         _db.SetWantedOff(first.Id, 2026, 5, 20);
+        var existing = SeedExistingRoster();
+        var before = _db.GetRosterRevision(2026, 5);
         using var guarded = new ChangingBeforeSaveDatabase(_dbPath, () =>
         {
             using var other = new DatabaseService(_dbPath);
@@ -153,8 +168,58 @@ public class ImportStaleInputTests : IDisposable
         await ImportSavingAfterActionAsync(vm, path, () => { });
 
         Assert.True(vm.HasError);
-        Assert.StartsWith("묻는 동안", vm.StatusMessage);
-        Assert.False(guarded.HasSavedSchedule(2026, 5));
-        Assert.Equal(FileErrors.ImportChangedWhileAskingCode, FileErrors.ImportChangedWhileAsking().Code);
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
+        Assert.Equal(before, guarded.GetRosterRevision(2026, 5));
+        Assert.Equal(existing, Saved(guarded)); // 저장된 근무표가 그대로다.
+    }
+
+    [UiFact]
+    public async Task Import_WantedOffAddedAfterTheAnswer_SaveLockRefusesAndKeepsTheSavedRoster()
+    {
+        var first = _db.GetAllStaff().First();
+        var existing = SeedExistingRoster();
+        var before = _db.GetRosterRevision(2026, 5);
+        using var guarded = new ChangingBeforeSaveDatabase(_dbPath, () =>
+        {
+            using var other = new DatabaseService(_dbPath);
+            other.SetWantedOff(first.Id, 2026, 5, 20);
+        });
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.WantedOff); // 읽을 때는 신청이 없어 휴무로 정리했다.
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
+        Assert.Equal(before, guarded.GetRosterRevision(2026, 5));
+        Assert.Equal(existing, Saved(guarded));
+    }
+
+    [UiFact]
+    public async Task Import_ARetiredPersonsIdentityChangedAfterTheAnswer_SaveLockRefusesAndKeepsTheSavedRoster()
+    {
+        // 이 달에 일하지 않는 직원의 ID와 이름도 행을 맞추는 데 쓴다. 저장 잠금이 그것까지 견주는지 본다.
+        var all = _db.GetAllStaff();
+        var first = all.First();
+        var retired = all.Last();
+        Assert.Null(_db.RetireStaff(retired.Id, 2026, 4));
+        var existing = SeedExistingRoster();
+        var before = _db.GetRosterRevision(2026, 5);
+        using var guarded = new ChangingBeforeSaveDatabase(_dbPath, () =>
+        {
+            using var other = new DatabaseService(_dbPath);
+            var renamed = other.GetAllStaff().First(s => s.Id == retired.Id);
+            renamed.Name = "개명한 사람";
+            Assert.Null(other.UpdateStaff(renamed));
+        });
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day);
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("불러오는 동안 직원 정보가 바뀌어 저장하지 않았습니다.", vm.StatusMessage);
+        Assert.Equal(before, guarded.GetRosterRevision(2026, 5));
+        Assert.Equal(existing, Saved(guarded));
     }
 }

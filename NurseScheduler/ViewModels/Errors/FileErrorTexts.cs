@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.ViewModels.Errors;
@@ -35,7 +37,28 @@ public static class FileErrorTexts
         FileErrors.ImportChangedWhileReadingCode =>
             $"파일을 읽는 동안 달이나 직원이 바뀌었거나 계산이 시작되어 불러오지 않았습니다.{ScreenKept}",
         FileErrors.ImportPromptOpenCode => "다른 질문이 열려 있어 파일을 불러오지 않았습니다. 질문에 답한 뒤 다시 불러와 주세요.",
-        FileErrors.ImportChangedWhileAskingCode => "묻는 동안 달이나 직원 정보가 바뀌어 불러오지 않았습니다. 파일을 다시 불러와 주세요.",
+        FileErrors.ImportChangedWhileAskingCode => ChangedWhileAsking((GenerationErrors.ChangedInput)error.Screen["changed"]),
         _ => null,
     };
-}
+
+    // 바뀐 입력을 그대로 짚는다. 직원 정보, 팀, 희망 휴무 순이다.
+    private static string ChangedWhileAsking(GenerationErrors.ChangedInput changed)
+    {
+        var names = new List<(string Name, string Josa)>();
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Staff))
+        {
+            names.Add(("직원 정보", "가"));
+        }
+
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Teams))
+        {
+            names.Add(("팀", "이"));
+        }
+
+        if (changed.HasFlag(GenerationErrors.ChangedInput.WantedOffs))
+        {
+            names.Add(("희망 휴무", "가"));
+        }
+
+        return $"불러오는 동안 {string.Join(", ", names.Select(n => n.Name))}{names[^1].Josa} 바뀌어 저장하지 않았습니다. 다시 불러와 주세요.";
+    }}

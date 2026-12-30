@@ -242,6 +242,13 @@ public partial class RosterViewModel
         var staff = WorkingStaff(year, month);
         var teams = MonthTeams(year, month);
 
+        // 희망 휴무도 직원, 팀과 함께 읽기 전에 잡아 둔다. W를 정리하는 것, 저장할 근무표를 채우는 것, 저장 잠금 안의 검사가
+        // 모두 이 한 목록을 쓰므로, 그사이 바뀌었다 돌아온 희망 휴무로 어긋난 근무표가 검사를 지나가지 못한다.
+        var wantedOffs = _databaseService.GetWantedOffs(year, month);
+        var wantedDays = wantedOffs
+            .Select(item => (item.StaffMemberId, item.Day))
+            .ToHashSet();
+
         while (true)
         {
             if (!File.Exists(filePath))
@@ -271,25 +278,22 @@ public partial class RosterViewModel
                 IsImporting = false;
             }
 
-            if (IsGenerating || !InputsUnchanged(year, month, staff, teams) || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth))
+            if (IsGenerating || !InputsUnchanged(year, month, staff, teams) || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth)
+                || !IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month)))
             {
                 ShowError(FileErrors.ImportChangedWhileReading());
                 return;
             }
 
-            // 희망 휴무로 신청하지 않은 날의 W는 받아들이지 않고 휴무로 둔다. W를 정리할 때 읽은 목록을
+            // 희망 휴무로 신청하지 않은 날의 W는 받아들이지 않고 휴무로 둔다. 읽기 전에 잡은 목록을
             // 저장까지 그대로 쓰므로, 묻는 동안 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다(아래에서 본다).
-            var wantedOffs = _databaseService.GetWantedOffs(year, month);
-            var wantedDays = wantedOffs
-                .Select(item => (item.StaffMemberId, item.Day))
-                .ToHashSet();
             var unrequestedWanted = new List<string>();
             foreach (var (staffId, dayMap) in result.Assignments)
             {
                 foreach (var day in dayMap.Where(pair => pair.Value == ShiftCodes.WantedOff && !wantedDays.Contains((staffId, pair.Key))).Select(pair => pair.Key).ToList())
                 {
                     dayMap[day] = ShiftCodes.Off;
-                    unrequestedWanted.Add($"{StaffList.First(s => s.Id == staffId).Name} {day}일");
+                    unrequestedWanted.Add($"{allStaff.First(s => s.Id == staffId).Name} {day}일");
                 }
             }
 
@@ -330,36 +334,34 @@ public partial class RosterViewModel
             }
 
             // 묻고 난 뒤에도 희망 휴무가 그대로인지 본다. W를 정리할 때 읽은 목록을 쓰므로 바뀌었으면 저장하지 않는다.
-            if (!InputsUnchanged(year, month, staff, teams)
-                || !IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month))
-                || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth))
+            var changed = ChangedImportInputs(year, month, allStaff, staff, teams, wantedOffs);
+            bool teamNamesStale = !IsShowingCurrentTeams();
+            if (changed != 0 || teamNamesStale)
             {
-                ShowError(FileErrors.ImportChangedWhileAsking());
+                LoadStaffAndSetupMonth(); // 바뀐 직원과 팀 이름을 화면에 새로 불러온다. 팀 이름만 바뀐 것은 저장을 막지 않는다.
+            }
+
+            if (changed != 0 || (SelectedYear, SelectedMonth) != (selectedYear, selectedMonth))
+            {
+                ShowError(changed != 0 ? FileErrors.ImportChangedWhileAsking(changed) : FileErrors.ImportChangedWhileReading());
                 return;
             }
 
-            SaveImported(result, year, month, staff, teams, wantedOffs, expected);
+            SaveImported(result, year, month, allStaff, staff, teams, wantedOffs, expected);
             return;
         }
     }
 
     // 읽은 근무표를 그 달의 근무표로 저장한다. 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일도 경고와 함께 저장한다.
     // 희망 휴무는 W를 정리할 때 읽은 목록이다. 저장 잠금 안에서 입력을 다시 읽어, 묻고 난 뒤에 바뀌었으면 저장하지 않는다.
-    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> staff, List<TeamEntity> teams,
+    private void SaveImported(RosterImportResult result, int year, int month, List<StaffMemberEntity> allStaff, List<StaffMemberEntity> staff, List<TeamEntity> teams,
         List<WantedOffEntity> wantedOffs, DatabaseService.RosterRevision expected)
     {
         bool shown = (year, month) == (SelectedYear, SelectedMonth);
-        var assignments = result.Assignments;
-        if (shown)
-        {
-            DisplaySchedule(result.Assignments, year, month);
-            assignments = CurrentAssignments();
-        }
-        else
-        {
-            // 화면에 보이지 않는 달(생성하기 대화상자의 전월 불러오기)은 화면을 거치지 않으므로, 저장할 근무표를 화면에 보일 것과 같게 채운다.
-            assignments = DisplayAssignments(result.Assignments, year, month, staff, wantedOffs);
-        }
+
+        // 보이는 달이든 아니든 읽기 전에 잡은 직원과 희망 휴무로 저장할 근무표를 채운다(DisplaySchedule이 채우는 것과 같다).
+        // 화면은 저장한 뒤에 채우므로, 저장하지 못하면 화면은 그대로다.
+        var assignments = DisplayAssignments(result.Assignments, year, month, staff, wantedOffs);
 
         var info = new SavedRosterInfoEntity
         {
@@ -370,18 +372,21 @@ public partial class RosterViewModel
         };
         var error = SaveRoster(year, month, assignments, info, expected, () =>
         {
-            // 잠금 안에서 입력을 다시 읽는다. 묻고 나서 직원, 팀, 희망 휴무가 바뀌었으면 읽은 근무표가 지금 것과 맞지 않다.
-            // 팀은 번호만 비교한다(만들기와 같다). W를 정리할 때 희망 휴무를 읽었으므로 바뀐 희망 휴무로는 저장하지 않는다.
-            bool same = IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month))
-                && IsSameTeams(teams, SavedMonthTeams(year, month))
-                && IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month));
-            return same ? null : FileErrors.ImportChangedWhileAsking();
+            // 잠금 안에서 입력을 다시 읽어, 근무표를 채울 때 쓴 입력과 견준다. 행을 맞추는 데 쓴 이 달에 일하지 않는 직원도 본다.
+            // 팀은 번호만 비교한다(만들기와 같다). 바뀐 입력은 이름으로 알린다.
+            var changed = ChangedImportInputs(year, month, allStaff, staff, teams, wantedOffs);
+            return changed != 0 ? FileErrors.ImportChangedWhileAsking(changed) : null;
         });
         if (error is not null)
         {
-            RestoreAfterFailedSave(year, month);
+            RestoreAfterFailedSave(year, month); // 다른 쪽이 먼저 저장했을 수 있으므로 화면을 저장된 근무표로 맞춘다.
             ShowError(error);
             return;
+        }
+
+        if (shown)
+        {
+            DisplaySchedule(assignments, year, month);
         }
 
         _log.Info(
@@ -430,6 +435,30 @@ public partial class RosterViewModel
         }
 
         return filled;
+    }
+
+    // 불러온 근무표를 채울 때 쓴 입력(그 달에 일하는 직원, 행을 맞추는 데 쓴 모든 직원, 팀 번호, 희망 휴무) 중 지금 저장소와 다른 것.
+    // 팀은 번호만 비교한다(만들기와 같다).
+    private GenerationErrors.ChangedInput ChangedImportInputs(int year, int month, List<StaffMemberEntity> allStaff, List<StaffMemberEntity> staff,
+        List<TeamEntity> teams, List<WantedOffEntity> wantedOffs)
+    {
+        GenerationErrors.ChangedInput changed = 0;
+        if (!IsSameStaff(staff, _databaseService.GetStaffWorkingIn(year, month)) || !IsSameStaff(allStaff, _databaseService.GetAllStaff()))
+        {
+            changed |= GenerationErrors.ChangedInput.Staff;
+        }
+
+        if (!IsSameTeams(teams, SavedMonthTeams(year, month)))
+        {
+            changed |= GenerationErrors.ChangedInput.Teams;
+        }
+
+        if (!IsSameWantedOffs(wantedOffs, _databaseService.GetWantedOffs(year, month)))
+        {
+            changed |= GenerationErrors.ChangedInput.WantedOffs;
+        }
+
+        return changed;
     }
 
     // 건너뛴 항목을 모두 늘어놓으면 길어지므로 앞의 3개만 보이고 나머지는 개수로 알린다.
