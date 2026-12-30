@@ -232,13 +232,14 @@ internal sealed record InputSnapshot(
             following);
     }
 
-    public static InputSnapshot FromDatabase(DatabaseService db, int year, int month, IReadOnlyList<StaffMemberEntity> carryoverStaff)
+    /// <param name="monthTeams">이미 읽어 둔 그 달의 팀. 주면 팀을 다시 읽지 않아, 같은 팀으로 저장 정보와 비교값을 함께 만든다.</param>
+    public static InputSnapshot FromDatabase(DatabaseService db, int year, int month, IReadOnlyList<StaffMemberEntity> carryoverStaff,
+        IReadOnlyList<TeamEntity>? monthTeams = null)
     {
         var following = new DateTime(year, month, 1).AddMonths(1);
-        var all = db.GetAllStaff();
         return Build(
             year, month, db.GetStaffWorkingIn(year, month),
-            TeamRoster.Resolve(db.GetTeams(), all, year, month),
+            monthTeams ?? TeamRoster.Resolve(db.GetTeams(), db.GetAllStaff(), year, month),
             [.. db.GetWantedOffs(year, month), .. db.GetWantedOffs(following.Year, following.Month)],
             db.GetCarryover(year, month, carryoverStaff),
             following);

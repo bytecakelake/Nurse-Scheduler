@@ -24,12 +24,12 @@ internal static class ImportCommand
 
         var allStaff = c.Db.GetAllStaff();
         var staff = StaffRoster.WorkingIn(allStaff, year, month);
-        var started = InputSnapshot.FromDatabase(c.Db, year, month, staff);
+        var monthTeams = TeamRoster.Resolve(c.Db.GetTeams(), allStaff, year, month);
+        var started = InputSnapshot.FromDatabase(c.Db, year, month, staff, monthTeams);
 
         // 읽기 시작할 때 잡은 입력만으로 근무표를 만들고, 저장 잠금도 같은 입력과 견준다. 중간에 다시 읽으면 그사이 바뀌었다 돌아온
         // 값과 어긋난 근무표가 저장 검사를 지나갈 수 있다. 팀과 희망 휴무는 이 스냅샷에서 가져온다.
         var wantedDays = started.Wanted.Select(w => (w.StaffId, w.Day)).ToHashSet();
-        var monthTeams = TeamRoster.Resolve(c.Db.GetTeams(), allStaff, year, month);
         var startedStaff = StaffKeys(allStaff);
 
         RosterImportResult result;
