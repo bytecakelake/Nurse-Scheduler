@@ -66,6 +66,8 @@ public class UpdateSourceTests
     [InlineData("2.0.0-ci.5")]
     [InlineData("2.0.0+install")]
     [InlineData("2.0.0-installer")]
+    [InlineData("2.0.0-reinstall")]
+    [InlineData("2.0.0+build-install")]
     [InlineData(null)]
     [InlineData("")]
     public void Folder_is_ignored_unless_the_installed_version_is_a_test_version(string? installed)
@@ -87,6 +89,8 @@ public class UpdateSourceTests
     [InlineData("2.0.0-beta.1.INSTALL.2+abc", true)]
     [InlineData("2.0.0-beta.1", false)]
     [InlineData("2.0.0", false)]
+    [InlineData("2.0.0-reinstall", false)]
+    [InlineData("2.0.0+build-install", false)]
     public void Test_version_is_recognised_by_prerelease_label(string version, bool expected) =>
         Assert.Equal(expected, VelopackAppUpdater.IsTestVersion(version));
 

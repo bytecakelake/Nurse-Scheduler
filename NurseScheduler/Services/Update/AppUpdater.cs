@@ -90,7 +90,7 @@ public sealed class VelopackAppUpdater : IAppUpdater
         return CreateSource(channel);
     }
 
-    /// <summary>설치 시험용 버전인지: 꼬리표(첫 <c>-</c> 뒤, <c>+</c> 앞)에 <see cref="TestVersionLabel"/>이 들어 있다.</summary>
+    /// <summary>설치 시험용 버전인지: 꼬리표(<c>+</c> 앞에서 첫 <c>-</c> 뒤)에 <see cref="TestVersionLabel"/>이 점으로 나뉜 한 조각으로 들어 있다.</summary>
     public static bool IsTestVersion(string? version)
     {
         if (string.IsNullOrEmpty(version))
@@ -98,14 +98,16 @@ public sealed class VelopackAppUpdater : IAppUpdater
             return false;
         }
 
-        int dash = version.IndexOf('-', StringComparison.Ordinal);
+        // 빌드 메타데이터(+ 뒤)에 든 '-'는 꼬리표가 아니므로 먼저 떼어 낸다.
+        int plus = version.IndexOf('+', StringComparison.Ordinal);
+        string core = plus < 0 ? version : version[..plus];
+        int dash = core.IndexOf('-', StringComparison.Ordinal);
         if (dash < 0)
         {
             return false;
         }
 
-        int plus = version.IndexOf('+', dash);
-        string label = plus < 0 ? version[(dash + 1)..] : version[(dash + 1)..plus];
+        string label = core[(dash + 1)..];
         return label.Split('.').Any(part => part.Equals(TestVersionLabel, StringComparison.OrdinalIgnoreCase));
     }
 
