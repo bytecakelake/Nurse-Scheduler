@@ -78,7 +78,8 @@ internal static class ImportCommand
         }
 
         // 손으로 만든 이전 달 근무표도 이월에 쓰도록, 규칙을 어긴 파일은 경고와 함께 저장한다
-        // (만든 근무표와 달리 하드 제약 검사로 거절하지 않는다. 앱과 같다). 묻는 동안 직원과 팀이 바뀌었으면 저장하지 않는다.
+        // (만든 근무표와 달리 하드 제약 검사로 거절하지 않는다. 앱과 같다). 묻는 동안 직원, 팀, 희망 휴무가 바뀌었으면
+        // 저장하지 않는다. W를 정리할 때 희망 휴무를 읽었으므로, 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다.
         var (rows, grid) = RosterIo.Fill(c.Db, year, month, result.Assignments);
         var info = new SavedRosterInfoEntity
         {
@@ -90,7 +91,8 @@ internal static class ImportCommand
         var error = RosterIo.Save(c.Db, year, month, grid, info, expected, () =>
         {
             var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, staff));
-            return (changed & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams)) != 0 ? FileErrors.ImportChangedWhileAsking() : null;
+            return (changed & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams | GenerationErrors.ChangedInput.WantedOffs)) != 0
+                ? FileErrors.ImportChangedWhileAsking() : null;
         });
         if (error is not null)
         {
