@@ -319,6 +319,33 @@ public class StaffRetirementRosterTests : IDisposable
         Assert.Single(result.UnmatchedRows);
     }
 
+    [Fact]
+    public void Import_OfARetiredOnesRowWithTheOldName_NeverGoesToTheActivePersonWithThatName()
+    {
+        var staff = new List<StaffMemberEntity> { Nurse(1, "김간호"), Nurse(2, "나"), Nurse(3, "김간호") };
+        var service = new RosterExcelService();
+        string file = NewPath();
+        var roster = new Dictionary<uint, Dictionary<int, string>>
+        {
+            [1] = Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Night),
+            [2] = Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Day),
+            [3] = Enumerable.Range(1, 31).ToDictionary(d => d, _ => ShiftCodes.Off),
+        };
+        service.ExportScheduleToExcel(file, 2026, 7, staff, roster);
+        staff[0].Name = "박간호";
+        staff[0].LastWorkMonth = 202607; // 7월까지 일하고 퇴사한 뒤에 이름을 고쳤다. 파일에는 옛 이름이 남아 있다.
+
+        var august = service.ImportScheduleFromExcel(file, 2026, 8, staff); // 7월과 8월은 모두 31일이다.
+
+        Assert.Equal([2u, 3u], august.Assignments.Keys.Order());
+        Assert.All(august.Assignments[2].Values, code => Assert.Equal(ShiftCodes.Day, code));
+        Assert.All(august.Assignments[3].Values, code => Assert.Equal(ShiftCodes.Off, code)); // 3번은 자기 행의 근무를 받는다.
+        Assert.Empty(august.DuplicateRows);
+        var unmatched = Assert.Single(august.UnmatchedRows);
+        Assert.Contains("김간호", unmatched);
+        Assert.Contains("퇴사한 직원", unmatched);
+    }
+
     [UiFact]
     public async Task Import_OfAnOldMonthThroughTheScreen_SavesTheRetiredPersonsRow()
     {
