@@ -114,9 +114,48 @@ public class RosterInfoTests : IDisposable
         var tenured = Nurse(2, "나");
         tenured.TenureMonths = 12;
         string withTenure = RosterFingerprint.Compute(Year, Month, [staff[0], tenured], Teams);
-        Assert.NotEqual(before, withTenure); // 근속 월수는 하드 제약(추가 밤 근무자의 근속 순서)에 들어가므로 지문에 들어간다.
-        tenured.TenureMonths = 13;
-        Assert.NotEqual(withTenure, RosterFingerprint.Compute(Year, Month, [staff[0], tenured], Teams));
+        Assert.NotEqual(before, withTenure); // 근속 월수가 있는지는 순위에 들어간다.
+    }
+
+    private static StaffMemberEntity WithTenure(uint id, int? tenure, int team = 1)
+    {
+        var member = Nurse(id, $"직원{id}", team: team);
+        member.TenureMonths = tenure;
+        return member;
+    }
+
+    [Fact]
+    public void Fingerprint_FollowsTheTenureOrderInATeam_NotTheRawMonths()
+    {
+        var leader = Nurse(1, "가", NurseRole.Leader);
+        string Fingerprint(params StaffMemberEntity[] members) => RosterFingerprint.Compute(Year, Month, [leader, .. members], Teams);
+        string before = Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 20));
+
+        Assert.Equal(before, Fingerprint(WithTenure(2, 11), WithTenure(3, 21), WithTenure(4, 21))); // 모두 한 달씩 늘었다.
+        Assert.Equal(before, Fingerprint(WithTenure(2, 1), WithTenure(3, 90), WithTenure(4, 90))); // 순서가 같으면 값이 달라도 같다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 25), WithTenure(3, 20), WithTenure(4, 20))); // 순서가 뒤집혔다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 21))); // 같던 둘이 갈렸다.
+        Assert.NotEqual(before, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, null))); // 근속 월수가 없어졌다.
+
+        // 다른 팀의 근속과는 견주지 않는다.
+        string twoTeams = Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 5, team: 2));
+        Assert.Equal(twoTeams, Fingerprint(WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 500, team: 2)));
+
+        // 리더의 근속은 순서에 들어가지 않는다.
+        var tenuredLeader = Nurse(1, "가", NurseRole.Leader);
+        tenuredLeader.TenureMonths = 300;
+        Assert.Equal(before, RosterFingerprint.Compute(Year, Month, [tenuredLeader, WithTenure(2, 10), WithTenure(3, 20), WithTenure(4, 20)], Teams));
+    }
+
+    [Fact]
+    public void Matches_AfterEveryoneGainsAMonthOfTenure_StillMatches()
+    {
+        var members = new List<StaffMemberEntity> { Nurse(1, "가", NurseRole.Leader), WithTenure(2, 10), WithTenure(3, 20) };
+        string saved = RosterFingerprint.Compute(Year, Month, members, Teams);
+        foreach (var m in members) m.TenureMonths = m.TenureMonths is { } t ? t + 1 : null;
+        Assert.True(RosterFingerprint.Matches(saved, Year, Month, members, Teams));
+        members[1].TenureMonths = 40; // 순서가 뒤집혔다.
+        Assert.False(RosterFingerprint.Matches(saved, Year, Month, members, Teams));
     }
 
     // 2.0.0이 쓰던 지문 식(접두사와 근속 월수 없음). 업그레이드한 앱이 저장된 근무표를 바뀐 것으로 보지 않는지 이 식으로 만든 지문으로 확인한다.
@@ -158,17 +197,22 @@ public class RosterInfoTests : IDisposable
     }
 
     [Fact]
-    public void Fingerprint2_ReportsAChangedTenure_AndNothingWhenItIsTheSame()
+    public void Fingerprint2_ReportsAChangedTenureOrder_ButNotAMonthlyIncrease()
     {
         var (staff, roster) = Base();
         staff[0].TenureMonths = 36;
+        staff[1].TenureMonths = 12;
         var info = InfoFor(staff);
         Assert.Empty(Find(staff, roster, info: info));
 
-        staff[0].TenureMonths = 37;
+        staff[0].TenureMonths = 37; // 달마다 모두 한 달씩 늘어난다.
+        staff[1].TenureMonths = 13;
+        Assert.Empty(Find(staff, roster, info: info));
+
+        staff[1].TenureMonths = 40; // 순서가 뒤집혔다.
         Assert.Equal(RosterIssueFinder.InfoChangedText, Assert.Single(Find(staff, roster, info: info)).Text);
 
-        staff[0].TenureMonths = null; // 입력을 지운 것도 바뀐 것이다.
+        staff[1].TenureMonths = null; // 입력을 지운 것도 바뀐 것이다.
         Assert.Equal(RosterIssueFinder.InfoChangedText, Assert.Single(Find(staff, roster, info: info)).Text);
     }
 
