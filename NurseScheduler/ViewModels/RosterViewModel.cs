@@ -202,14 +202,34 @@ public partial class RosterViewModel : ViewModelBase
     public bool CanOpenPanel => !IsStateNone;
     public bool HasNoRoster => RosterRows.Count == 0;
 
+    /// <summary>
+    /// 이 달의 근무표를 저장했지만 화면을 채우지 못해 비어 있다(가져오기 직후의 읽기 실패). 근무표를 새로 채우는 모든 경로가 이 상태를 지운다.
+    /// 저장소를 다시 읽지 않고 알리려는 상태라, 화면의 근무표가 없어도 '근무표가 아직 없다'고 하지 않는다.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSavedNotShown;
+
+    partial void OnIsSavedNotShownChanged(bool value) => RaiseStateChanged();
+
+    /// <summary>근무표가 없다는 안내(희망 휴무 건수, 만들기·불러오기 버튼)를 보이는 달.</summary>
+    public bool ShowsEmptyMonth => RosterRows.Count == 0 && !IsSavedNotShown;
+
+    /// <summary>저장했지만 보이지 못했다는 안내를 보이는 달.</summary>
+    public bool ShowsSavedNotShown => RosterRows.Count == 0 && IsSavedNotShown;
+
+    /// <summary>위쪽의 희망 휴무·재생성 버튼. 근무표가 보이거나 저장되어 있을 때 보인다.</summary>
+    public bool ShowsRosterActions => RosterRows.Count > 0 || IsSavedNotShown;
+
+    public string SavedNotShownText => $"{ShownMonth}월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.";
+
     /// <summary>그 달에 일하는 직원이 한 명도 없다. 이때 근무표 없는 달 화면은 직원 화면으로 안내한다.</summary>
     public bool HasNoStaff => WorkingStaff(SelectedYear, SelectedMonth).Count == 0;
 
     public string StateText => RosterRows.Count == 0
-        ? HasFailureShown ? "⚠ 만들지 못함" : "근무표 없음"
+        ? IsSavedNotShown ? "저장됨 · 표시 못 함" : HasFailureShown ? "⚠ 만들지 못함" : "근무표 없음"
         : HasWarnings ? $"⚠ 확인 필요 {Panel.Count}건" : "✓ 규칙 모두 지킴";
 
-    public string GenerateLabel => RosterRows.Count > 0 ? "재생성하기" : "생성하기";
+    public string GenerateLabel => RosterRows.Count > 0 || IsSavedNotShown ? "재생성하기" : "생성하기";
 
     private void RaiseStateChanged()
     {
@@ -221,6 +241,10 @@ public partial class RosterViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsStateNone));
         OnPropertyChanged(nameof(CanOpenPanel));
         OnPropertyChanged(nameof(HasNoRoster));
+        OnPropertyChanged(nameof(ShowsEmptyMonth));
+        OnPropertyChanged(nameof(ShowsSavedNotShown));
+        OnPropertyChanged(nameof(ShowsRosterActions));
+        OnPropertyChanged(nameof(SavedNotShownText));
         OnPropertyChanged(nameof(HasNoStaff));
         OnPropertyChanged(nameof(StateText));
         ToggleStatePanelCommand.NotifyCanExecuteChanged();
@@ -230,7 +254,12 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    partial void OnRosterRowsChanged(ObservableCollection<RosterRowViewModel> value) => RaiseStateChanged();
+    // 근무표를 새로 채우면 '저장했지만 보이지 못함' 상태는 끝난다. 실패 처리는 비운 뒤에 상태를 켠다.
+    partial void OnRosterRowsChanged(ObservableCollection<RosterRowViewModel> value)
+    {
+        IsSavedNotShown = false;
+        RaiseStateChanged();
+    }
 
     /// <summary>
     /// 달 이동 버튼. 고른 달의 저장된 근무표를 바로 보이고 옆 창을 닫는다. 그 달에서 만들지 못했던 이유가 남아 있으면 옆 창에서 다시 볼 수 있다.

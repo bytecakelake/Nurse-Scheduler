@@ -20,12 +20,12 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" IsVisible="{Binding !HasNoRoster}">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowsRosterActions}">
                     <Button Classes="sm" Content="희망 휴무" IsEnabled="{Binding !IsBusy}"
                             Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowWantedOffCommand}" />
                     <Button Classes="sm" Classes.pri="{Binding HasWarnings}" Content="{Binding GenerateLabel}" Command="{Binding GenerateScheduleCommand}"
                             IsEnabled="{Binding !IsBusy}" />
-                    <Button x:Name="FileButton" Classes="sm" Classes.pri="{Binding !HasWarnings}" Content="파일 ▾" AutomationProperties.Name="파일 메뉴" IsEnabled="{Binding !IsBusy}">
+                    <Button x:Name="FileButton" Classes="sm" Classes.pri="{Binding !HasWarnings}" Content="파일 ▾" AutomationProperties.Name="파일 메뉴" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding HasRoster}">
                         <Button.Flyout>
                             <Flyout Placement="BottomEdgeAlignedRight">
                                 <StackPanel Width="210" KeyboardNavigation.TabNavigation="Cycle">
@@ -46,7 +46,7 @@
                           IsVisible="{Binding HasRoster}" AutomationProperties.Name="{Binding RosterTitle}" />
 
             <!-- 근무표가 없는 달 -->
-            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoRoster}">
+            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsEmptyMonth}">
                 <TextBlock Classes="title" Text="{Binding SelectedMonth, StringFormat='{}{0}월 근무표가 아직 없습니다'}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                 <TextBlock Classes="sub" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                            Text="{Binding WantedOffCount, StringFormat='희망 휴무를 먼저 받아 두면 다시 만들 일이 줄어듭니다.&#x0a;지금 입력된 희망 휴무: {0}건'}" />
@@ -63,6 +63,11 @@
                     <Button Content="파일에서 불러오기" Command="{Binding ShowImportCommand}" IsEnabled="{Binding !IsBusy}" />
                     <Button Classes="pri" Content="생성하기" Command="{Binding GenerateScheduleCommand}" IsEnabled="{Binding !IsBusy}" />
                 </StackPanel>
+            </StackPanel>
+
+            <!-- 저장했지만 화면을 채우지 못한 달. 근무표가 없다고 하지 않고, 희망 휴무 건수나 만들기 버튼도 보이지 않는다(위쪽 재생성하기는 저장된 근무표를 덮어쓰기 전에 묻는다). -->
+            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsSavedNotShown}">
+                <TextBlock Classes="title" Text="{Binding SavedNotShownText}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
 

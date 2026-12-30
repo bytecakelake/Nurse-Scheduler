@@ -226,8 +226,21 @@ public class ImportStaleInputTests : IDisposable
         Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage);
         Assert.Empty(vm.RosterRows); // 안내와 같게 근무표를 보이지 않는다. 세 번째 읽기로 채우지 않았다.
 
+        // 저장했지만 보이지 못한 달: '근무표 없음'이나 '아직 없습니다'가 아니고, 희망 휴무 건수와 만들기 버튼도 없다.
+        Assert.True(vm.IsSavedNotShown);
+        Assert.Equal("저장됨 · 표시 못 함", vm.StateText);
+        Assert.True(vm.ShowsSavedNotShown);
+        Assert.False(vm.ShowsEmptyMonth);
+        Assert.Equal("5월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.", vm.SavedNotShownText);
+        Assert.True(vm.ShowsRosterActions);
+        Assert.Equal("재생성하기", vm.GenerateLabel); // 저장된 근무표가 있으니 재생성이다. 덮어쓰기 전의 확인은 저장소의 근무표를 기준으로 한다.
+
         vm.StepMonthCommand.Execute(1); // 달을 옮겼다 돌아오면 평소대로 저장된 근무표가 보인다.
+        Assert.False(vm.IsSavedNotShown);
+        Assert.True(vm.ShowsEmptyMonth); // 다른 달은 근무표가 없는 달이다.
         vm.StepMonthCommand.Execute(-1);
+        Assert.False(vm.IsSavedNotShown);
+        Assert.False(vm.ShowsSavedNotShown);
         Assert.NotEmpty(vm.RosterRows);
         Assert.Equal(ShiftCodes.Day, vm.RosterRows.First(r => r.Staff.Id == first.Id).Cells[19].ShiftCode);
     }
