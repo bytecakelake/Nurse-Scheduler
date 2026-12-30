@@ -13,6 +13,7 @@
 - **불가능한 조건 진단**: 조건을 만족하는 근무표가 없을 때, 팀별 인원·추가 밤 근무자 부족 같은 원인이나 함께 지킬 수 없는 조건(직원 이름과 날짜 포함)을 알려 줍니다.
 - **엑셀 가져오기·내보내기**: 월간 근무표를 엑셀 파일로 주고받습니다. 근무별 색상과 하단의 일별 인원 집계가 포함됩니다.
 - **근무 색상 설정**: 설정의 `근무 색상`에서 근무 코드별 색을 바꾸면 근무표 화면과 엑셀 내보내기에 함께 적용됩니다. 코드별 또는 전체 초기화로 기본색으로 되돌립니다.
+- **명령줄**: 앱과 같은 데이터로 터미널에서 근무표를 만들고 검사하고 내보내고 불러오는 `nurse-scheduler`가 함께 설치됩니다. [명령줄](#명령줄)을 보세요.
 - **자동 업데이트**: 새 버전이 나오면 알림 막대로 알리고, 확인하면 내려받아 교체한 뒤 다시 시작합니다.
 
 근무는 `D`(낮), `E`(저녁), `N`(밤), `M`(월·금 근무), `OFF`(휴무), `W`(희망 휴무)이고, 역할은 `Leader`, `General`, `Newbie`입니다. 근무표가 반드시 지키는 규칙은 [docs/requirements.md](docs/requirements.md)에 있습니다.
@@ -58,6 +59,32 @@ macOS 앱은 ad-hoc 서명만 했고 `.pkg`는 서명이 없으며, 둘 다 공�
 | Windows | `%APPDATA%\NurseScheduler` | `%LOCALAPPDATA%\NurseScheduler` |
 | macOS | `~/Library/Application Support/NurseScheduler` | `/Applications/NurseScheduler.app`(또는 `~/Applications`) |
 | Linux | `~/.local/share/NurseScheduler`(`$XDG_DATA_HOME`이 있으면 `$XDG_DATA_HOME/NurseScheduler`) | 내려받은 `.AppImage` 파일 자체 |
+
+### 명령줄
+
+앱과 같은 폴더에 콘솔 실행 파일 `nurse-scheduler`가 함께 설치됩니다(앱은 화면 프로그램이라 터미널에 출력할 수 없어 따로 있습니다). 같은 데이터 폴더와 같은 데이터를 쓰므로 앱이 열려 있어도 됩니다. 직원, 희망 휴무, 설정은 앱에서 고칩니다.
+
+| 플랫폼 | 실행 파일 위치 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\NurseScheduler\current\nurse-scheduler.exe` (Portable zip은 압축을 푼 폴더) |
+| macOS | `/Applications/NurseScheduler.app/Contents/MacOS/nurse-scheduler` |
+| Linux | AppImage를 `./NurseScheduler….AppImage --appimage-extract`로 풀면 `squashfs-root/usr/bin/nurse-scheduler` |
+
+자주 쓰려면 그 폴더를 `PATH`에 더하거나 별칭을 만드세요. 예(Windows PowerShell): `& "$env:LOCALAPPDATA\NurseScheduler\current\nurse-scheduler.exe" generate 2027-01`
+
+```text
+nurse-scheduler generate 2027-01      근무표를 만들어 바로 저장합니다
+nurse-scheduler check 2027-01         저장된 근무표가 규칙을 지키는지 검사합니다
+nurse-scheduler export 2027-01        현재 폴더에 근무표_2027-01.xlsx로 내보냅니다
+nurse-scheduler import 2027-01 파일.xlsx   엑셀 파일을 그 달의 근무표로 저장합니다
+nurse-scheduler staff                 직원 목록을 봅니다
+nurse-scheduler help [명령]           도움말을 봅니다
+```
+
+- 만든 근무표와 불러온 근무표는 앱처럼 묻지 않고 바로 저장됩니다. 이미 저장된 달을 바꿀 때와 이미 있는 파일을 덮어쓸 때만 먼저 묻습니다. 터미널이 아닌 입력(파이프, 파일)에서는 묻지 않고 하지 않으며, 묻지 않고 바꾸려면 `--replace`를 붙입니다.
+- `generate`의 공정성 단계와 시드는 앱의 만들기 설정을 따르고, `--fairness fast|normal|thorough`, `--seed 정수`로 이번 한 번만 바꿉니다. 근무 규칙은 앱과 같으며 어떤 옵션으로도 완화되지 않습니다.
+- 계산 중 `Ctrl+C`를 한 번 누르면 멈춥니다. 규칙을 지키는 근무표를 이미 찾았으면 저장할지 묻고, 아니면 아무것도 바뀌지 않습니다.
+- 종료 코드는 0 성공, 1 실패, 2 사용법 오류, 3 하지 않음(아니오, 취소)입니다. 자세한 규칙은 [docs/requirements.md](docs/requirements.md#명령줄)에 있습니다.
 
 ### 1.1.0-beta.2까지의 버전에서 옮기기
 
