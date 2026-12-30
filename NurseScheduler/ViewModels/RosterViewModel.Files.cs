@@ -448,13 +448,17 @@ public partial class RosterViewModel
             }
             catch (Exception e)
             {
+                // 저장소를 다시 읽지 않고 화면만 비운다. 더 읽다가 근무표가 보이면 '보이지 못했다'는 안내와 어긋난다.
+                // 비운 화면은 달을 옮기거나 다시 불러오면 평소대로 채워진다.
+                RosterRows = [];
+                ValidationWarnings.Clear();
                 try
                 {
-                    RestoreAfterFailedSave(year, month);
+                    RefreshPanel();
                 }
                 catch (Exception)
                 {
-                    // 화면을 비우지도 못해도 저장한 근무표는 그대로다.
+                    // 옆 창을 다시 읽지 못해도 저장한 근무표는 그대로다.
                 }
 
                 ShowError(FileErrors.ImportSavedButNotShown(year, month, e, warning));

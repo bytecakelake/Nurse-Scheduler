@@ -208,6 +208,31 @@ public class ImportStaleInputTests : IDisposable
     }
 
     [UiFact]
+    public async Task Import_RefreshFailingExactlyTwice_LeavesTheGridClearAndLaterNavigationWorks()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 5, 20);
+        AfterCommitDatabase? guarded = null;
+        // 화면을 채우는 두 시도만 실패한다. 그 뒤의 읽기는 모두 된다.
+        guarded = new AfterCommitDatabase(_dbPath, () => guarded!.FailNextReads = 2);
+        using var _ = guarded;
+        var vm = NewVm(guarded);
+        string path = WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day);
+
+        await ImportSavingAfterActionAsync(vm, path, () => { });
+
+        Assert.True(vm.HasError);
+        Assert.StartsWith("5월 근무표는 저장했지만 화면에 보이지 못했습니다.", vm.StatusMessage);
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage);
+        Assert.Empty(vm.RosterRows); // 안내와 같게 근무표를 보이지 않는다. 세 번째 읽기로 채우지 않았다.
+
+        vm.StepMonthCommand.Execute(1); // 달을 옮겼다 돌아오면 평소대로 저장된 근무표가 보인다.
+        vm.StepMonthCommand.Execute(-1);
+        Assert.NotEmpty(vm.RosterRows);
+        Assert.Equal(ShiftCodes.Day, vm.RosterRows.First(r => r.Staff.Id == first.Id).Cells[19].ShiftCode);
+    }
+
+    [UiFact]
     public async Task Import_TransientRefreshFailureAfterTheCommit_IsRetriedAndReportsNormalSuccessWithTheWarning()
     {
         var first = _db.GetAllStaff().First();
