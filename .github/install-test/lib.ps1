@@ -40,11 +40,11 @@ function Assert-Alive {
     $until = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $until) {
         $Process.Refresh()
-        if ($Process.HasExited) { throw "앱이 $Seconds초가 지나기 전에 종료했습니다(종료 코드 $($Process.ExitCode))." }
+        if ($Process.HasExited) { throw "앱이 ${Seconds}초가 지나기 전에 종료했습니다(종료 코드 $($Process.ExitCode))." }
         Start-Sleep -Milliseconds 500
     }
     $Process.Refresh()
-    Write-Host "앱 pid $($Process.Id)이(가) $Seconds초 동안 살아 있음(창 핸들 $($Process.MainWindowHandle))"
+    Write-Host "앱 pid $($Process.Id)이(가) ${Seconds}초 동안 살아 있음(창 핸들 $($Process.MainWindowHandle))"
 }
 
 function Wait-Until {
@@ -55,7 +55,7 @@ function Wait-Until {
         if ($value) { return $value }
         Start-Sleep -Milliseconds 500
     }
-    throw "$What : $Seconds초 안에 일어나지 않았습니다."
+    throw "$What : ${Seconds}초 안에 일어나지 않았습니다."
 }
 
 function Click-AppButton {

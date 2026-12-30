@@ -102,6 +102,8 @@ jobs:
         run: |
           vpk() { dotnet dnx -y vpk@1.2.161 -- "$@"; }
           cp LICENSE NOTICE THIRD_PARTY_NOTICES.md publish/
+          # Setup.exe는 pack할 때마다 같은 이름으로 그때의 최신 버전을 담아 덮어쓰므로, V의 것을 따로 둔다.
+          mkdir -p setup
           for v in "$VERSION" "$NEXT"; do
             vpk pack --shortcuts StartMenuRoot \
               --packId NurseScheduler --packTitle NurseScheduler --packAuthors bytecakelake \
@@ -109,15 +111,18 @@ jobs:
               --icon NurseScheduler/Assets/avalonia-logo.ico --runtime "$RID" --channel "$CHANNEL" \
               --exclude '.*\.(pdb|dbg)$|.*\.dSYM.*' \
               --outputDir feed
+            [ "$v" != "$VERSION" ] || cp "feed/NurseScheduler-$CHANNEL-Setup.exe" setup/
           done
-          ls -l feed
-          test -f "feed/NurseScheduler-$CHANNEL-Setup.exe"
+          ls -l feed setup
+          test -f "setup/NurseScheduler-$CHANNEL-Setup.exe"
           test -f "feed/releases.$CHANNEL.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-test-feed
-          path: feed
+          path: |
+            feed
+            setup
           if-no-files-found: error
           retention-days: 7
 
@@ -135,14 +140,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: install-test-feed
-          path: feed
+          path: .
 
       - name: Install V silently
         shell: pwsh
         run: |
           . .github/install-test/lib.ps1
-          Write-Host "Setup: feed/NurseScheduler-$env:CHANNEL-Setup.exe (V = $env:VERSION)"
-          Install-Silent -Setup (Resolve-Path "feed/NurseScheduler-$env:CHANNEL-Setup.exe")
+          Write-Host "Setup: setup/NurseScheduler-$env:CHANNEL-Setup.exe (V = $env:VERSION)"
+          Install-Silent -Setup (Resolve-Path "setup/NurseScheduler-$env:CHANNEL-Setup.exe")
           $installed = Get-InstalledVersion
           Write-Host "설치된 버전: $installed"
           if ($installed -ne $env:VERSION) { throw "설치된 버전 기대 $env:VERSION / 실제 $installed" }
@@ -248,7 +253,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: install-test-feed
-          path: feed
+          path: .
 
       # 이전 버전(1.1.0-beta.2까지)이 데이터를 두던 %LOCALAPPDATA%\NurseScheduler는 2.x의 설치 폴더와 같아서,
       # 설치 파일이 그 폴더를 비우고 다시 만든다(README의 경고). 이 단계는 그 결과를 기록만 하고 파일이 남는지는 따지지 않는다.
@@ -262,7 +267,7 @@ jobs:
           [IO.File]::WriteAllBytes($legacy, [byte[]](1..64))
           Set-Content (Join-Path $InstallRoot 'other.txt') 'legacy'
           Write-Host "설치 전: $((Get-ChildItem $InstallRoot).Name -join ', ')"
-          Install-Silent -Setup (Resolve-Path "feed/NurseScheduler-$env:CHANNEL-Setup.exe")
+          Install-Silent -Setup (Resolve-Path "setup/NurseScheduler-$env:CHANNEL-Setup.exe")
           Write-Host "설치 후: $((Get-ChildItem $InstallRoot).Name -join ', ')"
           Write-Host "기록: nurse_scheduler.db 남음 = $(Test-Path $legacy), other.txt 남음 = $(Test-Path (Join-Path $InstallRoot 'other.txt'))"
           if (-not (Test-Path $AppExe)) { throw "설치 뒤 $AppExe 가 없습니다." }
