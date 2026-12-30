@@ -200,7 +200,7 @@ internal static class RosterIo
 
 /// <summary>
 /// 만들거나 불러오는 동안 입력이 바뀌지 않았는지 보려고 쓰는 값. 만들기를 시작할 때의 요청에서 한 번,
-/// 저장하는 순간의 데이터베이스에서 한 번 만들어 견준다. 앱 화면의 <c>ChangedInputSince</c>와 같은 기준이다.
+/// 저장하는 순간의 데이터베이스에서 한 번 만들어 견준다. 앱 화면과 달리 근무표를 찾지 못해도 이월을 비교한다.
 /// </summary>
 internal sealed record InputSnapshot(
     List<(uint Id, string Name, NurseRole Role, int TeamId, int MaxDays, int? LastWork)> Staff,

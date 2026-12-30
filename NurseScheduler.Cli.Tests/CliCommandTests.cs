@@ -319,7 +319,8 @@ public class CliCommandTests
         Assert.Equal(ExitCode.Failed, code);
         Assert.Contains("희망 휴무", term.Errors);
         Assert.DoesNotContain("낡은", term.Errors);
-        Assert.Contains("저장된 근무표는 그대로입니다", term.Errors);
+        Assert.Contains("저장된 근무표를 그대로 보여 줍니다", term.Errors);
+        Assert.DoesNotContain("저장된 근무표는 그대로입니다", term.Errors);
         Assert.Equal(before, cli.Revision(2026, 5));
     }
 

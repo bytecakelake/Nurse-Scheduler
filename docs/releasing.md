@@ -55,6 +55,7 @@
 
 - V의 `Setup.exe --silent` 설치, 앱이 20초 동안 살아 있음, `%APPDATA%\NurseScheduler\roster.db`의 표와 기본 팀(1팀, 2팀), 직원 0명
 - 직원 한 명을 써 넣고, 앱의 "지금 업데이트"와 "종료하고 업데이트" 단추로 V'로 업데이트(앱의 `UpdateManager` 경로). 설치된 버전이 V'이고 앱이 시작하며 직원이 그대로 있음
+- 설치된 명령줄 실행 파일이 있고 V와 V'에서 각각 해당 버전을 표시하며 앱이 쓰는 `roster.db`의 직원 표식을 읽음
 - 제거 뒤에도 `roster.db`와 직원이 남음
 - 이전 버전의 데이터 폴더(`%LOCALAPPDATA%\NurseScheduler\nurse_scheduler.db`)가 있는 PC에 설치하면 설치는 성공하고 그 폴더는 비워지는 것을 기록함(README의 경고와 같음. 남는지는 검사하지 않음)
 
@@ -62,7 +63,7 @@
 
 한계: V'는 V와 같은 코드로 만들므로, 실제 릴리즈 사이의 데이터베이스 스키마 변경은 이 시험이 아니라 단위 테스트로만 확인합니다.
 
-`pull_request`는 패키징, 업데이트, 릴리즈 워크플로, `<Version>` 파일을 바꿀 때만 자동으로 돌고, 그 밖에는 Actions에서 수동으로 실행합니다. **Velopack(`vpk`와 NuGet 패키지)을 올릴 때마다 다시 실행해 통과를 확인합니다.** Setup이 설치 폴더를 다루는 방식과 업데이트 적용은 Velopack 버전에 따라 달라질 수 있기 때문입니다. 로그는 아티팩트(`install-test-logs`, `install-test-legacy-logs`)로 남습니다.
+`pull_request`는 `NurseScheduler.Cli/**`, 패키징, 업데이트, 릴리즈 워크플로, `<Version>` 파일을 바꿀 때만 자동으로 돌고, 그 밖에는 Actions에서 수동으로 실행합니다. **Velopack(`vpk`와 NuGet 패키지)을 올릴 때마다 다시 실행해 통과를 확인합니다.** Setup이 설치 폴더를 다루는 방식과 업데이트 적용은 Velopack 버전에 따라 달라질 수 있기 때문입니다. 로그는 아티팩트(`install-test-logs`, `install-test-legacy-logs`)로 남습니다.
 
 ## 핫픽스
 
