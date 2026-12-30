@@ -40,7 +40,11 @@ public class CliPackageTests
         string root = FindRepositoryRoot();
         string appVersion = Regex.Match(File.ReadAllText(Path.Combine(root, "NurseScheduler", "NurseScheduler.csproj")), "(?<=<Version>)[^<]+").Value;
 
-        Assert.Equal(appVersion, NurseScheduler.Services.AppVersion.Current);
+        // 릴리즈 워크플로의 환경 변수 VERSION이 MSBuild의 Version이 되어 "<버전>.ci.N" 또는 "<버전>-ci.N"이 될 수 있다.
+        string current = NurseScheduler.Services.AppVersion.Current;
+        Assert.True(
+            current == appVersion || current.StartsWith(appVersion + ".ci.", StringComparison.Ordinal) || current.StartsWith(appVersion + "-ci.", StringComparison.Ordinal),
+            $"앱 프로젝트 버전 {appVersion}, 명령줄 버전 {current}");
     }
 
     private static Dictionary<string, string> Packages(string csproj) =>
