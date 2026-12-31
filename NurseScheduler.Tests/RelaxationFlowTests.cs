@@ -278,5 +278,31 @@ public class RelaxationFlowTests : IDisposable
         Assert.DoesNotContain($"{person}:", info.Relaxations);
         Assert.Contains(vm.ValidationWarnings, warning => warning.RuleName == RosterValidator.OffDayBasisRule && warning.StaffMemberId == person);
         Assert.Contains("확인할 내용", vm.StatusMessage);
+
+        // 저장 안내의 건수와 옆 창의 건수가 같다(둘 다 저장된 완화 기록과 2.1.0 규칙으로 센다).
+        Assert.Contains($"확인할 내용 {vm.Panel.Count}건", vm.StatusMessage);
+    }
+
+    [UiFact]
+    public async Task ImportingAnInferredRelaxation_CountsTheSameInTheToastAndThePanel()
+    {
+        var staff = _db.GetAllStaff();
+        var request = new ScheduleRequest
+        {
+            Year = Year, Month = Month, StaffMembers = staff, Teams = _db.GetTeams(),
+            LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            Options = new GenerationOptions { Workers = 1, FixedSeed = 5, FairnessBudget = 0.05, Relaxation = new RelaxationOptions { Allowed = true } },
+        };
+        var roster = TestRosters.SolveOnce(request);
+        string file = ExportRoster(_directory, _db, roster.Assignments);
+
+        // 화면에 보이는 달: 추정한 완화가 있어 경고가 없고, 안내와 옆 창이 모두 0건이다.
+        var shown = NewVm();
+        await TestRosters.ImportAsync(shown, file);
+        Assert.Equal(0, shown.Panel.Count);
+        Assert.DoesNotContain("확인할 내용", shown.StatusMessage);
+        string recorded = _db.GetSavedRosterInfo(Year, Month)!.Relaxations;
+
+        Assert.NotEqual(string.Empty, recorded);
     }
 }
