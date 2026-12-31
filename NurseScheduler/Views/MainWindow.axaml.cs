@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using NurseScheduler.ViewModels;
 
 namespace NurseScheduler.Views;
@@ -36,10 +38,11 @@ public partial class MainWindow : Window
                 // 화면 안이 다시 켜진 뒤에 포커스를 돌려줘야 하므로 한 박자 늦춘다.
                 Dispatcher.UIThread.Post(() =>
                 {
-                    // 직원을 지웠으면 눌렀던 삭제 버튼도 없어졌으므로 검색 상자로 보낸다.
+                    // 눌렀던 컨트롤이 없어졌거나 다른 화면으로 옮겨 갔으면(직원 삭제, 빈 달의 생성하기, 희망 휴무에서 만든 뒤 근무표 화면)
+                    // 지금 화면에서 이어 갈 컨트롤로 보낸다.
                     if (_opener?.Focus(_openerFocusMethod) != true)
                     {
-                        StaffPageView.FocusSearchBox(_openerFocusMethod);
+                        FocusCurrentPage(_openerFocusMethod);
                     }
                 });
             }
@@ -82,6 +85,26 @@ public partial class MainWindow : Window
                 e.Cancel = true;
             }
         };
+    }
+
+    // 직원 화면은 검색 상자로, 다른 화면은 보이는 근무표 칸으로, 없으면 보이고 쓸 수 있는 첫 컨트롤로 보낸다.
+    private void FocusCurrentPage(NavigationMethod method)
+    {
+        if (PageCarousel.SelectedItem is not Control page)
+        {
+            return;
+        }
+
+        if (page == StaffPageView)
+        {
+            StaffPageView.FocusSearchBox(method);
+            return;
+        }
+
+        var candidates = page.GetVisualDescendants().OfType<InputElement>()
+            .Where(element => element.Focusable && element.IsEffectivelyVisible && element.IsEffectivelyEnabled && KeyboardNavigation.GetIsTabStop(element))
+            .ToList();
+        (candidates.OfType<RosterGrid>().FirstOrDefault() ?? candidates.FirstOrDefault())?.Focus(method);
     }
 
     private ShiftColorsViewModel? _colors;
