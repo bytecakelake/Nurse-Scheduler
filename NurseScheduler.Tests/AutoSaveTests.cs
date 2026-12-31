@@ -850,6 +850,50 @@ public class AutoSaveTests : IDisposable
     // ---- 저장 실패 ------------------------------------------------------------------------------------------------
 
     [UiFact]
+    public async Task UpdateDownloadFinishing_WithAKeptResult_AsksInsteadOfExiting_AndKeepsTheResult()
+    {
+        var gen = new ControlledGenerator { Result = Alternative() };
+        var gate = new TaskCompletionSource();
+        var updater = new UpdateViewModelTests.FakeUpdater(installed: true, latest: "9.0.0") { DownloadGate = gate };
+        int exits = 0;
+        var main = new MainViewModel(() => exits++, _db, generate: gen.Generate, updater: updater);
+        var vm = main.RosterVm;
+        vm.SelectedYear = Year;
+        vm.SelectedMonth = Month;
+        await main.UpdateVm.CheckAsync();
+        main.UpdateVm.RequestInstallCommand.Execute(null);
+        var download = main.UpdateVm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        // 내려받는 동안 만든 근무표를 저장하지 못한다.
+        MakeSavingFailAtDay20();
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
+        var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
+
+        gate.SetResult();
+        await Within(download, vm);
+
+        Assert.Equal(0, exits);
+        Assert.Equal(0, updater.Applies);
+        Assert.True(vm.HasKeptResult);
+        Assert.True(failed.IsClosing); // 종료 직전에 결과가 사라진다고 묻는다.
+        Assert.False(main.UpdateVm.IsBusy);
+
+        // 거절하고 돌아가면 다시 저장이 그대로 된다.
+        failed.Buttons[0].Invoke();
+        FixSaving();
+        failed.Buttons[1].Invoke();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+        Assert.Equal(Cells(Alternative()), Saved());
+        Assert.False(vm.HasKeptResult);
+
+        main.UpdateVm.RequestInstallCommand.Execute(null);
+        await main.UpdateVm.ConfirmInstallCommand.ExecuteAsync(null);
+        Assert.Equal(1, exits);
+    }
+
+    [UiFact]
     public async Task SaveFailure_KeepsTheResultInMemory_ShowsTheCause_AndLocksTheMonth()
     {
         var (vm, gen, old) = await WithSavedRosterAsync();

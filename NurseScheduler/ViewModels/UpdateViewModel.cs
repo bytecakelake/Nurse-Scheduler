@@ -40,20 +40,26 @@ public partial class UpdateViewModel : ViewModelBase
 
     private readonly IAppUpdater _updater;
     private readonly Action _exitApp;
+    private readonly Func<bool> _canExit;
     private readonly DiagnosticLog _log;
     private UpdateInfo? _update;
 
     // 확인을 시작할 때마다 올리는 번호. 더 늦게 시작한 확인이 있으면 먼저 시작한 확인의 응답은 상태를 바꾸지 않는다.
     private int _checkSerial;
 
-    // 종료 확인 질문이 떠 있는 동안 직접 확인이 찾은 결과. 질문을 취소하면 낡은 안내 대신 이 결과를 보인다.
-    private bool _checkedWhileConfirming;
-    private UpdateInfo? _foundWhileConfirming;
+    // 종료 확인 질문이 떠 있거나 내려받는 동안 직접 확인이 찾은 결과. 질문을 취소하거나 설치가 멈추면 낡은 안내 대신 이 결과를 보인다.
+    private bool _checkedWhileUpdating;
+    private UpdateInfo? _foundWhileUpdating;
 
-    public UpdateViewModel(IAppUpdater updater, Action exitApp, DiagnosticLog? log = null)
+    // 내려받았지만 종료가 거절되어 설치하지 못한 버전. 프로그램을 다시 시작할 때 Velopack이 설치한다.
+    private string? _pendingVersion;
+
+    /// <param name="canExit">앱을 종료해도 되는지. 저장하지 못한 근무표 때문에 물어야 하면 묻고 거짓을 돌려준다. 없으면 늘 종료한다.</param>
+    public UpdateViewModel(IAppUpdater updater, Action exitApp, DiagnosticLog? log = null, Func<bool>? canExit = null)
     {
         _updater = updater;
         _exitApp = exitApp;
+        _canExit = canExit ?? (() => true);
         _log = log ?? DiagnosticLog.Off;
     }
 
@@ -80,6 +86,13 @@ public partial class UpdateViewModel : ViewModelBase
 
     [ObservableProperty]
     private string? _releaseUrl;
+
+    /// <summary>알림 막대의 안내가 다른 것으로 바뀐 뒤에도 내려받아 둔 버전이 다음 시작 때 설치된다는 짧은 안내. 없으면 빈 글자.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNextStartNotice))]
+    private string _nextStartNotice = string.Empty;
+
+    public bool HasNextStartNotice => NextStartNotice.Length > 0;
 
     /// <summary>"지금 업데이트" 버튼을 보여줄지(설치할 새 버전이 있고 확인 단계가 아닐 때).</summary>
     public bool CanOfferInstall => _update is not null && !IsConfirming;
@@ -153,14 +166,11 @@ public partial class UpdateViewModel : ViewModelBase
         }
 
         // 확인하는 동안 사용자가 이미 업데이트를 시작했으면 종료 확인 질문, 내려받는 중 메시지, 받을 파일을 건드리지 않는다.
-        // 질문이 떠 있었다면 찾은 결과를 적어 두었다가 질문을 취소할 때 안내에 반영한다.
+        // 찾은 결과는 적어 두었다가 질문을 취소하거나 설치가 멈출 때 안내에 반영한다. 내려받는 파일은 그대로다.
         if (IsBusy || IsConfirming)
         {
-            if (IsConfirming)
-            {
-                _checkedWhileConfirming = true;
-                _foundWhileConfirming = found;
-            }
+            _checkedWhileUpdating = true;
+            _foundWhileUpdating = found;
 
             return found is null
                 ? new UpdateCheckResult(UpdateCheckOutcome.Latest)
@@ -171,8 +181,7 @@ public partial class UpdateViewModel : ViewModelBase
         if (_update is null)
         {
             // 앞서 보여 준 새 버전 알림이 남아 있으면 거두고, 낡은 "지금 업데이트"가 남지 않게 알린다.
-            IsVisible = false;
-            NotifyOfferChanged();
+            Withdraw();
             return new UpdateCheckResult(UpdateCheckOutcome.Latest);
         }
 
@@ -190,14 +199,32 @@ public partial class UpdateViewModel : ViewModelBase
     // 새 버전을 알림 막대에 보여 준다.
     private void Offer()
     {
-        ReleaseUrl = $"{VelopackAppUpdater.RepositoryUrl}/releases/tag/v{NewVersion}";
+        ReleaseUrl = OfferLink;
         Message = OfferMessage;
         IsVisible = true;
         NotifyOfferChanged();
     }
 
+    // 새 버전 알림을 거둔다. 내려받아 둔 버전의 안내가 있으면 그것만 남긴다.
+    private void Withdraw()
+    {
+        NotifyOfferChanged();
+        IsVisible = HasNextStartNotice;
+        if (IsVisible)
+        {
+            Message = string.Empty;
+            ReleaseUrl = null;
+        }
+    }
+
+    private string OfferLink => $"{VelopackAppUpdater.RepositoryUrl}/releases/tag/v{NewVersion}";
+
     private void NotifyOfferChanged()
     {
+        // 내려받아 둔 버전을 알림 막대가 더는 가리키지 않을 때만 따로 알린다.
+        NextStartNotice = _pendingVersion is not null && NewVersion != _pendingVersion
+            ? $"내려받아 둔 v{_pendingVersion}은 다음에 프로그램을 시작할 때 설치됩니다."
+            : string.Empty;
         OnPropertyChanged(nameof(CanOfferInstall));
         RequestInstallCommand.NotifyCanExecuteChanged();
         ConfirmInstallCommand.NotifyCanExecuteChanged();
@@ -217,22 +244,8 @@ public partial class UpdateViewModel : ViewModelBase
     private void CancelInstall()
     {
         IsConfirming = false;
-        if (_checkedWhileConfirming)
+        if (ApplyKnownCheck())
         {
-            // 질문이 떠 있는 동안 직접 확인이 더 새 버전이나 최신이라는 결과를 찾았다. 낡은 안내를 되살리지 않고 그 결과를 보인다.
-            _checkedWhileConfirming = false;
-            _update = _foundWhileConfirming;
-            _foundWhileConfirming = null;
-            if (_update is null)
-            {
-                IsVisible = false;
-                NotifyOfferChanged();
-            }
-            else
-            {
-                Offer();
-            }
-
             return;
         }
 
@@ -240,6 +253,62 @@ public partial class UpdateViewModel : ViewModelBase
         {
             Message = OfferMessage;
         }
+    }
+
+    // 업데이트 중에 직접 확인이 찾은 결과가 있으면 그 결과로 안내를 바꾼다. 바꿨으면 참.
+    // 찾은 결과가 이미 내려받은 버전(downloaded)과 같으면 바꿀 것이 없다.
+    private bool ApplyKnownCheck(string? downloaded = null)
+    {
+        if (!_checkedWhileUpdating)
+        {
+            return false;
+        }
+
+        _checkedWhileUpdating = false;
+        if (downloaded is not null && _foundWhileUpdating?.TargetFullRelease.Version.ToString() == downloaded)
+        {
+            _foundWhileUpdating = null;
+            return false;
+        }
+
+        _update = _foundWhileUpdating;
+        _foundWhileUpdating = null;
+        if (_update is null)
+        {
+            Withdraw();
+        }
+        else
+        {
+            Offer();
+        }
+
+        return true;
+    }
+
+    // 내려받기가 실패한 뒤에도 실패 안내는 그대로 두되, 그동안 직접 확인이 찾은 결과를 받을 파일과 릴리즈 링크에 반영한다.
+    // 더 새 버전이면 그 버전으로 다시 시도할 수 있고, 찾은 것이 없으면 낡은 다시 시도를 내놓지 않는다.
+    private void ReconcileAfterFailure()
+    {
+        if (!_checkedWhileUpdating)
+        {
+            return;
+        }
+
+        var known = _foundWhileUpdating;
+        _checkedWhileUpdating = false;
+        _foundWhileUpdating = null;
+        if (known is null)
+        {
+            _update = null;
+            ReleaseUrl = null;
+        }
+        else if (known.TargetFullRelease.Version.ToString() != NewVersion)
+        {
+            _update = known;
+            ReleaseUrl = OfferLink;
+        }
+
+        NotifyOfferChanged();
     }
 
     private bool CanConfirmInstall() => _update is not null && !IsBusy;
@@ -253,14 +322,30 @@ public partial class UpdateViewModel : ViewModelBase
         }
 
         IsConfirming = false;
-        _checkedWhileConfirming = false;
-        _foundWhileConfirming = null;
+        _pendingVersion = null;
         IsBusy = true;
         Progress = 0;
         Message = $"v{NewVersion}을 내려받는 중입니다...";
         try
         {
             await _updater.DownloadAsync(_update, p => Progress = p, CancellationToken.None);
+
+            // 내려받는 동안 저장하지 못한 근무표가 생겼을 수 있다. 종료를 예약하기 전에 묻고, 거절하면 설치를 예약하지 않고 결과를 그대로 둔다.
+            if (!_canExit())
+            {
+                string downloaded = NewVersion;
+                _pendingVersion = downloaded;
+                IsBusy = false;
+
+                // 내려받는 동안 직접 확인이 더 새 결과를 찾았으면 그 결과가 맞다.
+                if (!ApplyKnownCheck(downloaded))
+                {
+                    Message = $"v{downloaded}을 내려받았습니다. 저장하지 못한 근무표가 있어 종료하지 않았습니다. 다음에 프로그램을 시작할 때 업데이트가 설치됩니다. 바로 설치하려면 근무표를 저장하거나 버린 뒤 \"지금 업데이트\"를 다시 누르세요.";
+                }
+
+                return;
+            }
+
             Message = "설치를 시작합니다. 잠시 뒤 프로그램이 다시 열립니다.";
             _updater.ApplyAfterExit(_update);
             _log.Info("update.apply", ("version", NewVersion));
@@ -271,6 +356,7 @@ public partial class UpdateViewModel : ViewModelBase
             _log.Error("update.install-failed", ex);
             Message = $"업데이트하지 못했습니다: {ex.Message} 릴리즈 페이지에서 직접 내려받을 수 있습니다.";
             IsBusy = false;
+            ReconcileAfterFailure();
         }
     }
 

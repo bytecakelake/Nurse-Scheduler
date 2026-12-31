@@ -276,6 +276,37 @@ public class UpdateViewModelTests
     }
 
     [UiFact]
+    public async Task Download_RefusedExit_KeepsTheKeptResult_AndDoesNotScheduleTheInstall()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        int exits = 0;
+        bool allowExit = false;
+        var vm = new UpdateViewModel(updater, () => exits++, canExit: () => allowExit);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, updater.Downloads);
+        Assert.Equal(0, updater.Applies);
+        Assert.Equal(0, exits);
+        Assert.False(vm.IsBusy);
+        Assert.True(vm.IsVisible);
+        Assert.Contains("저장하지 못한 근무표", vm.Message);
+        Assert.Contains("다음에 프로그램을 시작할 때 업데이트가 설치됩니다", vm.Message);
+        Assert.Contains("v1.2.0", vm.Message);
+
+        // 결과를 저장하거나 버린 뒤에는 같은 단추로 이어 갈 수 있다.
+        allowExit = true;
+        Assert.True(vm.CanOfferInstall);
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, updater.Applies);
+        Assert.Equal(1, exits);
+    }
+
+    [UiFact]
     public async Task LateStartupCheck_DoesNotReviveAnOfferWithdrawnByANewerManualCheck()
     {
         var updater = new FakeUpdater(installed: true, latest: null);
@@ -328,5 +359,191 @@ public class UpdateViewModelTests
         await vm.CheckAsync();
 
         Assert.True(vm.CanOfferInstall);
+    }
+
+    // 내려받는 동안 직접 확인이 끝나고(찾은 버전), 종료가 거절되어 설치가 멈춘 뒤의 안내.
+    private static async Task<(UpdateViewModel Vm, UpdateCheckResult Manual, int Applies)> RefusedAfterManualCheckAsync(string? manualFinds)
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0") { DownloadGate = new TaskCompletionSource() };
+        var manual = new TaskCompletionSource<string?>();
+        var vm = new UpdateViewModel(updater, () => { }, canExit: () => false);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        var download = vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        updater.CheckGates.Enqueue(manual);
+        var check = vm.CheckNowAsync();
+        manual.SetResult(manualFinds);
+        var result = await check;
+        Assert.Contains("내려받는 중", vm.Message); // 내려받는 동안에는 안내를 건드리지 않는다.
+
+        updater.DownloadGate!.SetResult();
+        await download;
+        return (vm, result, updater.Applies);
+    }
+
+    [UiFact]
+    public async Task ManualCheckDuringDownload_FindingLatest_WithdrawsTheOfferWhenTheExitIsRefused()
+    {
+        var (vm, manual, applies) = await RefusedAfterManualCheckAsync(manualFinds: null);
+
+        Assert.Equal(UpdateCheckOutcome.Latest, manual.Outcome);
+        Assert.Equal(0, applies);
+        Assert.False(vm.IsBusy);
+        Assert.False(vm.CanOfferInstall);
+        Assert.True(vm.IsVisible); // 내려받아 둔 버전의 다음 시작 안내만 남는다.
+        Assert.Equal(string.Empty, vm.Message);
+        Assert.Contains("v1.2.0", vm.NextStartNotice);
+    }
+
+    [UiFact]
+    public async Task ManualCheckDuringDownload_FindingANewerVersion_OffersItWhenTheExitIsRefused()
+    {
+        var (vm, manual, applies) = await RefusedAfterManualCheckAsync(manualFinds: "2.0.0");
+
+        Assert.Equal("2.0.0", manual.NewVersion);
+        Assert.Equal(0, applies);
+        Assert.True(vm.IsVisible);
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v2.0.0", vm.Message);
+        Assert.EndsWith("/releases/tag/v2.0.0", vm.ReleaseUrl);
+    }
+
+    [UiFact]
+    public async Task ManualCheckDuringDownload_FindingTheSameVersion_KeepsTheRefusedNotice()
+    {
+        var (vm, _, _) = await RefusedAfterManualCheckAsync(manualFinds: "1.2.0");
+
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("다음에 프로그램을 시작할 때 업데이트가 설치됩니다", vm.Message);
+    }
+
+    // 종료 확인 질문이 떠 있는 동안 직접 확인이 끝나고, 그대로 확인해 내려받은 뒤 종료가 거절된 상태.
+    private static async Task<UpdateViewModel> RefusedAfterCheckDuringQuestionAsync(string? manualFinds)
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var manual = new TaskCompletionSource<string?>();
+        var vm = new UpdateViewModel(updater, () => { }, canExit: () => false);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        Assert.True(vm.IsConfirming);
+
+        updater.CheckGates.Enqueue(manual);
+        var check = vm.CheckNowAsync();
+        manual.SetResult(manualFinds);
+        await check;
+
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+        Assert.Equal(1, updater.Downloads); // 받는 파일은 질문 때의 v1.2.0 그대로다.
+        Assert.Equal(0, updater.Applies);
+        return vm;
+    }
+
+    [UiFact]
+    public async Task ManualCheckDuringQuestion_FindingLatest_IsKeptThroughConfirmation()
+    {
+        var vm = await RefusedAfterCheckDuringQuestionAsync(manualFinds: null);
+
+        Assert.False(vm.CanOfferInstall);
+        Assert.Contains("v1.2.0", vm.NextStartNotice); // 내려받아 둔 버전은 다음 시작 때 설치된다.
+        Assert.True(vm.IsVisible);
+        Assert.Equal(string.Empty, vm.Message);
+    }
+
+    [UiFact]
+    public async Task ManualCheckDuringQuestion_FindingANewerVersion_IsKeptThroughConfirmation()
+    {
+        var vm = await RefusedAfterCheckDuringQuestionAsync(manualFinds: "2.0.0");
+
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v2.0.0", vm.Message);
+        Assert.EndsWith("/releases/tag/v2.0.0", vm.ReleaseUrl);
+        Assert.True(vm.HasNextStartNotice);
+        Assert.Contains("v1.2.0", vm.NextStartNotice);
+        Assert.DoesNotContain("v2.0.0", vm.NextStartNotice);
+    }
+
+    [UiFact]
+    public async Task RefusedExit_ThenALaterCheckWithdrawsTheOffer_KeepsTheNextStartNotice()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { }, canExit: () => false);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+        Assert.False(vm.HasNextStartNotice); // 알림 막대의 글이 이미 알린다.
+
+        updater.Latest = null;
+        await vm.CheckNowAsync();
+
+        Assert.False(vm.CanOfferInstall);
+        Assert.True(vm.IsVisible);
+        Assert.Contains("v1.2.0", vm.NextStartNotice);
+        Assert.Equal(string.Empty, vm.Message);
+        Assert.Null(vm.ReleaseUrl);
+    }
+
+    [UiFact]
+    public async Task RefusedExit_ThenANewerCheck_ShowsTheNewerOfferAndTheNextStartNotice()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { }, canExit: () => false);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        updater.Latest = "2.0.0";
+        await vm.CheckNowAsync();
+
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v2.0.0", vm.Message);
+        Assert.Contains("v1.2.0", vm.NextStartNotice);
+    }
+
+    private static async Task<(UpdateViewModel Vm, FakeUpdater Updater)> FailedDownloadAfterManualCheckAsync(string? manualFinds)
+    {
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0")
+        {
+            DownloadGate = new TaskCompletionSource(),
+            DownloadError = new InvalidOperationException("네트워크 끊김"),
+        };
+        var manual = new TaskCompletionSource<string?>();
+        var vm = new UpdateViewModel(updater, () => { });
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        var download = vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        updater.CheckGates.Enqueue(manual);
+        var check = vm.CheckNowAsync();
+        manual.SetResult(manualFinds);
+        await check;
+        updater.DownloadGate.SetResult();
+        await download;
+        return (vm, updater);
+    }
+
+    [UiFact]
+    public async Task FailedDownload_WithANewerVersionFoundMeanwhile_RetriesTheNewerOneWithoutStartingIt()
+    {
+        var (vm, updater) = await FailedDownloadAfterManualCheckAsync("2.0.0");
+
+        Assert.Contains("업데이트하지 못했습니다", vm.Message);
+        Assert.Contains("네트워크 끊김", vm.Message);
+        Assert.False(vm.IsBusy);
+        Assert.True(vm.CanOfferInstall);
+        Assert.EndsWith("/releases/tag/v2.0.0", vm.ReleaseUrl);
+        Assert.Equal(1, updater.Downloads); // 자동으로 시작하지 않는다.
+    }
+
+    [UiFact]
+    public async Task FailedDownload_WithNoUpdateFoundMeanwhile_KeepsTheFailureWithoutAStaleRetry()
+    {
+        var (vm, _) = await FailedDownloadAfterManualCheckAsync(null);
+
+        Assert.True(vm.IsVisible);
+        Assert.Contains("업데이트하지 못했습니다", vm.Message);
+        Assert.False(vm.CanOfferInstall);
+        Assert.False(vm.RequestInstallCommand.CanExecute(null));
+        Assert.Null(vm.ReleaseUrl);
     }
 }
