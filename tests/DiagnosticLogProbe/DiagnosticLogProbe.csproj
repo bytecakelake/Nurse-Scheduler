@@ -13,7 +13,7 @@
     <Compile Include="../../NurseScheduler/Services/Logging/LogLine.cs" />
     <Compile Include="../../NurseScheduler/Services/AppFolders.cs" />
     <Compile Include="../../NurseScheduler/Services/Errors/AppError.cs" />
-    <PackageReference Include="NLog.Targets.AtomicFile" Version="6.2.2" />
+    <PackageReference Include="NLog" Version="6.2.2" />
     <PackageReference Include="SQLite.Framework" Version="7.2.0" />
   </ItemGroup>
 </Project>

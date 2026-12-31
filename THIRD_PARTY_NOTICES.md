@@ -19,10 +19,10 @@ Dependencies are restored from NuGet and keep their own licenses. The
 `AvaloniaUI.DiagnosticsSupport` package is referenced for Debug builds only and
 is excluded from Release output.
 
-## NLog and NLog.Targets.AtomicFile
+## NLog
 
 - Source: NLog (https://github.com/NLog/NLog), tag v6.2.2.
-- Both packages are used by NurseScheduler and its CLI under BSD-3-Clause.
+- The package is used by NurseScheduler and its CLI under BSD-3-Clause.
 
 ```text
 Copyright (c) 2004-2024 Jaroslaw Kowalski <jaak@jkowalski.net>, Kim Christensen, Julian Verdurmen

@@ -34,7 +34,7 @@ internal sealed partial class DiagnosticFileStore(
             return;
 
         // Unix NativeAOT의 이름 있는 Mutex는 프로세스 안에서만 동작합니다. 폴더 안 고정 파일의 OS 잠금을 씁니다.
-        // 원자적 덧붙이기만으로는 크기 확인과 삭제까지 보호하지 못하므로, 한 묶음의 쓰기와 정리를 함께 잠급니다.
+        // 한 묶음의 쓰기, 롤링, 정리에 다른 실행이 끼어들지 않도록 함께 잠급니다.
         Directory.CreateDirectory(_folder);
         using var folderLock = LockFolder();
         if (Directory.Exists(_folder))
@@ -92,7 +92,7 @@ internal sealed partial class DiagnosticFileStore(
     private LogFactory Open(out RetryingTargetWrapper sink)
     {
         string file = Path.Combine(_folder, ActiveName);
-        var target = new CappedAtomicFileTarget(maxFileBytes)
+        var target = new CappedFileTarget(maxFileBytes)
         {
             Name = "diagnostic-file",
             FileName = Layout.FromMethod(_ => file),
@@ -128,7 +128,7 @@ internal sealed partial class DiagnosticFileStore(
 
     // NLog 6.2.2가 롤링 중 IOException을 만나 기존 파일을 다시 열어도, 가득 찬 파일에는 덧붙이지 않습니다.
     // 파일 열기와 다음 파일명 선택, 쓰기 재시도는 NLog가 맡습니다.
-    private sealed class CappedAtomicFileTarget(long limit) : AtomicFileTarget
+    private sealed class CappedFileTarget(long limit) : FileTarget
     {
         protected override Stream CreateFileStream(string filePath, int bufferSize) =>
             new CappedStream(base.CreateFileStream(filePath, bufferSize), limit);

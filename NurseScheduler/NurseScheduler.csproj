@@ -31,7 +31,7 @@
     <PackageReference Include="Material.Avalonia" Version="3.22.1" />
     <PackageReference Include="Material.Icons.Avalonia" Version="3.0.2" />
     <PackageReference Include="MiniExcel" Version="1.47.1" />
-    <PackageReference Include="NLog.Targets.AtomicFile" Version="6.2.2" />
+    <PackageReference Include="NLog" Version="6.2.2" />
     <PackageReference Include="SQLite.Framework" Version="7.2.0" />
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>

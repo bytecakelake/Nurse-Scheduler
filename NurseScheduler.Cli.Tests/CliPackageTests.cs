@@ -40,7 +40,7 @@ public class CliPackageTests
         string root = FindRepositoryRoot();
         var probe = Packages(Path.Combine(root, "tests", "DiagnosticLogProbe", "DiagnosticLogProbe.csproj"));
         var app = Packages(Path.Combine(root, "NurseScheduler", "NurseScheduler.csproj"));
-        Assert.Equal(app["NLog.Targets.AtomicFile"], probe["NLog.Targets.AtomicFile"]);
+        Assert.Equal(app["NLog"], probe["NLog"]);
         Assert.Equal(app["SQLite.Framework"], probe["SQLite.Framework"]);
     }
 
