@@ -46,7 +46,7 @@ public class CliAdviceTests
         var lines = Lines(term);
         int issue = Array.FindIndex(lines, l => l.StartsWith("- [휴무 기준 미달]"));
         Assert.True(issue >= 0, term.Errors);
-        Assert.StartsWith("권고: 휴무 기준 완화를 켜세요(M 없애기 9회로 부족한 2일을 메울 수 있습니다)", lines[issue + 1]);
+        Assert.StartsWith("권고: '휴무 기준과 연속 근무 한도 완화'를 켜세요(M 없애기 9회로 부족한 2일을 메울 수 있습니다)", lines[issue + 1]);
         Assert.EndsWith("명령줄에서는 --relax를 붙이세요.", lines[issue + 1]);
         Assert.Equal("권고: 직원을 1명 더 등록하세요(지금 5명, 필요 6명 이상).", lines[issue + 2]);
         Assert.Single(lines, l => l == PreCheckTexts.AdviceDisclaimer);
@@ -106,5 +106,20 @@ public class CliAdviceTests
         Assert.Equal(0, cli.EngineCalls);
         Assert.Contains("권고: 직원을 1명 더 등록하세요(지금 2명, 필요 3명 이상).", Lines(term));
         Assert.Contains(PreCheckTexts.AdviceDisclaimer, Lines(term));
+    }
+
+    [Fact]
+    public void Generate_NoSolutionBecauseOfTheRunLimit_PrintsTheRelaxHint_ButNotWithRelax()
+    {
+        using var cli = new CliHarness();
+        cli.Engine = (_, _, _) => new ScheduleResult { IsFeasible = false, ErrorMessage = "규칙을 모두 지키는 근무표가 없습니다.", DiagnosticBottlenecks = ["김수간 연속 근무 최대 4일 한도와 부딪힙니다"] };
+
+        var (code, term) = cli.Run("generate", Month);
+        var (relaxedCode, relaxed) = cli.Run("generate", Month, "--relax");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("--relax를 붙이거나 설정에서 휴무 기준 완화를 자동으로 하면", term.Errors);
+        Assert.Equal(ExitCode.Failed, relaxedCode);
+        Assert.DoesNotContain("--relax를 붙이거나", relaxed.Errors);
     }
 }

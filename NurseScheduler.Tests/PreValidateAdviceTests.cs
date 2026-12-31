@@ -642,7 +642,7 @@ public class PreValidateAdviceTests
     {
         var advice = Find(Request(BasisStaff(1, 4), 2, 1), "[휴무 기준 미달]").Advice;
 
-        Assert.Equal("휴무 기준 완화를 켜고 설정의 휴무 줄이기 한도를 1일에서 2일 이상으로 늘리세요.", advice[0].Text);
+        Assert.Equal("'휴무 기준과 연속 근무 한도 완화'를 켜고 설정의 휴무 줄이기 한도를 1일에서 2일 이상으로 늘리세요.", advice[0].Text);
         Assert.Equal("직원을 1명 더 등록하세요(지금 4명, 필요 5명 이상).", advice[1].Text);
     }
 

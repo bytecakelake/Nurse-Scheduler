@@ -66,7 +66,7 @@ public class PreCheckAdviceFlowTests : IDisposable
         var blocking = Assert.Single(setup.Checks, c => c.IsBlocking);
         Assert.Equal("휴무 기준 미달", blocking.Title);
         Assert.Equal(2, blocking.Advice.Count);
-        Assert.StartsWith("휴무 기준 완화를 켜세요(M 없애기 9회로 부족한 2일을 메울 수 있습니다)", blocking.Advice[0]);
+        Assert.StartsWith("'휴무 기준과 연속 근무 한도 완화'를 켜세요(M 없애기 9회로 부족한 2일을 메울 수 있습니다)", blocking.Advice[0]);
         Assert.Equal("직원을 1명 더 등록하세요(지금 5명, 필요 6명 이상).", blocking.Advice[1]);
         Assert.True(setup.HasAdvice);
         Assert.Equal([PreCheckTexts.AdviceDisclaimer], setup.Checks.Where(c => c.ShowsDisclaimer).Select(c => c.Disclaimer));
