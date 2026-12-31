@@ -1176,13 +1176,20 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
-    [UiFact]
-    public async Task ConcurrentMonth_OnlyLastDayKnownChanging_DiscardsGeneratedResult()
+    // 4월 30일 휴무가 새로 저장되어 전월 마지막 날 근무를 알게 된다. 연속 근무, 밤 근무, 휴무 일수, 마지막 4일은 그대로다.
+    private void LearnLastDayOfPreviousMonth(uint worker)
     {
         using var other = new DatabaseService(_dbPath);
-        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
-        uint worker = _db.GetAllStaff().First().Id;
         other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Off } });
+    }
+
+    private uint SelectedExtraNightWorker() => _db.GetAllStaff().First(s => s.Role == NurseRole.General).Id;
+
+    [UiFact]
+    public async Task ConcurrentMonth_OnlyLastDayKnownChangingForAnExtraNightWorker_DiscardsGeneratedResult()
+    {
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+        LearnLastDayOfPreviousMonth(SelectedExtraNightWorker());
         gen.Let();
         await Within(flow, vm);
         Assert.Equal(old, Saved());
@@ -1190,18 +1197,43 @@ public class AutoSaveTests : IDisposable
     }
 
     [UiFact]
-    public async Task Import_OnlyLastDayKnownChanging_RefusesSave()
+    public async Task ConcurrentMonth_OnlyLastDayKnownChangingForALeader_StillSavesGeneratedResult()
     {
-        var (vm, _, old) = await WithSavedRosterAsync();
-        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, _, flow, _) = await RunningOverSavedRosterAsync();
+        var before = _db.GetRosterRevision(Year, Month);
+        LearnLastDayOfPreviousMonth(_db.GetAllStaff().First(s => s.Role == NurseRole.Leader).Id);
+        gen.Let();
+        await Within(flow, vm);
+        Assert.NotEqual(before, _db.GetRosterRevision(Year, Month));
+        Assert.DoesNotContain("전월", vm.StatusMessage);
+    }
+
+    [UiFact]
+    public async Task ConcurrentMonth_OnlyLastDayKnownChangingWhenGenerationFails_ShowsTheFailureReasons()
+    {
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+        gen.Result = Infeasible();
+        LearnLastDayOfPreviousMonth(SelectedExtraNightWorker());
+        gen.Let();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
+        Assert.Equal(["5월 3일에는 저녁 근무자를 채울 수 없습니다."], ((GenerationFailedDialogViewModel)vm.Dialog.Current!).Causes);
+        ((GenerationFailedDialogViewModel)vm.Dialog.Current!).Cancel();
+        await Within(flow, vm);
+        Assert.Equal(old, Saved());
+    }
+
+    [UiFact]
+    public async Task Import_OnlyLastDayKnownChanging_StillSaves()
+    {
+        var (vm, _, _) = await WithSavedRosterAsync();
+        var before = _db.GetRosterRevision(Year, Month);
         var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
         await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
-        uint worker = _db.GetAllStaff().First().Id;
-        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Off } });
+        LearnLastDayOfPreviousMonth(SelectedExtraNightWorker());
         ((ImportDialogViewModel)vm.Dialog.Current!).Save();
         await Within(importing, vm);
-        Assert.Equal(old, Saved());
-        Assert.Contains("전월", vm.StatusMessage);
+        Assert.NotEqual(before, _db.GetRosterRevision(Year, Month));
+        Assert.DoesNotContain("전월", vm.StatusMessage);
     }
 
     // ---- 불러오기 ------------------------------------------------------------------------------------------------

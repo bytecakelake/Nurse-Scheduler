@@ -461,9 +461,13 @@ public partial class RosterViewModel
     /// <summary>저장하지 못한 만든 결과. 입력이 바뀌지 않았는지 다시 확인한 뒤에야 다시 저장한다.</summary>
     private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, DatabaseService.RosterRevision Expected, RosterRelaxation Relaxation);
 
-    private static bool IsSameCarryover(IReadOnlyDictionary<uint, PreviousMonthCarryover> a, IReadOnlyDictionary<uint, PreviousMonthCarryover> b) =>
+    /// <summary>
+    /// 이월이 같은지. 전월 마지막 날 근무를 아는지는 그 값을 쓰는 추가 밤 근무자(팀장이 아닌 선택된 직원)만 견준다.
+    /// 다른 직원은 그 값만 바뀌어도 결과가 달라지지 않으므로 버리지 않는다.
+    /// </summary>
+    private static bool IsSameCarryover(IReadOnlyDictionary<uint, PreviousMonthCarryover> a, IReadOnlyDictionary<uint, PreviousMonthCarryover> b, ISet<uint> lastDayKnownStaff) =>
         a.Count == b.Count && b.All(pair => a.TryGetValue(pair.Key, out var old) &&
-            old.HasKnownPreviousMonthLastDay == pair.Value.HasKnownPreviousMonthLastDay &&
+            (old.HasKnownPreviousMonthLastDay == pair.Value.HasKnownPreviousMonthLastDay || !lastDayKnownStaff.Contains(pair.Key)) &&
             old.ConsecutiveWorkDaysAtMonthEnd == pair.Value.ConsecutiveWorkDaysAtMonthEnd &&
             old.ConsecutiveNightsAtMonthEnd == pair.Value.ConsecutiveNightsAtMonthEnd &&
             old.OffDaysAfterLastNightAtMonthEnd == pair.Value.OffDaysAfterLastNightAtMonthEnd &&
@@ -478,7 +482,9 @@ public partial class RosterViewModel
         {
             var carryover = _databaseService.GetCarryover(request.Year, request.Month, request.StaffMembers);
             var changed = ChangedInputSince(request, feasible: true);
-            if (!IsSameCarryover(request.Carryover, carryover))
+            var extraNightWorkers = request.StaffMembers
+                .Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id)).Select(s => s.Id).ToHashSet();
+            if (!IsSameCarryover(request.Carryover, carryover, extraNightWorkers))
             {
                 changed |= GenerationErrors.ChangedInput.Carryover;
             }

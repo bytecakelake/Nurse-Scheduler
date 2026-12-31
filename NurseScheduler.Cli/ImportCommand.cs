@@ -100,7 +100,7 @@ internal static class ImportCommand
         var error = RosterIo.Save(c.Db, year, month, grid, info, expected, () =>
         {
             var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, staff))
-                & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams | GenerationErrors.ChangedInput.WantedOffs | GenerationErrors.ChangedInput.Carryover);
+                & (GenerationErrors.ChangedInput.Staff | GenerationErrors.ChangedInput.Teams | GenerationErrors.ChangedInput.WantedOffs);
             if (!startedStaff.SequenceEqual(StaffKeys(c.Db.GetAllStaff())))
             {
                 changed |= GenerationErrors.ChangedInput.Staff; // 이 달에 일하지 않는 직원의 ID와 이름도 행을 맞추는 데 썼다.

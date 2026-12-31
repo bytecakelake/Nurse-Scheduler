@@ -191,7 +191,7 @@ internal static class GenerateCommand
         // 입력이 계산하는 동안 바뀌었거나 하드 제약을 어기면 저장 트랜잭션 안에서 거절한다. 앱도 같다.
         var saveError = RosterIo.Save(c.Db, year, month, grid, info, expected, () =>
         {
-            var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, request.StaffMembers));
+            var changed = started.Differences(InputSnapshot.FromDatabase(c.Db, year, month, request.StaffMembers), lastDayKnownStaff: InputSnapshot.ExtraNightWorkers(request));
             if (changed != 0)
             {
                 return GenerationErrors.InputChangedWhileCalculating(changed, expected.Count != 0);

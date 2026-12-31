@@ -952,7 +952,7 @@ public class CliCommandTests
     }
 
     [Fact]
-    public void Import_LastDayKnownChangesWhileAsking_RefusesSave()
+    public void Import_LastDayKnownChangesWhileAsking_StillSaves()
     {
         using var cli = new CliHarness();
         Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
@@ -962,11 +962,72 @@ public class CliCommandTests
         var (code, term) = cli.RunAfterAction("y", () =>
         {
             using var other = cli.Open();
-            other.ReplaceSavedSchedule(2026, 4, new() { [1] = new() { [30] = ShiftCodes.Off } });
+            other.ReplaceSavedSchedule(2026, 4, new() { [2] = new() { [30] = ShiftCodes.Off } });
         }, "import", Month, file);
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.DoesNotContain("전월 말 근무", term.Errors);
+    }
+
+    // 계산하는 동안 4월 30일 휴무가 저장되어 전월 마지막 날 근무를 알게 된다. 연속 근무, 밤 근무, 휴무 일수, 마지막 4일은 그대로다.
+    private static (int Code, FakeTerminal Term) GenerateWhileLearningLastDay(CliHarness cli, uint staffId, bool feasible, params string[] extra)
+    {
+        cli.Engine = (request, progress, token) =>
+        {
+            var result = feasible
+                ? CliTestRosters.Generate(request, progress, token)
+                : new ScheduleResult { IsFeasible = false, ErrorMessage = "규칙을 모두 지키는 근무표가 없습니다.", DiagnosticBottlenecks = ["5월 3일에는 저녁 근무자를 채울 수 없습니다."] };
+            using var other = cli.Open();
+            other.ReplaceSavedSchedule(2026, 4, new() { [staffId] = new() { [30] = ShiftCodes.Off } });
+            return result;
+        };
+        return cli.Run(["generate", Month, .. extra]);
+    }
+
+    [Fact]
+    public void Generate_OnlyLastDayKnownChangedForAnExtraNightWorker_IsNotSaved()
+    {
+        using var cli = new CliHarness();
+        var (code, term) = GenerateWhileLearningLastDay(cli, 2, feasible: true);
         Assert.Equal(ExitCode.Failed, code);
-        Assert.Contains("전월 말 근무", term.Errors);
-        Assert.Equal(before, cli.Revision(2026, 5));
+        Assert.Contains("전월", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_OnlyLastDayKnownChangedForALeader_StillSaves()
+    {
+        using var cli = new CliHarness();
+        var (code, term) = GenerateWhileLearningLastDay(cli, 1, feasible: true);
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.DoesNotContain("전월", term.Errors);
+        Assert.NotEmpty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+public void Generate_OnlyLastDayKnownChangedForAWorkerLeftOutOfExtraNights_StillSaves()
+    {
+        using var cli = new CliHarness();
+        uint extra;
+        using (var db = cli.Open()) // 열 명만으로는 한 사람을 빼면 추가 밤 근무자가 모자라 팀마다 한 명을 더 등록한다.
+        {
+            Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "여분간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 }));
+            Assert.Null(db.AddStaff(new StaffMemberEntity { TenureMonths = 24, Name = "둘째간호", Role = NurseRole.General, TeamId = 2, MaxConsecutiveDays = 4 }));
+            extra = db.GetAllStaff().Single(s => s.Name == "여분간호").Id;
+        }
+
+        var (code, term) = GenerateWhileLearningLastDay(cli, extra, feasible: true, "--exclude-night", "여분간호");
+        Assert.True(code == ExitCode.Ok, term.Errors);
+        Assert.NotEmpty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Generate_OnlyLastDayKnownChangedWhenInfeasible_ReportsTheReasons()
+    {
+        using var cli = new CliHarness();
+        var (code, term) = GenerateWhileLearningLastDay(cli, 2, feasible: false);
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.DoesNotContain("전월", term.Errors);
+        Assert.Contains("저녁 근무자를 채울 수 없습니다", term.Errors);
     }
 
     [Fact]

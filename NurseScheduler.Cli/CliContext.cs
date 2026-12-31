@@ -275,7 +275,11 @@ internal sealed record InputSnapshot(
     /// <param name="feasible">
     /// 근무표를 찾았는지. 앱처럼 찾지 못했을 때는 이유가 되는 팀 이름도 견주고, 결과가 남지 않으므로 다음 달 희망 휴무는 보지 않는다.
     /// </param>
-    public GenerationErrors.ChangedInput Differences(InputSnapshot now, bool feasible = true)
+    /// <param name="lastDayKnownStaff">
+    /// 전월 마지막 날 근무를 아는지(이월 값 가운데 이 하나)까지 견줄 직원. 그 값을 쓰는 추가 밤 근무자(팀장이 아닌 선택된 직원)만 주며,
+    /// 비면 그 값만 바뀐 것은 다르다고 보지 않는다. 나머지 이월 값은 항상 견준다.
+    /// </param>
+    public GenerationErrors.ChangedInput Differences(InputSnapshot now, bool feasible = true, IReadOnlySet<uint>? lastDayKnownStaff = null)
     {
         GenerationErrors.ChangedInput changed = 0;
         if (!Staff.SequenceEqual(now.Staff))
@@ -298,11 +302,19 @@ internal sealed record InputSnapshot(
             changed |= GenerationErrors.ChangedInput.NextMonthWantedOffs;
         }
 
-        if (!Carryover.SequenceEqual(now.Carryover))
+        if (!Carryover.Select(c => Comparable(c, lastDayKnownStaff)).SequenceEqual(now.Carryover.Select(c => Comparable(c, lastDayKnownStaff))))
         {
             changed |= GenerationErrors.ChangedInput.Carryover;
         }
 
         return changed;
     }
+
+    /// <summary>전월 마지막 날 근무를 아는지를 쓰는 직원: 추가 밤 근무자로 선택된 팀장이 아닌 직원.</summary>
+    public static HashSet<uint> ExtraNightWorkers(ScheduleRequest request) =>
+        [.. request.WorkingStaff.Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id)).Select(s => s.Id)];
+
+    private static (uint StaffId, int Work, int Nights, int OffAfter, bool OffOnly, bool LastDayKnown, string Last4) Comparable(
+        (uint StaffId, int Work, int Nights, int OffAfter, bool OffOnly, bool LastDayKnown, string Last4) value, IReadOnlySet<uint>? lastDayKnownStaff) =>
+        lastDayKnownStaff is not null && lastDayKnownStaff.Contains(value.StaffId) ? value : value with { LastDayKnown = false };
 }
