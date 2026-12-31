@@ -55,7 +55,9 @@ public partial class RosterViewModel
         int year = SelectedYear;
         int month = SelectedMonth;
         var expected = _databaseService.GetRosterRevision(year, month);
-        if (expected.Count != 0) LoadSavedSchedule(); // 먼저 내보내기도 지금 저장된 근무표를 써야 한다.
+        // 먼저 내보내기도 지금 저장된 근무표를 써야 한다. 저장했지만 보이지 못한 달은 저장소가 지금 어떤지(지워졌을 수도 있다) 다시 읽어
+        // 평소대로 화면을 채우거나 비워야 그 상태가 끝난다.
+        if (expected.Count != 0 || IsSavedNotShown) LoadSavedSchedule();
         while (true)
         {
             var staff = WorkingStaff(year, month);

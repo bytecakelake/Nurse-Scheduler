@@ -510,7 +510,7 @@ public class DatabaseService : IDisposable
         return null;
     }
 
-    public List<WantedOffEntity> GetWantedOffs(int year, int month)
+    public virtual List<WantedOffEntity> GetWantedOffs(int year, int month)
     {
         return _db.Table<WantedOffEntity>()
             .Where(w => w.Year == year && w.Month == month)

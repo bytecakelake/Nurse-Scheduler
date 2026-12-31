@@ -16,7 +16,12 @@ internal sealed class FakeTerminal : Terminal
     private Action? _second;
 
     private FakeTerminal(StringWriter output, StringWriter error, string? answers)
-        : base(output, error, new StringReader(answers ?? string.Empty), interactive: answers is not null)
+        : this(output, error, new StringReader(answers ?? string.Empty), answers is not null)
+    {
+    }
+
+    private FakeTerminal(StringWriter output, StringWriter error, TextReader input, bool interactive = true)
+        : base(output, error, input, interactive)
     {
         _out = output;
         _err = error;
@@ -28,6 +33,10 @@ internal sealed class FakeTerminal : Terminal
     /// <summary>터미널. 답은 줄마다 질문 한 번에 쓰인다.</summary>
     public static FakeTerminal Answering(params string[] answers) =>
         new(new StringWriter(), new StringWriter(), string.Concat(answers.Select(a => a + "\n")));
+
+    /// <summary>질문에 답하기 직전에 동작을 한 번 끼워 넣는 터미널. 묻는 동안 다른 프로그램이 데이터를 바꾼 것과 같다.</summary>
+    public static FakeTerminal AnsweringAfterAction(string answer, Action action) =>
+        new(new StringWriter(), new StringWriter(), new ActingReader(new StringReader(answer + "\n"), action));
 
     public string Output => _out.ToString();
 
@@ -48,6 +57,39 @@ internal sealed class FakeTerminal : Terminal
     public void PressInterruptAgain() => _second!();
 
     public bool HandlerInstalled => _first is not null;
+
+    /// <summary>처음 읽기 전에 동작을 한 번 실행하는 읽기. 질문에 답하는 사이 데이터를 바꾸는 용도다.</summary>
+    private sealed class ActingReader(TextReader inner, Action action) : TextReader
+    {
+        private bool _acted;
+
+        public override int Peek()
+        {
+            Act();
+            return inner.Peek();
+        }
+
+        public override int Read()
+        {
+            Act();
+            return inner.Read();
+        }
+
+        public override string? ReadLine()
+        {
+            Act();
+            return inner.ReadLine();
+        }
+
+        private void Act()
+        {
+            if (!_acted)
+            {
+                _acted = true;
+                action();
+            }
+        }
+    }
 
     private sealed class Release(FakeTerminal terminal) : IDisposable
     {
@@ -98,6 +140,35 @@ internal sealed class CliHarness : IDisposable
     }
 
     public (int Code, FakeTerminal Term) Run(params string[] args) => Run(null, args);
+
+    /// <summary>질문에 답하기 직전에 다른 연결이 데이터를 바꾸는 동작을 끼워 넣어 실행한다.</summary>
+    public (int Code, FakeTerminal Term) RunAfterAction(string answer, Action action, params string[] args) =>
+        RunAfterAction(answer, action, null, args);
+
+    /// <summary>
+    /// 질문에 답하기 직전에 <paramref name="action"/>을, 저장 잠금을 잡기 전에 <paramref name="beforeSave"/>를 실행한다.
+    /// 후자는 근무표를 만들고 저장 정보를 적는 때(<c>Today</c>)에 불러, 만든 뒤 잠금 전의 바뀜을 흉내 낸다.
+    /// </summary>
+    public (int Code, FakeTerminal Term) RunAfterAction(string answer, Action action, Action? beforeSave, params string[] args)
+    {
+        var term = FakeTerminal.AnsweringAfterAction(answer, action);
+        int code = CliApp.Run(args, term, () => new CliContext(Open(), term)
+        {
+            Generate = (request, progress, token) =>
+            {
+                EngineCalls++;
+                return Engine(request, progress, token);
+            },
+            Today = () =>
+            {
+                beforeSave?.Invoke();
+                return new DateTime(2026, 4, 20);
+            },
+            WorkingDirectory = Folder,
+            ForceExit = code => ForcedExit = code,
+        });
+        return (code, term);
+    }
 
     public Dictionary<uint, Dictionary<int, string>> Saved(int year, int month)
     {
@@ -839,6 +910,199 @@ public class CliCommandTests
         Assert.Equal(ExitCode.Failed, code);
         Assert.Contains("다른 달의 파일", term.Errors);
         Assert.Empty(cli.Saved(2026, 6));
+    }
+
+    [Fact]
+    public void Import_WantedOffRemovedWhileAsking_DoesNotSaveTheStaleRoster()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            db.SetWantedOff(1, 2026, 5, 20); // 만든 근무표의 W와 희망 휴무가 짝이 되게 한다.
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+        var before = cli.Revision(2026, 5);
+
+        // 묻는 동안 다른 인스턴스가 그 희망 휴무를 지운 것과 같다.
+        var (code, term) = cli.RunAfterAction(
+            "y", () =>
+            {
+                using var other = cli.Open();
+                other.RemoveWantedOff(1, 2026, 5, 20);
+            },
+            "import", Month, file);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+        var saved = cli.Saved(2026, 5);
+        Assert.Equal(ShiftCodes.WantedOff, saved[1][20]); // 짝이 있던 때의 W가 그대로다.
+        using (var db = cli.Open())
+        {
+            Assert.Equal(RosterOrigin.Generated, db.GetSavedRosterInfo(2026, 5)!.Origin);
+        }
+    }
+
+    [Fact]
+    public void Import_WantedOffAddedWhileAsking_DoesNotSaveTheStaleRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+        var before = cli.Revision(2026, 5);
+
+        // 묻는 동안 다른 인스턴스가 희망 휴무를 새로 넣은 것과 같다.
+        var (code, term) = cli.RunAfterAction(
+            "y", () =>
+            {
+                using var other = cli.Open();
+                other.SetWantedOff(1, 2026, 5, 20);
+            },
+            "import", Month, file);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+        var saved = cli.Saved(2026, 5);
+        Assert.NotEqual(ShiftCodes.WantedOff, saved[1][20]); // 희망 휴무로 읽지 않은 날의 W는 저장하지 않는다.
+    }
+
+    [Fact]
+    public void Import_WantedOffAddedWhileAskingAndRemovedBeforeTheLock_SavesWhatTheStartSnapshotSays()
+    {
+        using var cli = new CliHarness();
+        using (var db = cli.Open())
+        {
+            db.SetWantedOff(1, 2026, 5, 20);
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code); // 파일의 W는 희망 휴무와 짝이다.
+        using (var db = cli.Open())
+        {
+            db.RemoveWantedOff(1, 2026, 5, 20); // 가져오기를 시작할 때는 신청이 없다. 그래서 W는 휴무로 읽는다.
+        }
+
+        // 묻는 동안 희망 휴무가 생겼다가 잠금 직전에 사라진다. 잠금 안의 검사는 처음과 같으니 통과하지만,
+        // 저장하는 근무표는 처음 입력으로 만든 것이어야 한다(신청이 없는 날에 W가 남으면 안 된다).
+        var (code, term) = cli.RunAfterAction(
+            "y",
+            () =>
+            {
+                using var other = cli.Open();
+                other.SetWantedOff(1, 2026, 5, 20);
+            },
+            () =>
+            {
+                using var other = cli.Open();
+                other.RemoveWantedOff(1, 2026, 5, 20);
+            },
+            "import", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        var saved = cli.Saved(2026, 5);
+        Assert.Equal(ShiftCodes.Off, saved[1][20]);
+        using var check = cli.Open();
+        Assert.Empty(check.GetWantedOffs(2026, 5));
+    }
+
+    [Fact]
+    public void Import_ARetiredPersonsNameChangedBeforeTheLock_RefusesAndKeepsTheSavedRoster()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+        using (var db = cli.Open())
+        {
+            Assert.Null(db.RetireStaff(10, 2026, 4)); // 이 달에는 일하지 않지만 행을 맞추는 데 쓰는 직원.
+        }
+
+        var before = cli.Revision(2026, 5);
+        var existing = cli.Saved(2026, 5);
+
+        var (code, term) = cli.RunAfterAction(
+            "y",
+            () => { },
+            () =>
+            {
+                using var other = cli.Open();
+                var retired = other.GetAllStaff().First(s => s.Id == 10);
+                retired.Name = "개명한 사람";
+                Assert.Null(other.UpdateStaff(retired));
+            },
+            "import", Month, file);
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("불러오는 동안 직원 정보가 바뀌어 저장하지 않았습니다.", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+        Assert.Equal(existing, cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public void Import_WorkShiftOnAWantedOffDay_SavesItAndWarnsWithTheCell()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code); // 파일에는 1번 직원의 근무가 있다.
+        var generated = cli.Saved(2026, 5)[1];
+        int day = generated.First(p => ShiftCodes.IsWorking(p.Value)).Key;
+        string work = generated[day];
+        string name;
+        using (var db = cli.Open())
+        {
+            name = db.GetAllStaff().First(s => s.Id == 1).Name;
+            db.SetWantedOff(1, 2026, 5, day); // 근무가 있는 날을 나중에 희망 휴무로 신청했다.
+        }
+
+        var (code, term) = cli.Run(["y"], "import", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Equal(work, cli.Saved(2026, 5)[1][day]); // 막지 않고 저장했다.
+        Assert.Contains($"희망 휴무인데 근무가 있는 칸: {name} {day}일 {work}", term.Output);
+        Assert.Contains("확인할 내용", term.Output);
+    }
+
+    [Fact]
+    public void Export_WorkShiftOnADayThatNowHasAWantedOff_WarnsOnStderrButStillWritesTheFile()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        var generated = cli.Saved(2026, 5)[1];
+        int day = generated.First(p => ShiftCodes.IsWorking(p.Value)).Key;
+        string work = generated[day];
+        string name;
+        using (var db = cli.Open())
+        {
+            name = db.GetAllStaff().First(s => s.Id == 1).Name;
+            db.SetWantedOff(1, 2026, 5, day); // 근무표를 만든 뒤에 신청했다.
+        }
+
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        var (code, term) = cli.Run("export", Month, file);
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.True(File.Exists(file));
+        Assert.Contains($"경고: 희망 휴무로 신청한 날에 근무가 저장되어 있습니다(1칸): {name} {day}일 {work}", term.Errors);
+        Assert.DoesNotContain("경고", term.Output);
+    }
+
+    [Fact]
+    public void Export_WithoutAnyWantedOffClash_PrintsNoWarning()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+
+        var (code, term) = cli.Run("export", Month, Path.Combine(cli.Folder, "out.xlsx"));
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.DoesNotContain("경고", term.Errors);
     }
 
     [Fact]

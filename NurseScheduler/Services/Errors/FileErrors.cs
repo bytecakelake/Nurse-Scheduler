@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace NurseScheduler.Services.Errors;
 
@@ -9,6 +10,7 @@ public static class FileErrors
     public const string ExportWriteFailedCode = "file.export-write-failed";
     public const string OpenFailedCode = "file.open-failed";
     public const string ImportBusyCode = "file.import-busy";
+    public const string ImportSavedButNotShownCode = "file.import-saved-but-not-shown";
     public const string ImportNotFoundCode = "file.import-not-found";
     public const string ImportReadFailedCode = "file.import-read-failed";
     public const string ImportNotXlsxCode = "file.import-not-xlsx";
@@ -59,12 +61,24 @@ public static class FileErrors
 
     public static AppError ImportNoStaffRows() => new(ImportNoStaffRowsCode);
 
-    public static AppError ImportNoMatchingStaff(int skippedRows) =>
-        new(ImportNoMatchingStaffCode, screen: AppError.Values(("skippedRows", skippedRows)), log: AppError.Values(("skippedRows", skippedRows)));
+    /// <param name="conflictRows">ID와 이름이 서로 다른 직원을 가리켜 건너뛴 행의 설명(두 이름이 들어 있다). 화면에만 보이고 로그에는 남기지 않는다.</param>
+    public static AppError ImportNoMatchingStaff(int skippedRows, IReadOnlyList<string>? conflictRows = null) =>
+        new(ImportNoMatchingStaffCode,
+            screen: AppError.Values(("skippedRows", skippedRows), ("conflictRows", string.Join(", ", conflictRows ?? []))),
+            log: AppError.Values(("skippedRows", skippedRows)));
+
+    /// <summary>근무표는 저장했지만 저장한 뒤 화면을 채우다 실패했다. 저장 실패로 알리면 안 된다.</summary>
+    /// <param name="warning">저장한 근무표에서 알릴 내용(확인할 내용 건수와 칸). 없으면 빈 문자열이다.</param>
+    public static AppError ImportSavedButNotShown(int year, int month, Exception cause, string warning = "") =>
+        new(ImportSavedButNotShownCode, screen: AppError.Values(("month", month), ("warning", warning)), log: AppError.Values(("year", year), ("month", month)), cause: cause);
 
     public static AppError ImportChangedWhileReading() => new(ImportChangedWhileReadingCode);
 
     public static AppError ImportPromptOpen() => new(ImportPromptOpenCode);
 
-    public static AppError ImportChangedWhileAsking() => new(ImportChangedWhileAskingCode);
+    /// <param name="changed">묻는 동안 바뀐 입력(직원 정보, 팀, 희망 휴무). 문구가 바뀐 것을 그대로 짚는다.</param>
+    public static AppError ImportChangedWhileAsking(GenerationErrors.ChangedInput changed) =>
+        new(ImportChangedWhileAskingCode,
+            screen: AppError.Values(("changed", changed)),
+            log: AppError.Values(("changed", changed.ToString())));
 }

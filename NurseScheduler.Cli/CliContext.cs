@@ -67,11 +67,19 @@ internal static class RosterIo
     /// 희망 휴무를 낸 날의 휴무는 W로 둔다. 화면이 저장·검사·내보내기에 쓰는 값(<c>CurrentAssignments</c>)과 같다.
     /// </summary>
     public static (List<StaffMemberEntity> Rows, Dictionary<uint, Dictionary<int, string>> Grid) Fill(
-        DatabaseService db, int year, int month, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+        DatabaseService db, int year, int month, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments) =>
+        Fill(db.GetAllStaff(), db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet(), year, month, assignments);
+
+    /// <summary>
+    /// <see cref="Fill(DatabaseService, int, int, IReadOnlyDictionary{uint, Dictionary{int, string}})"/>와 같되 직원과 희망 휴무를 넘겨받는다.
+    /// 가져오기는 읽기 시작할 때 잡아 둔 값으로 채워야 저장 잠금이 견주는 입력과 같은 입력으로 만든 근무표가 된다.
+    /// </summary>
+    public static (List<StaffMemberEntity> Rows, Dictionary<uint, Dictionary<int, string>> Grid) Fill(
+        IReadOnlyList<StaffMemberEntity> allStaff, IReadOnlySet<(uint StaffId, int Day)> wantedDays, int year, int month,
+        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
     {
         int days = DateTime.DaysInMonth(year, month);
-        var wantedDays = db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet();
-        var rows = StaffRoster.InRoster(db.GetAllStaff(), year, month, assignments.Keys);
+        var rows = StaffRoster.InRoster(allStaff, year, month, assignments.Keys);
         var grid = new Dictionary<uint, Dictionary<int, string>>();
         foreach (var staff in rows)
         {
@@ -109,13 +117,15 @@ internal static class RosterIo
     /// 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 본다(화면과 같다).
     /// 규칙 모음은 저장된 정보가 정한다(<see cref="RosterRuleSets.For"/>): 2.0.0이 저장한 근무표는 그때의 규칙으로만 검사한다.
     /// </summary>
-    public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid) =>
+    /// <param name="wantedOffs">검사에 쓸 그 달의 희망 휴무. 없으면 저장소에서 읽는다. 가져오기는 근무표를 채울 때 쓴 목록을 넘긴다.</param>
+    public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid,
+        IReadOnlyList<WantedOffEntity>? wantedOffs = null) =>
         RosterValidator.ValidateRoster(
             year,
             month,
             rows,
             grid,
-            db.GetWantedOffs(year, month),
+            wantedOffs ?? db.GetWantedOffs(year, month),
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
             db.GetTeams(),
@@ -225,13 +235,14 @@ internal sealed record InputSnapshot(
             following);
     }
 
-    public static InputSnapshot FromDatabase(DatabaseService db, int year, int month, IReadOnlyList<StaffMemberEntity> carryoverStaff)
+    /// <param name="monthTeams">이미 읽어 둔 그 달의 팀. 주면 팀을 다시 읽지 않아, 같은 팀으로 저장 정보와 비교값을 함께 만든다.</param>
+    public static InputSnapshot FromDatabase(DatabaseService db, int year, int month, IReadOnlyList<StaffMemberEntity> carryoverStaff,
+        IReadOnlyList<TeamEntity>? monthTeams = null)
     {
         var following = new DateTime(year, month, 1).AddMonths(1);
-        var all = db.GetAllStaff();
         return Build(
             year, month, db.GetStaffWorkingIn(year, month),
-            TeamRoster.Resolve(db.GetTeams(), all, year, month),
+            monthTeams ?? TeamRoster.Resolve(db.GetTeams(), db.GetAllStaff(), year, month),
             [.. db.GetWantedOffs(year, month), .. db.GetWantedOffs(following.Year, following.Month)],
             db.GetCarryover(year, month, carryoverStaff),
             following);

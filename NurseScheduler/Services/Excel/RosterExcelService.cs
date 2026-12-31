@@ -196,6 +196,7 @@ public class RosterExcelService
     /// 파일에 월 정보가 없어서 날짜 열 수(1일~N일)가 선택한 달의 일수와 같은지로만 다른 달의 파일을 걸러낸다.
     /// 행은 ID와 이름을 함께 보고 직원을 찾는다. 다른 PC에서 만든 파일은 같은 ID가 다른 사람일 수 있으므로, 이름이 다른 직원의 것이거나
     /// ID의 직원이 파일의 다른 행에 있거나 파일에 ID와 이름이 어긋난 행이 있으면 ID만으로 맞추지 않는다.
+    /// ID가 이 달에 일하지 않는 직원이면 이름이 무엇이든 그 직원의 행이므로, 이름이 달라도 이름으로 맞추지 않고 건너뛴다.
     /// 읽을 수 없는 파일이거나 쓸 만한 행이 없으면 <see cref="RosterImportException"/>을 던지고,
     /// 일부만 건너뛰었으면 건너뛴 내용을 결과에 담아 돌려준다.
     /// </summary>
@@ -251,9 +252,13 @@ public class RosterExcelService
         StaffMemberEntity? StaffWithId(string? idText) =>
             uint.TryParse(idText, out uint id) ? staffById.GetValueOrDefault(id) : null;
 
+        StaffMemberEntity? KnownWithId(string? idText) =>
+            uint.TryParse(idText, out uint id) ? staffById.GetValueOrDefault(id) ?? notWorkingById.GetValueOrDefault(id) : null;
+
         // ID와 이름이 서로 다른 직원을 가리키는 행이 하나라도 있으면 다른 PC에서 만든 파일로 보고 ID만으로는 맞추지 않는다.
+        // 이 달에 일하지 않는 직원의 ID도 그 직원을 가리키는 ID이므로, 이름이 일하는 다른 직원을 가리키면 어긋난 행이다.
         bool idsAreForeign = staffRows.Any(r =>
-            StaffWithId(r.IdText) is { } byId && staffByName[r.Name].Any() && !staffByName[r.Name].Contains(byId));
+            KnownWithId(r.IdText) is { } byId && r.Name != byId.Name && staffByName[r.Name].Any() && !staffByName[r.Name].Contains(byId));
         var namesInFile = staffRows.Select(r => r.Name).ToHashSet();
 
         foreach (var (excelRow, row, idText, name) in staffRows)
@@ -281,10 +286,20 @@ public class RosterExcelService
                     renamedRows.Add($"엑셀 {excelRow}행 {name}→{byId.Name}");
                 }
             }
-            else if (uint.TryParse(idText, out uint leftId) && notWorkingById.TryGetValue(leftId, out var left) && left.Name == name)
+            else if (uint.TryParse(idText, out uint leftId) && notWorkingById.TryGetValue(leftId, out var left))
             {
-                // 이 달에는 일하지 않는 직원의 행이다. 같은 이름의 다른 직원으로 맞추지 않는다.
-                unmatchedRows.Add($"엑셀 {excelRow}행 {name}(이 달에는 퇴사한 직원)");
+                if (idsAreForeign || (name != left.Name && staffByName[name].Any()))
+                {
+                    // ID는 이 달에 일하지 않는 직원을, 이름은 다른 직원을 가리키거나 이 파일의 ID를 믿을 수 없다. 둘 다 알리고 아무도 건드리지 않는다.
+                    conflictRows.Add($"엑셀 {excelRow}행{(name.Length > 0 ? " " + name : string.Empty)}(ID {left.Id}: {left.Name}, 이 달에는 퇴사한 직원)");
+                    continue;
+                }
+
+                // 이 달에는 일하지 않는 직원의 행이다. 퇴사한 뒤에 이름을 고쳤으면 파일의 이름이 지금 이름과 달라도 그 직원의 행이므로
+                // 이름으로 보지 않고, 같은 이름의 다른 직원으로 맞추지도 않는다.
+                unmatchedRows.Add(name.Length > 0
+                    ? $"엑셀 {excelRow}행 {name}(이 달에는 퇴사한 직원)"
+                    : $"엑셀 {excelRow}행(ID {idText}, 이 달에는 퇴사한 직원)");
                 continue;
             }
             else
@@ -339,7 +354,7 @@ public class RosterExcelService
             int skipped = unmatchedRows.Count + conflictRows.Count + ambiguousRows.Count;
             throw new RosterImportException(skipped == 0
                 ? FileErrors.ImportNoStaffRows()
-                : FileErrors.ImportNoMatchingStaff(skipped));
+                : FileErrors.ImportNoMatchingStaff(skipped, conflictRows));
         }
 
         return new RosterImportResult(

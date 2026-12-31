@@ -62,6 +62,25 @@ internal static class ExportCommand
             }
         }
 
+        // 저장된 근무표를 나중에 신청한 희망 휴무와 견준다. 내보내는 내용은 바꾸지 않고, 어긋난 칸만 알린다.
+        var wantedDays = c.Db.GetWantedOffs(year, month).Select(w => (w.StaffMemberId, w.Day)).ToHashSet();
+        var clashes = new List<string>();
+        foreach (var row in rows)
+        {
+            foreach (var (day, code) in grid[row.Id].OrderBy(p => p.Key))
+            {
+                if (ShiftCodes.IsWorking(code) && wantedDays.Contains((row.Id, day)))
+                {
+                    clashes.Add($"{row.Name} {day}일 {code}");
+                }
+            }
+        }
+
+        if (clashes.Count > 0)
+        {
+            c.Term.Notice($"경고: 희망 휴무로 신청한 날에 근무가 저장되어 있습니다({clashes.Count}칸): {string.Join(", ", clashes)}. 파일에는 저장된 근무 그대로 썼습니다. 앱에서 근무표를 다시 만들어 주세요.");
+        }
+
         c.Term.Line($"{RosterIo.MonthText(year, month)} 근무표를 파일로 내보냈습니다: {Path.GetFullPath(path)}");
         return ExitCode.Ok;
     }

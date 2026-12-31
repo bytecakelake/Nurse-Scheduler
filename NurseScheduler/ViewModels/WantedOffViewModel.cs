@@ -155,8 +155,12 @@ public partial class WantedOffViewModel : ViewModelBase
         SelectedYear = year;
         SelectedMonth = month;
         _settingMonth = false;
+        _toldRegenerate = false; // 화면에 들어오거나 달을 옮길 때마다 그 달의 안내를 다시 한 번 한다.
         LoadMonth();
     }
+
+    // 이 화면에서 지금 보이는 달에 대해 '재생성해야 반영된다'는 알림을 이미 보였는지. 칸을 누를 때마다 보이지 않으려는 것이다.
+    private bool _toldRegenerate;
 
     [RelayCommand]
     private void StepMonth(int delta)
@@ -207,6 +211,13 @@ public partial class WantedOffViewModel : ViewModelBase
             else
             {
                 _databaseService.RemoveWantedOff(cell.StaffId, SelectedYear, SelectedMonth, cell.Day);
+            }
+
+            // 저장된 근무표는 희망 휴무를 바꿔도 그대로이므로, 새로 신청한 칸은 다시 만들어야 반영된다고 알린다.
+            if (wanted && HasRoster && !_toldRegenerate)
+            {
+                _toldRegenerate = true;
+                Toast.Show($"희망 휴무를 저장했습니다. 이미 저장된 {SelectedMonth}월 근무표는 바뀌지 않았습니다. 새로 입력한 희망 휴무를 반영하려면 ‘재생성하기’를 눌러 주세요.");
             }
 
             return true;
