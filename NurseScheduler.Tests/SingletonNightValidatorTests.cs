@@ -38,8 +38,8 @@ public class SingletonNightValidatorTests
             days[10 + i] = codes[i] == "O" ? ShiftCodes.Off : codes[i];
         }
 
-        return RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, null,
-                new HashSet<uint> { 1 }, carry is null ? null : new Dictionary<uint, PreviousMonthCarryover> { [1] = carry })
+        return RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current,
+                null, new HashSet<uint> { 1 }, carry is null ? null : new Dictionary<uint, PreviousMonthCarryover> { [1] = carry })
             .Where(w => NightRuleNames.Contains(w.RuleName) || w.RuleName.Contains("밤"))
             .ToList();
     }

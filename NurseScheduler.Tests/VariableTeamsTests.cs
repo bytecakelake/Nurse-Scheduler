@@ -334,10 +334,9 @@ public class VariableTeamsTests
     // 밤 근무 규칙을 더하면서 직원마다 밤 근무 7회 제한 제약 하나씩이 늘고(직원 10명 +10, 14명 +14), 공정성 모델은 밤 근무 비교 그룹의 편차 변수(추가 밤 근무자 8명 +8, 12명 +12)와 그 제약 둘씩이 줄었다. 두 규칙 전의 값은 (1920, 2728, 2276, 3287)과 (2664, 3560, 3160, 4299).
     // 같은 팀 추가 밤 근무자의 N 횟수를 근속이 같은 사람끼리 고르게 맞추는 비교 그룹(팀마다 근속 24개월 한 묶음)이 더해져 공정성 모델은 편차 변수가
     // 추가 밤 근무자 수만큼(8명 +8, 12명 +12), 그 제약이 둘씩(+16, +24) 늘었다: (2618, 4681) → (2626, 4697), (3638, 6249) → (3650, 6273). 첫 근무표 모델은 같다.
-    // 하루짜리 밤 선호 변수와 제약은 추가 밤 근무자마다 2~30일의 29개씩이다. 첫날은 전월 마지막 날의 근무를 알 때만 센다.
     [Theory]
-    [InlineData(5, 2220, 3938, 2858, 4929)]
-    [InlineData(7, 3084, 5254, 3998, 6621)]
+    [InlineData(5, 2220, 3938, 2626, 4697)]
+    [InlineData(7, 3084, 5254, 3650, 6273)]
     public void TwoTeamModel_HasTheSameSizeAsBeforeTeamsBecameData(int perTeam, int variables, int constraints, int fairnessVariables, int fairnessConstraints)
     {
         var request = Request(2, perTeam, month: 5);

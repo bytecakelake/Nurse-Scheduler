@@ -59,6 +59,19 @@ public static class CpSatSolverSettings
         _ => 4.0,
     };
 
+    /// <summary>
+    /// 공정성 단계 뒤 하루짜리 밤 묶음을 줄이는 마지막 다듬기가 공정성 단계 계산량에서 쓰는 몫.
+    /// 가장 낮은 우선순위의 선호라 공정성 단계보다 훨씬 적게 쓴다.
+    /// </summary>
+    public const double RefinementShare = 0.25;
+
+    /// <summary>마지막 다듬기 계산량의 상한(결정적 시간). 꼼꼼하게 단계의 몫과 같고, 공정성 계산량을 크게 정해도 이보다 길게 다듬지 않는다.</summary>
+    public const double MaxRefinementBudget = 3.0;
+
+    /// <summary>마지막 다듬기의 계산량. 공정성 단계 계산량의 <see cref="RefinementShare"/>이고 <see cref="MaxRefinementBudget"/>를 넘지 않는다.</summary>
+    public static double RefinementBudget(double fairnessBudget) =>
+        Math.Min(fairnessBudget * RefinementShare, MaxRefinementBudget);
+
     /// <summary>공정성 단계 계산량을 직접 정할 때의 범위(결정적 시간).</summary>
     public const double MinFairnessBudget = 0.01;
 
@@ -163,6 +176,12 @@ public static class CpSatSolverSettings
         string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
             $"random_seed:{randomSeed} max_deterministic_time:{deterministicBudget:0.0##} num_workers:{workers} absolute_gap_limit:{absoluteGapLimit} relative_gap_limit:0");
+
+    /// <summary>하루짜리 밤 묶음 줄이기: 공정성 단계와 같은 시드와 워커로, 더 줄일 수 없다고 증명되거나 계산량을 다 쓰면 끝난다.</summary>
+    public static string BuildRefinement(int randomSeed, int workers, double deterministicBudget) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"random_seed:{randomSeed} max_deterministic_time:{deterministicBudget:R} num_workers:{workers} relative_gap_limit:0");
 
     /// <summary>부딪히는 조건 찾기: 가정 핵심은 워커 하나로 찾고, 계산량을 넘기면 끝난다.</summary>
     public static string BuildConflictSearch(int randomSeed, double deterministicBudget) =>

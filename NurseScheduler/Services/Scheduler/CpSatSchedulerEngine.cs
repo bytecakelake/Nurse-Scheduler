@@ -20,6 +20,8 @@ public class CpSatSchedulerEngine
     /// 먼저 찾고, 없으면(<see cref="ScheduleResult.NextMonthNotGuaranteed"/>) 그 조건 없이 찾는다. 후자는 시간·계산량 한도가 없고 멈춤으로만 멈춘다.
     /// 2단계는 공정성 목적을 더해 처음부터 다시 풀고, 공정성 단계(<see cref="GenerationOptions.FairnessEffort"/>)에 정한
     /// PC 속도와 상관없는 기준(최적 증명, 모든 비교 그룹 차이 1회 이하, 계산량)으로 끝난다.
+    /// 2단계가 근무표를 고르고 멈춤 없이 끝나면 그 근무표의 공정성과 4일을 넘는 연속 근무(<see cref="RosterModel.RunCost"/>)를 나쁘게 하지 않는 범위에서
+    /// 하루짜리 밤 묶음만 줄이는 마지막 다듬기(<see cref="RefineSingletonNights"/>)를 따로 푼다.
     /// 솔버가 더 나은 해를 찾을 때마다 <paramref name="onProgress"/>가 솔버 스레드에서 호출된다.
     /// <paramref name="cancellationToken"/>이 취소되면 탐색을 멈추고 그 시점의 최선해를 돌려준다(해가 아직 없으면 실패 결과).
     /// 돌려주는 근무표는 모두 규칙 검사기를 다시 거치고, 하드 제약 위반이 있으면 근무표 대신 내부 오류를 돌려준다.
@@ -97,8 +99,11 @@ public class CpSatSchedulerEngine
             first = RefineRuns(request, seed, workers, found, first, cancellationToken);
         }
 
+        // 마지막 다듬기의 근무표도 이어서 알리므로 마지막으로 알린 번호와 근무표를 잡아 둔다.
+        var progressLog = new ProgressLog(onProgress);
+
         // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
-        onProgress?.Invoke(new ScheduleProgress
+        progressLog.Report(new ScheduleProgress
         {
             SolutionCount = 1,
             ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
@@ -111,16 +116,17 @@ public class CpSatSchedulerEngine
         // 첫 근무표는 이 단계가 근무표를 내기 전에 끝날 때만 쓴다.
         var built = fairness;
 
-        var working = request.WorkingStaff;
         int fairnessSafeGap = FairnessSafeGap(request, stage);
+        double fairnessBudget = CpSatSolverSettings.ResolveFairnessBudget(request.Options);
         var solver = new CpSolver
         {
-            StringParameters = CpSatSolverSettings.BuildFairness(
-                seed, workers, fairnessSafeGap, CpSatSolverSettings.ResolveFairnessBudget(request.Options))
+            StringParameters = CpSatSolverSettings.BuildFairness(seed, workers, fairnessSafeGap, fairnessBudget)
         };
 
         // 멈추라고 한 뒤에도 다른 작업이 찾은 근무표가 더 올 수 있다. 목적값은 낮아도 차이가 1회를 넘을 수 있으므로 고른 근무표를 따로 잡아 둔다.
-        var reports = new FairnessReports(request, onProgress);
+        // 마지막 다듬기의 힌트로 쓰도록 고른 근무표의 미리 보는 날까지 함께 담는다.
+        var reports = new FairnessReports(request, progressLog.Report);
+        Dictionary<(uint StaffId, int Day, string Shift), bool>? balancedHint = null;
         var callback = new SolutionProgressCallback(cb =>
         {
             if (reports.Report(() => new ScheduleProgress
@@ -132,6 +138,7 @@ public class CpSatSchedulerEngine
                 Assignments = built.ExtractAssignments(v => cb.BooleanValue(v))
             }))
             {
+                balancedHint ??= built.Snapshot(v => cb.BooleanValue(v));
                 cb.StopSearch();
             }
         });
@@ -141,6 +148,32 @@ public class CpSatSchedulerEngine
         {
             (result.Assignments, result.StopReason) = ChooseFairnessRoster(
                 status == CpSolverStatus.Optimal, built.ExtractAssignments(v => solver.BooleanValue(v)), reports.Balanced, cancellationToken.IsCancellationRequested);
+            double bound = solver.BestObjectiveBound;
+
+            // 보통 단계가 고른 근무표를 잡은 뒤에도 다른 작업이 최적을 증명하면 알리지 않은 그 근무표를 쓴다. 화면에 마지막으로 보인 근무표가 돌려주는 근무표와 같도록 그때는 한 번 더 알린다.
+            progressLog.ReportIfNotShown(result.Assignments, elapsed.Elapsed.TotalSeconds, solver.ObjectiveValue, bound);
+
+            // 4. 하루짜리 밤 묶음 줄이기: 공정성 단계와 같은 완화 단계로 풀고, 멈췄으면 풀지 않는다. 끝난 이유는 공정성 단계의 것이다
+            // (이 단계는 공정성도, 연속 근무일을 늘린 단계의 4일을 넘는 연속 근무도 나쁘게 하지 않는다).
+            var hint = ReferenceEquals(result.Assignments, reports.Balanced)
+                ? balancedHint!
+                : built.Snapshot(v => solver.BooleanValue(v));
+            result.Assignments = RefineSingletonNights(
+                request,
+                lookahead,
+                stage,
+                result.Assignments,
+                hint,
+                CpSatSolverSettings.BuildRefinement(seed, workers, CpSatSolverSettings.RefinementBudget(fairnessBudget)),
+                (assignments, fairnessValue) => progressLog.Report(new ScheduleProgress
+                {
+                    SolutionCount = progressLog.Count + 1,
+                    ElapsedSeconds = elapsed.Elapsed.TotalSeconds,
+                    Objective = fairnessValue,
+                    BestBound = bound,
+                    Assignments = assignments
+                }),
+                cancellationToken);
         }
         else if (status == CpSolverStatus.Unknown)
         {
@@ -509,6 +542,16 @@ public class CpSatSchedulerEngine
         : balanced is not null ? (balanced, ScheduleStopReason.Balanced)
         : (last, cancelled ? ScheduleStopReason.StoppedByUser : ScheduleStopReason.EffortLimit);
 
+    /// <summary>두 근무표가 모든 직원의 모든 날에 같은 근무인지. 아직 알린 근무표가 없으면(<paramref name="shown"/>이 null) 다르다.</summary>
+    internal static bool SameRoster(
+        IReadOnlyDictionary<uint, Dictionary<int, string>>? shown,
+        IReadOnlyDictionary<uint, Dictionary<int, string>> roster) =>
+        shown is not null &&
+        shown.Count == roster.Count &&
+        roster.All(staff => shown.TryGetValue(staff.Key, out var days) &&
+                            days.Count == staff.Value.Count &&
+                            staff.Value.All(day => days.TryGetValue(day.Key, out var code) && code == day.Value));
+
     /// <summary>미리 보기 풀이의 결과로 이어 갈 길: 그 근무표를 쓰거나, 미리 보기 없이 다시 풀거나, 멈춘 채 끝낸다.</summary>
     internal enum LookaheadOutcome { Use, Fallback, Stopped }
 
@@ -521,15 +564,22 @@ public class CpSatSchedulerEngine
         : cancelled ? LookaheadOutcome.Stopped
         : LookaheadOutcome.Fallback;
 
-    /// <summary>첫 근무표 단계와 공정성 단계의 모델을 같은 미리 보기 일수로 만든다.</summary>
+    /// <summary>
+    /// 첫 근무표 단계와 공정성 단계의 모델을 같은 미리 보기 일수와 완화 단계로 만든다. 공정성 모델의 목적은 <see cref="FairnessObjective"/> 하나다.
+    /// </summary>
     internal static (RosterModel Feasibility, RosterModel Fairness) BuildPhaseModels(ScheduleRequest request, int lookaheadDays, RelaxationStage stage = default)
     {
         var fairness = RosterModel.Build(request, diagnosticMode: false, lookaheadDays, stage);
-        AddFairnessObjective(fairness, request, stage);
+        fairness.Model.Minimize(FairnessObjective(fairness, request, stage));
         return (RosterModel.Build(request, diagnosticMode: false, lookaheadDays, stage), fairness);
     }
 
-    private static void AddFairnessObjective(RosterModel built, ScheduleRequest request, RelaxationStage stage)
+    /// <summary>
+    /// 공정성 목적: 근무 형태별 공정성 편차 합 × <see cref="CpSatSolverSettings.FairnessWeight"/> + 총 근무일 편차 합.
+    /// 총 근무일 편차는 완화 단계의 평균(<see cref="AverageWork"/>, M을 없앴으면 그만큼 적다)에서 잰다.
+    /// 편차 변수는 실제 편차 이상이면 되므로, 이 식이 어떤 값 이하라는 제약은 실제 편차로 잰 값(<see cref="FairnessObjectiveValue"/>)이 그 값 이하라는 뜻이다.
+    /// </summary>
+    private static LinearExpr FairnessObjective(RosterModel built, ScheduleRequest request, RelaxationStage stage)
     {
         var model = built.Model;
         int days = built.DaysInMonth;
@@ -538,9 +588,7 @@ public class CpSatSchedulerEngine
 
         foreach (var (shift, group) in FairnessGroups(request))
         {
-            var counts = group.ToDictionary(
-                s => s.Id,
-                s => LinearExpr.Sum(Enumerable.Range(1, days).Select(d => built.X[(s.Id, d, shift)])));
+            var counts = group.ToDictionary(s => s.Id, s => ShiftCount(built, s.Id, shift));
             var total = LinearExpr.Sum(counts.Values);
             int n = group.Count;
             foreach (var s in group)
@@ -552,7 +600,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, request.MonthTeams.Count, stage.RemoveMid) / Math.Max(1, staff.Count);
+        int average = AverageWork(request, stage);
         var workPenalties = new List<IntVar>();
         foreach (var s in staff)
         {
@@ -562,22 +610,158 @@ public class CpSatSchedulerEngine
             workPenalties.Add(dev);
         }
 
-        var singletonNights = AddSingletonNightPenalties(built, request);
-        long lowerPriorityScale = singletonNights.Count + 1L;
-        model.Minimize(
-            (LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(days) +
-             LinearExpr.Sum(workPenalties)) * lowerPriorityScale + LinearExpr.Sum(singletonNights));
+        return LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(days) + LinearExpr.Sum(workPenalties);
     }
 
-    /// <summary>추가 밤 근무자의 이번 달 안에서 끝나는 하루짜리 묶음을 공정성 목적에만 센다.</summary>
+    private static LinearExpr ShiftCount(RosterModel built, uint staffId, string shift) =>
+        LinearExpr.Sum(Enumerable.Range(1, built.DaysInMonth).Select(d => built.X[(staffId, d, shift)]));
+
+    /// <summary>총 근무일 편차를 재는 1인 평균 근무일 수. 완화 단계가 M을 없앴으면 그 달의 M 근무를 빼고 센다.</summary>
+    private static int AverageWork(ScheduleRequest request, RelaxationStage stage) =>
+        RosterMath.TotalWorkingShifts(request.Year, request.Month, request.MonthTeams.Count, stage.RemoveMid) / Math.Max(1, request.WorkingStaff.Count);
+
+    /// <summary>
+    /// 근무표의 공정성 목적값을 편차 그대로 잰다(<see cref="FairnessObjective"/>와 같은 식, 같은 완화 단계). 마지막 다듬기가 공정성을 나쁘게 하지 않았는지 이 값으로 견준다.
+    /// </summary>
+    internal static long FairnessObjectiveValue(ScheduleRequest request, RelaxationStage stage, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+    {
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        int Count(uint id, Func<string, bool> counted) => Enumerable.Range(1, days).Count(d => counted(assignments[id][d]));
+
+        long shiftPenalty = 0;
+        foreach (var (shift, group) in FairnessGroups(request))
+        {
+            var counts = group.Select(s => (long)Count(s.Id, code => code == shift)).ToList();
+            long total = counts.Sum();
+            shiftPenalty += counts.Sum(count => Math.Abs(count * counts.Count - total));
+        }
+
+        int average = AverageWork(request, stage);
+        long workPenalty = request.WorkingStaff.Sum(s => (long)Math.Abs(Count(s.Id, ShiftCodes.IsWorking) - average));
+        return shiftPenalty * CpSatSolverSettings.FairnessWeight(days) + workPenalty;
+    }
+
+    /// <summary>
+    /// 마지막 다듬기: 공정성 단계가 고른 근무표에서 추가 밤 근무자의 하루짜리 밤 묶음을 줄인다. 공정성 목적은 그대로 두고 따로 푼다.
+    /// 같은 규칙, 미리 보기 일수와 완화 단계(<paramref name="stage"/>, 공정성 단계가 쓴 것)로 새 모델을 만들어(<see cref="BuildRefinementModel"/>) 공정성 목적값이 고른 근무표의 실제 값 이하이고
+    /// 비교 그룹의 차이가 고른 근무표의 가장 큰 차이 이하이고, 4일을 넘는 연속 근무의 비용(<see cref="RosterModel.RunCost"/>)이 고른 근무표의 값(<see cref="RosterModel.RunCostOf"/>) 이하인
+    /// 근무표만 허용하고, 고른 근무표(미리 보는 날 포함)를 힌트로 준다.
+    /// 찾은 근무표는 <see cref="SingletonRefinement.Offer"/>가 견주어 바꿀지 정하고, 바꿀 때마다 <paramref name="onImproved"/>로 그 근무표와 공정성 목적값을 알린다.
+    /// 멈추거나 계산량을 다 쓰거나 풀이가 실패하면 그때까지 바꾼 근무표, 없으면 고른 근무표를 그대로 돌려준다. 하루짜리 묶음이 없거나 이미 멈췄으면 풀지 않는다.
+    /// </summary>
+    internal static Dictionary<uint, Dictionary<int, string>> RefineSingletonNights(
+        ScheduleRequest request,
+        int lookaheadDays,
+        RelaxationStage stage,
+        Dictionary<uint, Dictionary<int, string>> chosen,
+        IReadOnlyDictionary<(uint StaffId, int Day, string Shift), bool> hint,
+        string parameters,
+        Action<Dictionary<uint, Dictionary<int, string>>, long>? onImproved,
+        CancellationToken cancellationToken)
+    {
+        var refinement = new SingletonRefinement(request, stage, chosen, onImproved, cancellationToken);
+        if (refinement.Singletons == 0 || cancellationToken.IsCancellationRequested)
+        {
+            return chosen;
+        }
+
+        var built = BuildRefinementModel(request, lookaheadDays, stage, refinement.FairnessLimit, refinement.SpreadLimit, refinement.RunCostLimit);
+        foreach (var (key, value) in hint)
+        {
+            built.Model.AddHint(built.X[key], value);
+        }
+
+        var callback = new SolutionProgressCallback(cb =>
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                refinement.Offer(built.ExtractAssignments(v => cb.BooleanValue(v)));
+            }
+        });
+
+        Solve(new CpSolver { StringParameters = parameters }, built.Model, callback, cancellationToken);
+        return refinement.Best;
+    }
+
+    /// <summary>
+    /// 마지막 다듬기가 근무표를 바꾸는 조건: 하루짜리 밤 묶음이 지금까지의 근무표보다 적고, 공정성 목적값이 지금까지의 근무표(처음에는 공정성 단계가 고른 근무표)보다 크지 않고,
+    /// 비교 그룹의 가장 큰 차이가 공정성 단계가 고른 근무표보다 크지 않다.
+    /// </summary>
+    internal static bool ImprovesRefinement(int singletons, int bestSingletons, long fairness, long fairnessLimit, int spread, int spreadLimit) =>
+        singletons < bestSingletons && fairness <= fairnessLimit && spread <= spreadLimit;
+
+    /// <summary>
+    /// 마지막 다듬기의 모델. 하드 제약은 같은 완화 단계의 <see cref="RosterModel.Build"/> 그대로이고, 공정성 목적식(<see cref="FairnessObjective"/>, 같은 가중치와 평균)을 <paramref name="fairnessLimit"/> 이하로,
+    /// 비교 그룹마다 근무 횟수의 차이를 <paramref name="spreadLimit"/> 이하로, 연속 근무일을 늘린 단계면 4일을 넘는 연속 근무의 비용(<see cref="RosterModel.RunCost"/>, 공정성 모델의 상한과 같은 식)을
+    /// <paramref name="runCostLimit"/> 이하로 묶은 뒤 하루짜리 밤 묶음 수만 줄인다. 비용 변수는 실제 값 이상이면 되므로 이 상한은 근무표로 센 값(<see cref="RosterModel.RunCostOf"/>)이 그 값 이하라는 뜻이다.
+    /// <paramref name="runCostLimit"/>이 null이면 그 상한을 걸지 않는다.
+    /// </summary>
+    internal static RosterModel BuildRefinementModel(
+        ScheduleRequest request, int lookaheadDays, RelaxationStage stage, long fairnessLimit, int spreadLimit, long? runCostLimit = null)
+    {
+        var built = RosterModel.Build(request, diagnosticMode: false, lookaheadDays, stage);
+        var model = built.Model;
+        model.Add(FairnessObjective(built, request, stage) <= fairnessLimit);
+        if (runCostLimit is { } runLimit && built.RunCost() is { } runCost)
+        {
+            model.Add(runCost <= runLimit);
+        }
+
+        var groups = FairnessGroups(request);
+        for (int i = 0; i < groups.Count; i++)
+        {
+            var (shift, members) = groups[i];
+            var low = model.NewIntVar(0, built.DaysInMonth, $"spread_low_{i}");
+            foreach (var s in members)
+            {
+                var count = ShiftCount(built, s.Id, shift);
+                model.Add(count >= low);
+                model.Add(count <= low + spreadLimit);
+            }
+        }
+
+        model.Minimize(LinearExpr.Sum(AddSingletonNightPenalties(built, request)));
+        return built;
+    }
+
+    /// <summary>하루짜리 밤 묶음을 세는 직원: 리더가 아닌 추가 밤 근무자.</summary>
+    private static IEnumerable<StaffMemberEntity> SingletonNightStaff(ScheduleRequest request) =>
+        request.WorkingStaff.Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id));
+
+    /// <summary>
+    /// 하루짜리 밤 묶음을 세기 시작하는 날. 첫날은 전월 마지막 날의 근무가 알려져 있고 밤 근무가 아닐 때만 센다(전월 밤 근무와 이어지면 같은 묶음이다).
+    /// 마지막 날은 다음 달로 이어질 수 있어 세지 않는다.
+    /// </summary>
+    private static int FirstSingletonDay(ScheduleRequest request, StaffMemberEntity staff) =>
+        request.Carryover.TryGetValue(staff.Id, out var carry) && carry.HasKnownPreviousMonthLastDay && carry.ConsecutiveNightsAtMonthEnd == 0 ? 1 : 2;
+
+    /// <summary>근무표의 하루짜리 밤 묶음 수(<see cref="AddSingletonNightPenalties"/>와 같은 날을 센다).</summary>
+    internal static int CountSingletonNights(ScheduleRequest request, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+    {
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        int count = 0;
+        foreach (var s in SingletonNightStaff(request))
+        {
+            bool Night(int d) => assignments[s.Id][d] == ShiftCodes.Night;
+            for (int d = FirstSingletonDay(request, s); d < days; d++)
+            {
+                if (Night(d) && !(d > 1 && Night(d - 1)) && !Night(d + 1))
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>추가 밤 근무자의 이번 달 안에서 끝나는 하루짜리 밤 묶음마다 변수 하나(묶음이면 1 이상). 마지막 다듬기의 목적에만 쓴다.</summary>
     internal static List<IntVar> AddSingletonNightPenalties(RosterModel built, ScheduleRequest request)
     {
         var penalties = new List<IntVar>();
-        foreach (var s in request.WorkingStaff.Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id)))
+        foreach (var s in SingletonNightStaff(request))
         {
-            bool knownPrevious = request.Carryover.TryGetValue(s.Id, out var carry);
-            int firstDay = knownPrevious && carry!.HasKnownPreviousMonthLastDay && carry.ConsecutiveNightsAtMonthEnd == 0 ? 1 : 2;
-            for (int d = firstDay; d < built.DaysInMonth; d++)
+            for (int d = FirstSingletonDay(request, s); d < built.DaysInMonth; d++)
             {
                 var single = built.Model.NewBoolVar($"single_night_{s.Id}_{d}");
                 var night = built.X[(s.Id, d, ShiftCodes.Night)];
@@ -589,6 +773,7 @@ public class CpSatSchedulerEngine
                 penalties.Add(single);
             }
         }
+
         return penalties;
     }
 }
@@ -652,6 +837,10 @@ internal sealed class RosterModel
 
         return excess * (eligible.Count + 1) + people;
     }
+
+    /// <summary>모든 근무 변수(미리 보는 날 포함)의 값. 같은 요청과 미리 보기 일수로 만든 다른 모델의 힌트로 쓴다.</summary>
+    public Dictionary<(uint StaffId, int Day, string Shift), bool> Snapshot(Func<BoolVar, bool> isAssigned) =>
+        X.ToDictionary(p => p.Key, p => isAssigned(p.Value));
 
     public Dictionary<uint, Dictionary<int, string>> ExtractAssignments(Func<BoolVar, bool> isAssigned)
     {
@@ -1213,6 +1402,117 @@ internal sealed class SolutionProgressCallback(Action<SolutionProgressCallback> 
     {
         SolutionCount++;
         onSolution(this);
+    }
+}
+
+/// <summary>
+/// 엔진이 알린 중간 결과의 마지막 번호와 근무표를 잡아 둔다. 화면에 마지막으로 보인 근무표가 돌려주는 근무표와 같게 하는 데 쓴다.
+/// 솔버 콜백과 엔진 스레드가 번갈아 부르며 동시에 부르지 않는다.
+/// </summary>
+internal sealed class ProgressLog(Action<ScheduleProgress>? onProgress)
+{
+    /// <summary>마지막으로 알린 번호. 아직 알리지 않았으면 0.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>마지막으로 알린 근무표. 아직 알리지 않았으면 null.</summary>
+    public Dictionary<uint, Dictionary<int, string>>? Shown { get; private set; }
+
+    public void Report(ScheduleProgress progress)
+    {
+        Count = progress.SolutionCount;
+        Shown = progress.Assignments;
+        onProgress?.Invoke(progress);
+    }
+
+    /// <summary>근무표가 마지막으로 알린 근무표와 다르면(<see cref="CpSatSchedulerEngine.SameRoster"/>) 다음 번호로 알리고 true다.</summary>
+    public bool ReportIfNotShown(Dictionary<uint, Dictionary<int, string>> roster, double elapsedSeconds, double objective, double bestBound)
+    {
+        if (CpSatSchedulerEngine.SameRoster(Shown, roster))
+        {
+            return false;
+        }
+
+        Report(new ScheduleProgress
+        {
+            SolutionCount = Count + 1,
+            ElapsedSeconds = elapsedSeconds,
+            Objective = objective,
+            BestBound = bestBound,
+            Assignments = roster
+        });
+        return true;
+    }
+}
+
+/// <summary>
+/// 마지막 다듬기가 지금까지 바꾼 근무표를 잡아 둔다. 처음에는 공정성 단계가 고른 근무표이고, 그 근무표의 공정성 목적값, 비교 그룹의 가장 큰 차이와
+/// 4일을 넘는 연속 근무의 비용(<see cref="RosterModel.RunCostOf"/>)이 한도다.
+/// 찾은 근무표가 <see cref="CpSatSchedulerEngine.ImprovesRefinement"/>를 지키고 4일을 넘는 연속 근무의 비용이 한도 이하이면 바꾸고 알린다. 공정성 목적값은 지금까지 바꾼 근무표의 값과 견주므로 알리는 값은 줄기만 한다.
+/// 멈춘 뒤에 오는 근무표는 쓰지도 알리지도 않는다(풀이를 멈춰도 다른 작업이 찾은 근무표가 더 올 수 있다).
+/// 솔버 콜백은 직렬로 호출되므로 잠그지 않는다.
+/// </summary>
+internal sealed class SingletonRefinement
+{
+    private readonly ScheduleRequest _request;
+    private readonly RelaxationStage _stage;
+    private readonly Action<Dictionary<uint, Dictionary<int, string>>, long>? _onImproved;
+    private readonly CancellationToken _cancellationToken;
+
+    public SingletonRefinement(
+        ScheduleRequest request,
+        RelaxationStage stage,
+        Dictionary<uint, Dictionary<int, string>> chosen,
+        Action<Dictionary<uint, Dictionary<int, string>>, long>? onImproved,
+        CancellationToken cancellationToken)
+    {
+        _request = request;
+        _stage = stage;
+        _onImproved = onImproved;
+        _cancellationToken = cancellationToken;
+        Best = chosen;
+        Singletons = CpSatSchedulerEngine.CountSingletonNights(request, chosen);
+        FairnessLimit = CpSatSchedulerEngine.FairnessObjectiveValue(request, stage, chosen);
+        Fairness = FairnessLimit;
+        SpreadLimit = CpSatSchedulerEngine.MaxFairnessSpread(request, chosen);
+        RunCostLimit = RosterModel.RunCostOf(request, chosen);
+    }
+
+    /// <summary>공정성 단계가 고른 근무표의 공정성 목적값. 다듬기 모델의 한도다.</summary>
+    public long FairnessLimit { get; }
+
+    /// <summary>공정성 단계가 고른 근무표의 비교 그룹 가장 큰 차이. 다듬기 모델의 한도다.</summary>
+    public int SpreadLimit { get; }
+
+    /// <summary>공정성 단계가 고른 근무표의 4일을 넘는 연속 근무 비용. 다듬기 모델의 한도다(연속 근무일을 늘리지 않은 단계는 0이다).</summary>
+    public long RunCostLimit { get; }
+
+    /// <summary>지금까지 바꾼 근무표(없으면 고른 근무표).</summary>
+    public Dictionary<uint, Dictionary<int, string>> Best { get; private set; }
+
+    /// <summary><see cref="Best"/>의 하루짜리 밤 묶음 수.</summary>
+    public int Singletons { get; private set; }
+
+    /// <summary><see cref="Best"/>의 공정성 목적값.</summary>
+    public long Fairness { get; private set; }
+
+    /// <summary>찾은 근무표를 견준다. 바꿨으면 알리고 true다.</summary>
+    public bool Offer(Dictionary<uint, Dictionary<int, string>> candidate)
+    {
+        int singletons = CpSatSchedulerEngine.CountSingletonNights(_request, candidate);
+        long fairness = CpSatSchedulerEngine.FairnessObjectiveValue(_request, _stage, candidate);
+        int spread = CpSatSchedulerEngine.MaxFairnessSpread(_request, candidate);
+        if (_cancellationToken.IsCancellationRequested ||
+            !CpSatSchedulerEngine.ImprovesRefinement(singletons, Singletons, fairness, Fairness, spread, SpreadLimit) ||
+            RosterModel.RunCostOf(_request, candidate) > RunCostLimit)
+        {
+            return false;
+        }
+
+        Best = candidate;
+        Singletons = singletons;
+        Fairness = fairness;
+        _onImproved?.Invoke(candidate, fairness);
+        return true;
     }
 }
 
