@@ -36,6 +36,7 @@
   <ItemGroup>
     <PackageReference Include="Google.OrTools" Version="9.15.6755" />
     <PackageReference Include="MiniExcel" Version="1.47.1" />
+    <PackageReference Include="NLog.Targets.AtomicFile" Version="6.2.2" />
     <PackageReference Include="SQLite.Framework" Version="7.2.0" />
   </ItemGroup>
 

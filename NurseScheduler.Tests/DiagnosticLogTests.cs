@@ -44,8 +44,8 @@ public sealed class DiagnosticLogTests : IDisposable
     private DiagnosticLog Open(
         int maxFileBytes = DiagnosticLog.DefaultMaxFileBytes,
         int maxTotalBytes = DiagnosticLog.DefaultMaxTotalBytes,
-        Action<int>? sleep = null) =>
-        new(_folder, maxFileBytes, maxTotalBytes, () => Moment, sleep ?? (_ => { }));
+        Func<int>? retryDelay = null, Action<string>? delete = null, int maintenanceMs = 60_000) =>
+        new(_folder, maxFileBytes, maxTotalBytes, () => Moment, retryDelay ?? (() => 0), delete, maintenanceMs);
 
     private static string ReadShared(string path)
     {
@@ -57,7 +57,7 @@ public sealed class DiagnosticLogTests : IDisposable
     // 오래된 파일부터, 지금 파일이 마지막.
     private List<string> Files() =>
         Directory.Exists(_folder)
-            ? Directory.GetFiles(_folder).OrderBy(path => Path.GetFileName(path) == "diagnostic.log" ? 1 : 0).ThenBy(path => Path.GetFileName(path), StringComparer.Ordinal).ToList()
+            ? Directory.GetFiles(_folder, "*.log").OrderBy(path => Path.GetFileName(path).Replace(".log", "", StringComparison.Ordinal), StringComparer.Ordinal).ToList()
             : [];
 
     private List<string> Lines() =>
@@ -114,7 +114,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.True(log.Flush());
 
         Assert.InRange(TotalBytes(), 1, 4000);
-        Assert.All(Files(), path => Assert.InRange(new FileInfo(path).Length, 1, 1000));
+        Assert.All(Files(), path => Assert.InRange(new FileInfo(path).Length, 1, 1060));
         Assert.True(Files().Count > 1);
         var numbers = Lines().Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
         Assert.Equal(399, numbers[^1]);
@@ -123,10 +123,10 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
-    public void RealLimitsKeepAFewMegabytes()
+    public void DefaultLimitsKeepNormalLogVolume()
     {
-        Assert.Equal(3 * 1024 * 1024, DiagnosticLog.DefaultMaxTotalBytes);
-        Assert.Equal(512 * 1024, DiagnosticLog.DefaultMaxFileBytes);
+        Assert.Equal(100 * 1024 * 1024, DiagnosticLog.DefaultMaxTotalBytes);
+        Assert.Equal(10 * 1024 * 1024, DiagnosticLog.DefaultMaxFileBytes);
         using var log = Open();
         string filler = new('x', 1000);
         for (int i = 0; i < 6000; i++)
@@ -138,7 +138,7 @@ public sealed class DiagnosticLogTests : IDisposable
             }
         }
 
-        Assert.InRange(TotalBytes(), DiagnosticLog.DefaultMaxFileBytes, DiagnosticLog.DefaultMaxTotalBytes);
+        Assert.InRange(TotalBytes(), 6_000_000, DiagnosticLog.DefaultMaxFileBytes);
         Assert.Contains("n=5999 ", Lines()[^1]);
     }
 
@@ -174,7 +174,9 @@ public sealed class DiagnosticLogTests : IDisposable
         Directory.CreateDirectory(_folder);
         for (int i = 1; i <= 6; i++)
         {
-            File.WriteAllText(Path.Combine(_folder, $"diagnostic-2026010{i}T000000000-1-0000.log"), new string('a', 900));
+            string archive = Path.Combine(_folder, $"diagnostic-2026010{i}T000000000-1-0000.log");
+            File.WriteAllText(archive, new string('a', 900));
+            File.SetLastWriteTimeUtc(archive, Moment.UtcDateTime.AddDays(-365 + i));
         }
 
         using var log = Open(maxFileBytes: 1000, maxTotalBytes: 4000);
@@ -185,33 +187,14 @@ public sealed class DiagnosticLogTests : IDisposable
         var names = Files().Select(Path.GetFileName).ToList();
         Assert.DoesNotContain("diagnostic-20260101T000000000-1-0000.log", names);
         Assert.Contains("diagnostic-20260106T000000000-1-0000.log", names);
-        Assert.Contains("diagnostic.log", names);
+        Assert.Contains(DiagnosticFileStore.ActiveName, names);
     }
 
     [UiFact]
     public async Task TwoWritersOnOneFolderLoseNothingAndNeverMixLines()
     {
-        // 상대가 파일을 잡고 있어 열지 못하면 정해진 횟수만 다시 시도하고 버리는 것이 로그의 약속이다.
-        // 이 시험은 그 횟수를 PC 속도에 맡기지 않고, 기다리는 쪽이 상대가 파일을 잡지 않은 때에만 다시 시도하게 한다.
-        // b는 a가 다 쓸 때까지 쉬고, a는 b가 쉬거나 다 쓸 때까지 쉰다. 서로를 기다리지 않으므로 멈추지 않는다.
-        // 30초는 시험이 멈추지 않게 하는 안전장치일 뿐이고, 정상일 때는 조건이 맞는 순간 바로 돌아온다.
-        var guard = TimeSpan.FromSeconds(30);
-        using var allQueued = new ManualResetEventSlim();
-        bool bResting = false;
-        DiagnosticLog? b = null;
-        using var a = Open(sleep: _ =>
-        {
-            allQueued.Wait(guard);
-            SpinWait.SpinUntil(() => Volatile.Read(ref bResting) || b!.Flush(TimeSpan.Zero), guard);
-        });
-        b = Open(sleep: _ =>
-        {
-            Volatile.Write(ref bResting, true);
-            allQueued.Wait(guard);
-            a.Flush(guard);
-            Volatile.Write(ref bResting, false);
-        });
-        using var disposeB = b;
+        using var a = Open();
+        using var b = Open();
         async Task Write(DiagnosticLog log, string who) => await Task.Run(() =>
         {
             for (int i = 0; i < 300; i++)
@@ -221,7 +204,6 @@ public sealed class DiagnosticLogTests : IDisposable
         });
 
         await Task.WhenAll(Write(a, "a"), Write(b, "b"));
-        allQueued.Set();
         Assert.True(a.Flush());
         Assert.True(b.Flush());
 
@@ -235,18 +217,22 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [UiFact]
-    public async Task TwoWritersWithRollingKeepIntactLinesOnly()
+    public async Task TwoWritersWithRollingLoseNothingBeforeRetention()
     {
-        using var a = Open(maxFileBytes: 1500, maxTotalBytes: 6000);
-        using var b = Open(maxFileBytes: 1500, maxTotalBytes: 6000);
+        using var a = Open(maxFileBytes: 1500, maxTotalBytes: 1_000_000);
+        using var b = Open(maxFileBytes: 1500, maxTotalBytes: 1_000_000);
         await Task.WhenAll(
-            Task.Run(() => { for (int i = 0; i < 300; i++) { a.Info("two", ("n", i)); } }),
-            Task.Run(() => { for (int i = 0; i < 300; i++) { b.Info("two", ("n", i)); } }));
+            Task.Run(() => { for (int i = 0; i < 300; i++) { a.Info("two", ("who", "a"), ("n", i)); } }),
+            Task.Run(() => { for (int i = 0; i < 300; i++) { b.Info("two", ("who", "b"), ("n", i)); } }));
         Assert.True(a.Flush());
         Assert.True(b.Flush());
 
-        Assert.NotEmpty(Lines());
-        Assert.All(Lines(), line => Assert.Matches(@"^\S+ INFO two pid=\d+ n=\d+$", line));
+        var lines = Lines();
+        Assert.True(Files().Count > 1);
+        Assert.All(Files(), path => Assert.InRange(new FileInfo(path).Length, 1, 1565));
+        Assert.Equal(600, lines.Count);
+        Assert.Equal(600, lines.Distinct().Count());
+        Assert.All(lines, line => Assert.Matches(@"^\S+ INFO two pid=\d+ who=[ab] n=\d+$", line));
     }
 
     [Fact]
@@ -257,7 +243,7 @@ public sealed class DiagnosticLogTests : IDisposable
         string blocker = Path.Combine(root, "blocker");
         File.WriteAllText(blocker, "a file where the folder should be");
 
-        using var log = new DiagnosticLog(Path.Combine(blocker, "logs"), now: () => Moment, sleep: _ => { });
+        using var log = new DiagnosticLog(Path.Combine(blocker, "logs"), now: () => Moment, retryDelay: () => 0);
         log.Info("lost");
         log.Error(new AppError("x.y"));
         log.Fatal("lost.too", new InvalidOperationException());
@@ -267,33 +253,21 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
-    public void ALogFileThatCannotBeOpenedIsIgnored()
+    public void ABlockedFileDropsTheBatchAndReportsItOnceWritingResumes()
     {
-        Directory.CreateDirectory(Path.Combine(_folder, "diagnostic.log")); // 같은 이름의 폴더라 파일로 열 수 없다.
+        string active = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(active);
         using var log = Open();
-
         log.Info("lost");
-
         Assert.True(log.Flush());
-    }
+        Assert.Empty(Lines());
 
-    [Fact]
-    public void AFileHeldByAnotherProgram_DropsTheBatchWithoutThrowing_AndWritesAgainOnceFree()
-    {
-        Directory.CreateDirectory(_folder);
-        string active = Path.Combine(_folder, "diagnostic.log");
-        using var log = Open();
-
-        using (new FileStream(active, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-        {
-            log.Info("lost");
-            Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
-        }
-
+        Directory.Delete(active);
         log.Info("kept");
         Assert.True(log.Flush());
 
-        Assert.Equal(["kept"], Lines().Select(line => line.Split(' ')[2]));
+        Assert.Equal(["kept", "log.dropped"], Lines().Select(line => line.Split(' ')[2]));
+        Assert.Contains(" queue=0 write=1", AllText());
     }
 
     [Fact]
@@ -793,81 +767,169 @@ public sealed class DiagnosticLogTests : IDisposable
     private sealed class HttpRequestExceptionForTest(string message) : Exception(message);
 
     [Fact]
-    public void ARenameThatFails_KeepsWritingToTheCurrentFile_AndLosesNothing()
+    public void ABlockedRollNeverAppendsToTheFullFile()
     {
         Directory.CreateDirectory(_folder);
-        // 고정한 시계가 만들 보관 파일 이름(번호 0000~0099)을 미리 만들어 두면 이름 바꾸기가 실패한다.
-        var taken = Enumerable.Range(0, 100)
-            .Select(n => Path.Combine(_folder, $"diagnostic-{Moment.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Environment.ProcessId}-{n:D4}.log"))
-            .ToList();
-        taken.ForEach(path => File.WriteAllText(path, "taken\n"));
-        using var log = Open(maxFileBytes: 500, maxTotalBytes: 1_000_000);
-
+        string legacy = Path.Combine(_folder, "diagnostic.log");
+        string active = Path.Combine(_folder, "diagnostic-v2.log");
+        File.WriteAllText(legacy, new string('x', 500));
+        File.WriteAllText(active, new string('x', 500));
+        Directory.CreateDirectory(Path.Combine(_folder, "diagnostic-v2_00000001.log"));
         for (int i = 0; i < 20; i++)
-        {
-            log.Info("seq", ("n", i));
-        }
+            Directory.CreateDirectory(Path.Combine(_folder, $"diagnostic-{Moment.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Environment.ProcessId}-{i:D4}.log"));
 
+        using var log = Open(maxFileBytes: 500, maxTotalBytes: 1_000_000);
+        for (int i = 0; i < 20; i++)
+            log.Info("seq", ("n", i));
         Assert.True(log.Flush());
 
-        Assert.All(taken, path => Assert.Equal("taken\n", File.ReadAllText(path)));
-        Assert.Equal(101, Files().Count); // 이름이 겹쳐 바꾸지 못했으므로 새 보관 파일은 없다.
-        var numbers = Lines().Where(line => line != "taken").Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
-        Assert.Equal(Enumerable.Range(0, 20), numbers.Order());
+        Assert.Equal(500, new FileInfo(legacy).Length);
+        Assert.Equal(500, new FileInfo(active).Length);
+    }
+
+    [Fact]
+    public void FloodKeepsFirstRecordAndSummarizesTheSameCodeWithoutDetails()
+    {
+        using var log = Open(maxFileBytes: 1000, maxTotalBytes: 4000);
+        log.Info("marker");
+        log.Error("test.flood", ("n", 0));
+        for (int i = 1; i <= 1000; i++)
+            log.Error("test.flood", ("n", i));
+        log.Error("test.other");
+        Assert.True(log.Flush());
+
+        Assert.Contains(" INFO marker ", AllText());
+        var repeated = Lines().Where(line => line.Contains(" ERROR test.flood ")).ToArray();
+        Assert.Equal(2, repeated.Length);
+        Assert.EndsWith(" n=0", repeated[0]);
+        Assert.EndsWith(" summary=\"1000회 반복\"", repeated[1]);
+        Assert.Contains(" ERROR test.other ", AllText());
+    }
+
+    [Fact]
+    public void RunningWriterPrunesExpiredLegacyLogsWithoutRolling()
+    {
+        using var log = Open();
+        log.Info("first");
+        Assert.True(log.Flush());
+        string archive = Path.Combine(_folder, "diagnostic-20250101T000000000-1-0000.log");
+        string current = Path.Combine(_folder, "diagnostic.log");
+        File.WriteAllText(archive, "old archive");
+        File.WriteAllText(current, "old active");
+        File.SetLastWriteTimeUtc(archive, Moment.UtcDateTime.AddDays(-366));
+        File.SetLastWriteTimeUtc(current, Moment.UtcDateTime.AddDays(-366));
+        string recent = Path.Combine(_folder, "diagnostic-20261201T000000000-1-0000.log");
+        File.WriteAllText(recent, "recent archive");
+        File.SetLastWriteTimeUtc(recent, Moment.UtcDateTime.AddDays(-23));
+        string other = Path.Combine(_folder, "diagnostic-not-ours.log");
+        File.WriteAllText(other, "unrelated");
+        File.SetLastWriteTimeUtc(other, Moment.UtcDateTime.AddDays(-366));
+
+        log.Info("second");
+        Assert.True(log.Flush());
+
+        Assert.False(File.Exists(archive));
+        Assert.False(File.Exists(current));
+        Assert.Equal("recent archive", File.ReadAllText(recent));
+        Assert.Equal("unrelated", File.ReadAllText(other));
+        Assert.Contains(" INFO second ", AllText());
     }
 
     [Fact]
     public void WhenTheWriterIsStuck_OnlyTheNewestLinesBeyondTheCapAreDropped()
     {
-        Directory.CreateDirectory(_folder);
-        var entered = new ManualResetEventSlim();
-        var release = new ManualResetEventSlim();
-        using var log = Open(sleep: _ =>
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var log = Open(retryDelay: () =>
         {
             entered.Set();
-            release.Wait();
+            release.Wait(TimeSpan.FromSeconds(30));
+            return 0;
         });
-
-        using (new FileStream(Path.Combine(_folder, "diagnostic.log"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        try
         {
             log.Info("stuck");
-            Assert.True(entered.Wait(TimeSpan.FromSeconds(30))); // 쓰기 스레드가 첫 줄을 쓰지 못해 기다리는 중
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
             for (int i = 0; i < 2500; i++)
-            {
                 log.Info("queued", ("n", i));
-            }
+        }
+        finally
+        {
+            Directory.Delete(blocked);
+            release.Set();
         }
 
-        release.Set(); // 파일을 놓은 뒤에 풀어야 한다. 먼저 풀면 기다림 없는 재시도가 파일을 놓기 전에 끝나 줄이 버려질 수 있다.
         Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
 
         var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
         Assert.Equal(Enumerable.Range(0, 2000), numbers);
+        Assert.Contains(" WARN log.dropped ", AllText());
+        Assert.Contains(" queue=500 ", AllText());
     }
 
     [Fact]
-    public void ARetryThatSucceeds_WritesEachLineOnce()
+    public void RetryWritesEachLineOnceAfterTheFileBecomesAvailable()
     {
-        Directory.CreateDirectory(_folder);
-        var held = new FileStream(Path.Combine(_folder, "diagnostic.log"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        int sleeps = 0;
-        using var log = Open(sleep: _ =>
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        int failures = 0;
+        using var log = Open(retryDelay: () =>
         {
-            if (sleeps++ == 2)
-            {
-                held.Dispose(); // 세 번 기다린 뒤 풀린다.
-            }
+            if (++failures == 3)
+                Directory.Delete(blocked);
+            return 0;
         });
 
         for (int i = 0; i < 5; i++)
-        {
             log.Info("seq", ("n", i));
-        }
-
         Assert.True(log.Flush());
 
-        Assert.Equal(3, sleeps);
+        Assert.Equal(3, failures);
         Assert.Equal(["0", "1", "2", "3", "4"], Lines().Select(line => Regex.Match(line, @" n=(\d+)").Groups[1].Value));
+    }
+
+    [Fact]
+    public void FailedDeleteIsReportedWithoutAPathAndRetried()
+    {
+        Directory.CreateDirectory(_folder);
+        string archive = Path.Combine(_folder, "diagnostic-20250101T000000000-1-0000.log");
+        File.WriteAllText(archive, "old archive");
+        File.SetLastWriteTimeUtc(archive, Moment.UtcDateTime.AddDays(-366));
+        using var log = Open(delete: path =>
+        {
+            if (File.Exists(Path.Combine(_folder, "locked")))
+                throw new UnauthorizedAccessException(path);
+            File.Delete(path);
+        });
+        string blocker = Path.Combine(_folder, "locked");
+        File.WriteAllText(blocker, "");
+
+        log.Info("first");
+        Assert.True(log.Flush());
+        Assert.True(File.Exists(archive));
+        Assert.Contains(" WARN log.prune-failed ", AllText());
+        Assert.Contains(" count=1", AllText());
+        Assert.DoesNotContain(_folder, AllText());
+
+        File.Delete(blocker);
+        log.Info("second");
+        Assert.True(log.Flush());
+        Assert.False(File.Exists(archive));
+    }
+
+    [Fact]
+    public void IdleWriterPrunesLogsEvenWithoutNewEvents()
+    {
+        using var log = Open(maintenanceMs: 20);
+        log.Info("first");
+        Assert.True(log.Flush());
+        string archive = Path.Combine(_folder, "diagnostic-20250101T000000000-1-0000.log");
+        File.WriteAllText(archive, "old archive");
+        File.SetLastWriteTimeUtc(archive, Moment.UtcDateTime.AddDays(-366));
+        Assert.True(SpinWait.SpinUntil(() => !File.Exists(archive), TimeSpan.FromSeconds(5)));
+        Assert.Single(Lines());
     }
 
     [Theory]

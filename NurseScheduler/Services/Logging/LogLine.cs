@@ -44,7 +44,7 @@ internal static class LogLine
     }
 
     /// <summary>사건 이름과 키. 영문, 숫자, 점, 줄표, 밑줄만 남기고 나머지는 밑줄로 바꾼다.</summary>
-    private static string Token(string text)
+    internal static string Token(string text)
     {
         if (string.IsNullOrEmpty(text))
         {
