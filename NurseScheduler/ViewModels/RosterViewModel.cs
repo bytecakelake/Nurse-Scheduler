@@ -317,10 +317,6 @@ public partial class RosterViewModel : ViewModelBase
     [ObservableProperty]
     private FairnessEffort? _oneTimeFairness;
 
-    /// <summary>이번에 만들 때만 휴무 기준 완화를 켰는지(생성하기 대화상자의 선택). 만들기를 시작하면 끄므로 다음 만들기는 꺼진 채로 시작하고 저장된 설정은 바뀌지 않는다.</summary>
-    [ObservableProperty]
-    private bool _oneTimeRelax;
-
     [ObservableProperty]
     private int _randomSeed = CreateSeed();
 
