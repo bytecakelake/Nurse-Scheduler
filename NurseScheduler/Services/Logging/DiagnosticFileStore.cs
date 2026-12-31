@@ -95,6 +95,7 @@ internal sealed partial class DiagnosticFileStore(
         string file = Path.Combine(_folder, ActiveName);
         var target = new CappedAtomicFileTarget(maxFileBytes)
         {
+            Name = "diagnostic-file",
             FileName = Layout.FromMethod(_ => file),
             Layout = Layout.FromMethod(e => e.Message),
             LineEnding = LineEndingMode.None, // LogLine이 LF를 붙입니다.
@@ -106,6 +107,8 @@ internal sealed partial class DiagnosticFileStore(
         sink = new RetryingTargetWrapper(target, retryCount: 4, retryDelayMilliseconds: 200);
         if (retryDelay is not null)
             sink.RetryDelayMilliseconds = Layout<int>.FromMethod(_ => retryDelay());
+        // AOT에서는 래퍼의 하위 대상을 리플렉션으로 찾지 못할 수 있으므로 두 대상을 모두 등록합니다.
+        config.AddTarget(target);
         config.AddRuleForAllLevels(sink);
         return new LogFactory { AutoShutdown = false, ThrowConfigExceptions = true, Configuration = config };
     }
