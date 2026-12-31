@@ -128,7 +128,7 @@ public class VariableTeamsTests
         var request = Request(3, 5);
         var assignments = request.StaffMembers.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, request.StaffMembers, assignments, null, request.LeaderNightDelegates, null, Teams(4));
+        var warnings = RosterValidator.ValidateRoster(Year, Month, request.StaffMembers, assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, Teams(4));
 
         var fourth = warnings.Where(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("응급실")).ToList();
         Assert.Equal(28, fourth.Count);
@@ -153,7 +153,7 @@ public class VariableTeamsTests
         assignments[newbieA][11] = "D";
         assignments[newbieB][11] = "E"; // 다른 근무라 문제없다.
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, request.Teams);
 
         var found = warnings.Where(w => w.RuleName == "서로 다른 팀 신규 간호사 같은 근무 금지").ToList();
         var violation = Assert.Single(found);
@@ -175,7 +175,7 @@ public class VariableTeamsTests
             assignments[newbie.Id][10] = "D";
         }
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, request.Teams);
 
         Assert.DoesNotContain(warnings, w => w.RuleName == "서로 다른 팀 신규 간호사 같은 근무 금지"); // 같은 팀의 둘은 팀 인원 규칙이 따로 알린다.
         Assert.Contains(warnings, w => w.Day == 10 && w.Message.Contains("내과") && w.Message.Contains("낮 2명"));
@@ -193,7 +193,7 @@ public class VariableTeamsTests
             assignments[s.Id][1] = "D";
         }
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, request.Teams);
 
         var day1 = warnings.Where(w => w.RuleName == "팀 일일 근무 인원" && w.Day == 1).Select(w => w.Message).ToList();
         Assert.Equal(3, day1.Count);
@@ -213,7 +213,7 @@ public class VariableTeamsTests
             assignments[staff.Where(s => s.TeamId == 1).ElementAt(i).Id][1] = day1[i];
         }
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, null, request.LeaderNightDelegates, null, request.Teams);
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, request.Teams);
 
         Assert.Contains(warnings, w => w.Day == 1 && w.Message.Contains("내과") && w.Message.Contains("낮 2명, 저녁 1명, 밤 1명"));
     }
@@ -251,7 +251,7 @@ public class VariableTeamsTests
         var staff = Staff(3, 5);
         var assignments = staff.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
 
-        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments);
+        var warnings = RosterValidator.ValidateRoster(Year, Month, staff, assignments, RosterRuleSet.Current);
 
         // 목록이 없으면 직원이 가리키는 번호로 팀을 만들고 이름은 "{번호}팀"이다. 모든 날 모든 팀이 비어 있다.
         Assert.Equal(28, warnings.Count(w => w.RuleName == "팀 일일 근무 인원" && w.Message.Contains("1팀")));

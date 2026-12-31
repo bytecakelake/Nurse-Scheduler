@@ -179,7 +179,7 @@ internal static class TestRosters
             var status = solver.Solve(built.Model);
             Assert.True(status is CpSolverStatus.Feasible or CpSolverStatus.Optimal, status.ToString());
             var assignments = built.ExtractAssignments(v => solver.BooleanValue(v));
-            Assert.DoesNotContain(RosterValidator.ValidateRoster(2026, month, staff, assignments, [], request.LeaderNightDelegates, new Dictionary<uint, PreviousMonthCarryover>()), w => w.IsHardViolation);
+            Assert.DoesNotContain(RosterValidator.ValidateRoster(2026, month, staff, assignments, RosterRuleSet.Current, [], request.LeaderNightDelegates, new Dictionary<uint, PreviousMonthCarryover>()), w => w.IsHardViolation);
             return new ScheduleResult { Year = 2026, Month = month, IsFeasible = true, Assignments = assignments, StopReason = ScheduleStopReason.Balanced };
         }
         finally

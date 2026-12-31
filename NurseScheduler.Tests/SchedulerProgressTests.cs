@@ -34,7 +34,7 @@ public class SchedulerProgressTests
 
     private static List<ValidationWarning> Validate(ScheduleRequest request, Dictionary<uint, Dictionary<int, string>> assignments) =>
         RosterValidator.ValidateRoster(
-            request.Year, request.Month, request.StaffMembers, assignments,
+            request.Year, request.Month, request.StaffMembers, assignments, RosterRuleSet.Current,
             request.WantedRequests, request.LeaderNightDelegates, request.Carryover);
 
     [Fact]

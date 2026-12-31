@@ -211,11 +211,11 @@ public class CpSatSchedulerEngine
             request.Month,
             request.WorkingStaff,
             result.Assignments,
+            RosterRuleSet.Current,
             request.WantedRequests,
             request.LeaderNightDelegates,
             request.Carryover,
-            request.Teams,
-            rules: RosterRuleSet.Current);
+            request.Teams);
         var violations = warnings.Where(w => w.IsHardViolation).ToList();
         if (violations.Count > 0)
         {

@@ -253,7 +253,7 @@ public class RosterInfoTests : IDisposable
         var (staff, roster) = Base();
         roster[1][8] = ShiftCodes.Evening;
         var wanted = new[] { new WantedOffEntity { StaffMemberId = 1, Year = Year, Month = Month, Day = 8 } };
-        var warning = Assert.Single(RosterValidator.ValidateRoster(Year, Month, staff, roster, wanted, teamList: Teams), w => w.RuleName == RosterValidator.WantedOffRule);
+        var warning = Assert.Single(RosterValidator.ValidateRoster(Year, Month, staff, roster, RosterRuleSet.Current, wanted, teamList: Teams), w => w.RuleName == RosterValidator.WantedOffRule);
         Assert.True(warning.IsHardViolation);
 
         Assert.Single(Find(staff, roster, wanted, [warning], InfoFor(staff)));

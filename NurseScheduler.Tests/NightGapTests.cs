@@ -32,7 +32,7 @@ public class NightGapTests
         }
 
         var wanted = (wantedDays ?? []).Select(d => new WantedOffEntity { StaffMemberId = 1, Year = Year, Month = 7, Day = d }).ToList();
-        return RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, wanted,
+        return RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current, wanted,
                 new HashSet<uint> { 1 }, carry is null ? null : new Dictionary<uint, PreviousMonthCarryover> { [1] = carry })
             .Where(w => w.RuleName is RosterValidator.NightGapRule or RosterValidator.CarryoverNightGapRule)
             .ToList();
@@ -101,7 +101,7 @@ public class NightGapTests
         days[2] = ShiftCodes.Night;
         var staff = new StaffMemberEntity { Id = 1, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 };
 
-        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days },
+        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current,
             null, new HashSet<uint> { 1 }, new Dictionary<uint, PreviousMonthCarryover> { [1] = carry });
 
         var warning = Assert.Single(warnings, w => w.RuleName == RosterValidator.CarryoverNightGapRule);
@@ -120,7 +120,7 @@ public class NightGapTests
         days[1] = ShiftCodes.Day;
         days[2] = ShiftCodes.Night;
         var staff = new StaffMemberEntity { Id = 1, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 };
-        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days },
+        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current,
             null, new HashSet<uint> { 1 }, new Dictionary<uint, PreviousMonthCarryover> { [1] = carry });
         Assert.DoesNotContain(warnings, w => w.RuleName is RosterValidator.CarryoverNightGapRule or RosterValidator.NightGapRule);
     }
@@ -134,7 +134,7 @@ public class NightGapTests
         days[3] = ShiftCodes.Night;
         var staff = new StaffMemberEntity { Id = 1, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 };
 
-        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days },
+        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current,
             null, new HashSet<uint> { 1 }, new Dictionary<uint, PreviousMonthCarryover> { [1] = carry });
 
         Assert.Equal(3, Assert.Single(warnings, w => w.RuleName == RosterValidator.CarryoverNightGapRule).Day);
@@ -148,7 +148,7 @@ public class NightGapTests
         days[1] = ShiftCodes.Night; // 3일 연속 중 마지막
         var staff = new StaffMemberEntity { Id = 1, Name = "이일반", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4 };
 
-        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days },
+        var warnings = RosterValidator.ValidateRoster(Year, 7, [staff], new Dictionary<uint, Dictionary<int, string>> { [1] = days }, RosterRuleSet.Current,
             null, new HashSet<uint> { 1 }, new Dictionary<uint, PreviousMonthCarryover> { [1] = carry });
 
         Assert.DoesNotContain(warnings, w => w.RuleName is RosterValidator.CarryoverNightGapRule or RosterValidator.NightGapRule);

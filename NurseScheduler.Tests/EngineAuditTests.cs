@@ -137,7 +137,8 @@ public class EngineAuditTests
                 new Dictionary<uint, Dictionary<int, string>>
                 {
                     [2] = Enumerable.Range(1, 31).ToDictionary(d => d, d => d <= workDays ? "D" : "OFF"),
-                }, carryover: carry)
+                },
+                RosterRuleSet.Current, carryover: carry)
             .Where(w => w.RuleName == "최대 연속 근무일")
             .Select(w => (int?)w.Day)
             .ToList();
@@ -451,7 +452,7 @@ public class EngineAuditTests
         var staff = new List<StaffMemberEntity> { new() { Id = 2, Name = "이일반" } };
         var assignments = new Dictionary<uint, Dictionary<int, string>> { [2] = new() { [1] = "N", [2] = "N" } };
 
-        List<int?> WarnedDays(params string[] lastDays) => RosterValidator.ValidateRoster(2026, 7, staff, assignments,
+        List<int?> WarnedDays(params string[] lastDays) => RosterValidator.ValidateRoster(2026, 7, staff, assignments, RosterRuleSet.Current,
                 carryover: new Dictionary<uint, PreviousMonthCarryover> { [2] = CarryoverCalculator.Calculate(2, Month(lastDays), 30) })
             .Where(w => w.RuleName == "밤 근무 3일 연속까지")
             .Select(w => w.Day)

@@ -74,8 +74,8 @@ public class RosterRuleSetTests : IDisposable
         staff.Single(s => s.Id == 4).TenureMonths = 10;
         roster[4][20] = ShiftCodes.Night;
 
-        var current = RosterValidator.ValidateRoster(Year, Month, staff, roster, savedRoster: true, rules: RosterRuleSet.Current);
-        var legacy = RosterValidator.ValidateRoster(Year, Month, staff, roster, savedRoster: true, rules: RosterRuleSet.Legacy);
+        var current = RosterValidator.ValidateRoster(Year, Month, staff, roster, RosterRuleSet.Current, savedRoster: true);
+        var legacy = RosterValidator.ValidateRoster(Year, Month, staff, roster, RosterRuleSet.Legacy, savedRoster: true);
 
         foreach (string rule in new[] { RosterValidator.NightGapRule, RosterValidator.NightCapRule, RosterValidator.TenureOrderRule })
         {

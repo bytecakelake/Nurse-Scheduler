@@ -992,7 +992,7 @@ public class AutoSaveTests : IDisposable
         var worker = Cells(candidate).First(c => c.Day == 1 && ShiftCodes.IsWorking(c.Code)).Staff;
         other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = Enumerable.Range(27, 4).ToDictionary(d => d, _ => ShiftCodes.Day) });
         var request = gen.LastRequest!;
-        Assert.Contains(RosterValidator.ValidateRoster(Year, Month, request.StaffMembers, candidate.Assignments,
+        Assert.Contains(RosterValidator.ValidateRoster(Year, Month, request.StaffMembers, candidate.Assignments, RosterRuleSet.Current,
             request.WantedRequests, request.LeaderNightDelegates, other.GetCarryover(Year, Month, request.StaffMembers), request.Teams),
             w => w.IsHardViolation && w.StaffMemberId == worker);
         if (retry) ((SaveFailedDialogViewModel)vm.Dialog.Current!).Buttons[1].Invoke(); else gen.Let();

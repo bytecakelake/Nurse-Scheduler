@@ -257,12 +257,12 @@ public class NightTenureTests
     }
 
     private static List<ValidationWarning> Validate(List<StaffMemberEntity> staff, Dictionary<uint, Dictionary<int, string>> roster, IReadOnlySet<uint>? delegates) =>
-        RosterValidator.ValidateRoster(2026, 6, staff, roster, [], delegates, null,
+        RosterValidator.ValidateRoster(2026, 6, staff, roster, RosterRuleSet.Current, [], delegates, null,
             [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }]);
 
     /// <summary>저장했거나 가져온 근무표의 검사. 앱과 CLI처럼 리더가 아닌 모든 직원을 밤 근무 허용 범위로 넘긴다.</summary>
     private static List<ValidationWarning> SavedValidate(List<StaffMemberEntity> staff, Dictionary<uint, Dictionary<int, string>> roster) =>
-        RosterValidator.ValidateRoster(2026, 6, staff, roster, [], staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(), null,
+        RosterValidator.ValidateRoster(2026, 6, staff, roster, RosterRuleSet.Current, [], staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(), null,
             [new TeamEntity { Id = 1, Name = "1팀" }, new TeamEntity { Id = 2, Name = "2팀" }], savedRoster: true);
 
     [Fact]

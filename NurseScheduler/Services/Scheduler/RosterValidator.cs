@@ -34,12 +34,12 @@ public static class RosterValidator
         int month,
         IReadOnlyList<StaffMemberEntity> allStaff,
         IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
+        RosterRuleSet rules,
         IReadOnlyList<WantedOffEntity>? wantedRequests = null,
         IReadOnlySet<uint>? leaderNightDelegates = null,
         IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null,
         IReadOnlyList<TeamEntity>? teamList = null,
-        bool savedRoster = false,
-        RosterRuleSet rules = RosterRuleSet.Current)
+        bool savedRoster = false)
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);

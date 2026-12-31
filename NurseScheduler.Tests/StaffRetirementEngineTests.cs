@@ -317,7 +317,7 @@ public class StaffRetirementEngineTests
         Member(staff, 4).LastWorkMonth = 202602; // 2월까지 일했다.
         Member(staff, 5).LastWorkMonth = 202612; // 멀리 뒤의 달까지.
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, roster, [], delegates);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, roster, RosterRuleSet.Current, [], delegates);
 
         Assert.Empty(warnings);
     }
@@ -328,7 +328,7 @@ public class StaffRetirementEngineTests
         var (staff, roster, delegates) = FebruaryRoster();
         Member(staff, 4).LastWorkMonth = 202601; // 퇴사를 나중에 1월까지로 입력했다.
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, roster, [], delegates);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, roster, RosterRuleSet.Current, [], delegates);
 
         var warning = Assert.Single(warnings); // 그 직원의 줄도 근무표에 남아 있으므로 팀 인원 같은 다른 위반이 가짜로 생기지 않는다.
         Assert.Equal(4u, warning.StaffMemberId);
@@ -348,7 +348,7 @@ public class StaffRetirementEngineTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
         Assert.True(result.IsFeasible, result.ErrorMessage);
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, [], request.LeaderNightDelegates);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, RosterRuleSet.Current, [], request.LeaderNightDelegates);
 
         Assert.Empty(warnings);
     }

@@ -607,13 +607,13 @@ public partial class RosterViewModel : ViewModelBase
             ShownMonth,
             shownStaff,
             assignments,
+            // 저장된 근무표는 저장된 정보가 정한 규칙으로, 방금 만든 근무표는 지금 규칙으로 검사한다.
+            nightWorkers is not null ? RosterRuleSet.Current : rules ?? RosterRuleSets.For(_databaseService.GetSavedRosterInfo(ShownYear, ShownMonth)),
             wanted,
             delegates,
             carryover,
             Teams,
-            savedRoster: nightWorkers is null,
-            // 저장된 근무표는 저장된 정보가 정한 규칙으로, 방금 만든 근무표는 지금 규칙으로 검사한다.
-            rules: nightWorkers is not null ? RosterRuleSet.Current : rules ?? RosterRuleSets.For(_databaseService.GetSavedRosterInfo(ShownYear, ShownMonth))
+            savedRoster: nightWorkers is null
         );
 
         ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);

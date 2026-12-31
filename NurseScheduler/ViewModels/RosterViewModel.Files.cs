@@ -523,12 +523,12 @@ public partial class RosterViewModel
             month,
             rows,
             assignments,
+            RosterRuleSet.Current, // 불러온 근무표는 2.1.0 이후의 근무표다.
             wantedOffs,
             rows.Where(member => member.Role != NurseRole.Leader).Select(member => member.Id).ToHashSet(),
             _databaseService.GetCarryover(year, month, rows),
             Teams,
-            savedRoster: true, // 저장된 근무표처럼 추가 밤 근무자 선택을 모르므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견준다.
-            rules: RosterRuleSet.Current); // 불러온 근무표는 2.1.0 이후의 근무표다.
+            savedRoster: true); // 저장된 근무표처럼 추가 밤 근무자 선택을 모르므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견준다.
         return RosterIssueFinder.Find(year, month, allStaff, teams, assignments, wantedOffs, warnings, null).Count;
     }
 

@@ -153,7 +153,7 @@ public class TeamDeletionEngineTests
         var thirdNight = staff.Where(s => s.TeamId == 3).First(s => result.Assignments[s.Id][5] == "N");
         result.Assignments[thirdNight.Id][5] = "OFF";
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, null, null, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, RosterRuleSet.Current, null, null, null, teams);
 
         var broken = Assert.Single(warnings, w => w.RuleName == "팀 일일 근무 인원");
         Assert.Equal(5, broken.Day);
@@ -260,7 +260,7 @@ public class TeamDeletionEngineTests
         assignments[staff.First(s => s.TeamId == 3).Id][1] = "D";
         assignments[staff.First(s => s.TeamId == 4).Id][1] = "D";
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, RosterRuleSet.Current, null, null, null, teams);
 
         var deletedTeamDay = warnings.Where(w => w.RuleName == "팀 일일 근무 인원" && w.Day == 1).Select(w => w.Message).ToList();
         Assert.Contains(deletedTeamDay, m => m.Contains("1일 소아과(삭제한 팀) 근무 인원"));
@@ -281,7 +281,7 @@ public class TeamDeletionEngineTests
         assignments[staff.First(s => s.TeamId == 3 && s.Role == NurseRole.Newbie).Id][1] = "D";
         assignments[staff.First(s => s.TeamId == 4 && s.Role == NurseRole.Newbie).Id][1] = "D";
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, RosterRuleSet.Current, null, null, null, teams);
 
         var message = Assert.Single(warnings, w => w.RuleName == "서로 다른 팀 신규 간호사 같은 근무 금지").Message;
         Assert.Contains("소아과(삭제한 팀) '", message);
@@ -442,7 +442,7 @@ public class TeamDeletionEngineTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
         Assert.True(result.IsFeasible, result.ErrorMessage);
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, null, request.LeaderNightDelegates, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates, null, teams);
 
         Assert.DoesNotContain(warnings, w => w.IsHardViolation);
         Assert.Equal(15, result.Assignments.Count);
@@ -455,7 +455,7 @@ public class TeamDeletionEngineTests
         var teams = new[] { Team(1), Team(2), Team(3, deleted: true) };
         var assignments = staff.ToDictionary(s => s.Id, s => Enumerable.Range(1, 28).ToDictionary(d => d, _ => "OFF"));
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, null, null, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, assignments, RosterRuleSet.Current, null, null, null, teams);
 
         Assert.Equal(5, warnings.Count(w => w.RuleName == "퇴사한 직원"));
         // 모두 쉬는 근무표라 남은 줄의 팀까지 세 팀 모두 날마다 인원이 모자란다.
@@ -481,7 +481,7 @@ public class TeamDeletionEngineTests
         var fourthDay = staff.Where(s => s.TeamId == 4).First(s => result.Assignments[s.Id][5] == "D");
         result.Assignments[fourthDay.Id][5] = "OFF";
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, null, null, null, teams);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, RosterRuleSet.Current, null, null, null, teams);
 
         var broken = Assert.Single(warnings, w => w.RuleName == "팀 일일 근무 인원");
         Assert.Equal(5, broken.Day);
@@ -496,7 +496,7 @@ public class TeamDeletionEngineTests
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
         Assert.True(result.IsFeasible, result.ErrorMessage);
 
-        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, null, request.LeaderNightDelegates);
+        var warnings = RosterValidator.ValidateRoster(2026, 2, staff, result.Assignments, RosterRuleSet.Current, null, request.LeaderNightDelegates);
 
         Assert.DoesNotContain(warnings, w => w.IsHardViolation);
     }
