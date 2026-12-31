@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -174,6 +175,48 @@ public class PendingFlowReloadTests : IDisposable
         Assert.NotEqual(before, _db.GetRosterRevision(Year, Month)); // 파일 선택 창을 연 달에 저장했다.
         AssertShowsTheSelectedMonth(vm, Month);
         Assert.False(vm.IsBusy);
+    }
+
+    /// <summary>그 달의 희망 휴무를 처음 읽은 직후에 한 번, 정해 둔 변경(다른 앱이 신청한 것과 같다)을 끼워 넣는 저장소.</summary>
+    private sealed class ChangingDatabase(string path) : DatabaseService(path)
+    {
+        public Action? AfterFirstWantedOffRead { get; set; }
+
+        public override List<WantedOffEntity> GetWantedOffs(int year, int month)
+        {
+            var read = base.GetWantedOffs(year, month);
+            var change = AfterFirstWantedOffRead;
+            AfterFirstWantedOffRead = null;
+            change?.Invoke();
+            return read;
+        }
+    }
+
+    [UiFact]
+    public void WantedOffAddedWhileTheMonthIsBeingRead_TheGridCountAndDeferredReloadUseOneSnapshot()
+    {
+        using var db = new ChangingDatabase(Path.Combine(_directory, "changing.db"));
+        TestRosters.AddStaffTo(db);
+        var first = db.GetAllStaff()[0];
+        db.ReplaceSavedSchedule(Year, Month, new() { [first.Id] = new() { [1] = ShiftCodes.Day } }); // 5일은 휴무다.
+        var vm = new RosterViewModel(db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        db.AfterFirstWantedOffRead = () => db.SetWantedOff(first.Id, Year, Month, 5);
+
+        vm.LoadStaffAndSetupMonth();
+
+        // 한 번 읽은 희망 휴무로 칸과 건수를 채운다. 칸이 휴무인데 건수만 1건이면 안 된다.
+        string shown = vm.RosterRows.Single(r => r.Staff.Id == first.Id).Cells[4].ShiftCode;
+        Assert.Equal(vm.WantedOffCount, vm.RosterRows.SelectMany(r => r.Cells).Count(c => c.ShiftCode == ShiftCodes.WantedOff));
+
+        // 대화상자가 떠 있는 동안 미룬 다시 불러오기는, 화면을 채운 뒤 바뀐 희망 휴무를 알아차리고 다시 불러온다.
+        var notice = new NoticeDialogViewModel("확인해 주세요", "시험");
+        vm.Dialog.Show(notice);
+        vm.LoadStaffAndSetupMonth();
+        Assert.Equal(shown, vm.RosterRows.Single(r => r.Staff.Id == first.Id).Cells[4].ShiftCode);
+        vm.Dialog.Close(notice);
+
+        Assert.Equal(ShiftCodes.WantedOff, vm.RosterRows.Single(r => r.Staff.Id == first.Id).Cells[4].ShiftCode);
+        Assert.Equal(1, vm.WantedOffCount);
     }
 
     [UiFact]

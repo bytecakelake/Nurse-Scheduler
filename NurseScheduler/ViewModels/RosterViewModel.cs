@@ -543,10 +543,13 @@ public partial class RosterViewModel : ViewModelBase
         RefreshPanel();
     }
 
+    // 희망 휴무는 한 번만 읽어 칸(W), 규칙 검사, 옆 창, 희망 휴무 건수, 미룬 다시 불러오기의 비교에 모두 쓴다.
+    // 따로 읽으면 그사이 다른 곳에서 바뀐 신청이 건수에만 들어가고 칸에는 없으며, 미룬 다시 불러오기도 바뀌지 않았다고 본다.
     private void ReadSavedSchedule()
     {
         Grid.ClearSpot();
         var saved = _databaseService.GetSavedSchedule(SelectedYear, SelectedMonth);
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
         if (saved.Count > 0)
         {
             var assignments = saved
@@ -554,7 +557,7 @@ public partial class RosterViewModel : ViewModelBase
                 .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Day, c => c.ShiftCode));
 
             // 저장된 근무표는 직원 정보를 보고 정한 추가 밤 근무자 선택과 상관없이 검사한다.
-            DisplaySchedule(assignments, SelectedYear, SelectedMonth);
+            DisplaySchedule(assignments, SelectedYear, SelectedMonth, wanted: wanted);
         }
         else
         {
@@ -562,11 +565,10 @@ public partial class RosterViewModel : ViewModelBase
             ShownRelaxation = RosterRelaxation.None;
             RosterRows = [];
             ValidationWarnings.Clear();
+            _shownWantedOffs = wanted;
             RefreshPanel();
         }
 
-        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
-        _shownWantedOffs = wanted;
         WantedOffCount = wanted.Count;
     }
 
@@ -620,11 +622,13 @@ public partial class RosterViewModel : ViewModelBase
     // rules는 저장하기 전에 보이는 근무표(불러온 파일)의 규칙 모음이다. 저장된 근무표는 저장된 정보가 정한다.
     // 저장하거나 가져온 근무표에는 선택이 없으므로(null) 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 검사한다.
     // relaxation은 방금 만든 근무표가 쓴 휴무 기준 완화다. 주지 않으면 저장된 정보의 완화 기록을 쓴다.
-    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null, RosterRuleSet? rules = null, RosterRelaxation? relaxation = null)
+    // wanted는 이미 읽은 그 달의 희망 휴무다. 주지 않으면 여기서 한 번 읽는다. 칸, 규칙 검사, 옆 창이 모두 이 목록을 쓴다.
+    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null, RosterRuleSet? rules = null,
+        RosterRelaxation? relaxation = null, List<WantedOffEntity>? wanted = null)
     {
         ShowMonth(year, month);
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
-        var wanted = _databaseService.GetWantedOffs(ShownYear, ShownMonth);
+        wanted ??= _databaseService.GetWantedOffs(ShownYear, ShownMonth);
         _shownWantedOffs = wanted;
         var wantedDays = wanted
             .Select(item => (item.StaffMemberId, item.Day))
@@ -766,7 +770,7 @@ public partial class RosterViewModel : ViewModelBase
             var assignments = CurrentAssignments();
             var info = _databaseService.GetSavedRosterInfo(ShownYear, ShownMonth);
             var issues = RosterIssueFinder.Find(
-                ShownYear, ShownMonth, StaffList, MonthTeams(ShownYear, ShownMonth), assignments, _databaseService.GetWantedOffs(ShownYear, ShownMonth), ValidationWarnings, info);
+                ShownYear, ShownMonth, StaffList, MonthTeams(ShownYear, ShownMonth), assignments, _shownWantedOffs, ValidationWarnings, info);
             int spread = RosterIssueFinder.MaxSpread(ShownYear, ShownMonth, RosterRows.Select(r => r.Staff).ToList(), MonthTeams(ShownYear, ShownMonth), assignments);
             string relaxationText = info is { Relaxation.IsNone: false }
                 ? RelaxationTexts.Summary(ShownMonth, info.Relaxation, NameOfStaff)
