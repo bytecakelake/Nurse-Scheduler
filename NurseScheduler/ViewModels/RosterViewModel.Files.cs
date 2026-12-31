@@ -187,16 +187,31 @@ public partial class RosterViewModel
 
     // ---- 불러오기 -----------------------------------------------------------------------------------------------
 
-    /// <summary>파일 메뉴의 불러오기. 파일을 고르면 읽고, 읽은 내용을 보이는 대화상자를 띄운다.</summary>
+    /// <summary>
+    /// 파일 메뉴의 불러오기. 파일을 고르면 읽고, 읽은 내용을 보이는 대화상자를 띄운다. 저장할 달은 파일 선택 창을 열 때 고른 달이고,
+    /// 파일을 고르는 동안에도 작업 중이라 달 이동, 생성하기, 다른 불러오기를 할 수 없다.
+    /// </summary>
     [RelayCommand]
     private async Task ShowImportAsync()
     {
-        if (!CanImport || PickImportFile is null || await PickImportFile() is not { } path)
+        if (!CanImport || PickImportFile is null)
         {
             return;
         }
 
-        await ImportFromExcelCommand.ExecuteAsync(path);
+        IsInFlow = true;
+        try
+        {
+            if (await PickImportFile() is { } path)
+            {
+                await RunImportAsync(path, SelectedYear, SelectedMonth);
+            }
+        }
+        finally
+        {
+            IsInFlow = false;
+            ReloadDeferred();
+        }
     }
 
     public Task ImportScheduleFromExcel(string sourcePath) => ImportFromExcelCommand.ExecuteAsync(sourcePath);

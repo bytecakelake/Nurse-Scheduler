@@ -146,6 +146,37 @@ public class PendingFlowReloadTests : IDisposable
     }
 
     [UiFact]
+    public async Task ImportPickerPending_MonthStepIsBlocked_AndTheFileIsSavedToTheMonthThePickerOpenedFor()
+    {
+        _db.ReplaceSavedSchedule(Year, Month, new() { [_db.GetAllStaff()[0].Id] = new() { [1] = ShiftCodes.Day } });
+        var before = _db.GetRosterRevision(Year, Month);
+        var vm = new RosterViewModel(_db, new ControlledGenerator().Generate) { SelectedYear = Year, SelectedMonth = Month };
+        vm.LoadStaffAndSetupMonth();
+        var picker = new TaskCompletionSource<string?>();
+        vm.PickImportFile = () => picker.Task;
+        string path = Path.Combine(_directory, "may.xlsx");
+        new RosterExcelService().ExportScheduleToExcel(path, Year, Month, _db.GetAllStaff(), TestRosters.Solved(Month).Assignments);
+
+        var flow = vm.ShowImportCommand.ExecuteAsync(null);
+        Assert.True(vm.IsBusy); // 파일 선택 창이 떠 있는 동안에도 작업 중이다.
+        Assert.False(vm.StepMonthCommand.CanExecute(1));
+        Assert.False(vm.TrySelectMonth(Year, Month + 1));
+        Assert.Equal((Year, Month), (vm.SelectedYear, vm.SelectedMonth));
+
+        picker.SetResult(path);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        var import = (ImportDialogViewModel)vm.Dialog.Current!;
+        Assert.Equal($"{Month}월 근무표를 파일에서 불러오기", import.Title);
+        import.Save();
+        await TestRosters.Within(flow, vm);
+
+        Assert.False(_db.HasSavedSchedule(Year, Month + 1));
+        Assert.NotEqual(before, _db.GetRosterRevision(Year, Month)); // 파일 선택 창을 연 달에 저장했다.
+        AssertShowsTheSelectedMonth(vm, Month);
+        Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
     public async Task FileReadPending_MonthChangedOnTheWantedOffPage_StillImportsThePreviousMonthOfTheFlow()
     {
         var excel = new HeldExcelService();
