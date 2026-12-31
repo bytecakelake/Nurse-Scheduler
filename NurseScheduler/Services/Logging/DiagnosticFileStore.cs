@@ -19,7 +19,7 @@ internal sealed partial class DiagnosticFileStore(
     internal const string ActiveName = "diagnostic-v2.log";
     private const int RetentionDays = 365;
     private readonly string _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-    private long _pruneFailures;
+    private HashSet<string> _reportedPruneFailures = new(StringComparer.Ordinal);
 
     public void Write(
         List<string> lines,
@@ -30,15 +30,15 @@ internal sealed partial class DiagnosticFileStore(
         Action reportedDrops,
         DateTimeOffset now)
     {
-        if (lines.Count == 0 && !Directory.Exists(_folder) && queueDropped == 0 && writeDropped == 0 && _pruneFailures == 0)
+        if (lines.Count == 0 && !Directory.Exists(_folder) && queueDropped == 0 && writeDropped == 0 && _reportedPruneFailures.Count == 0)
             return;
 
         // Unix NativeAOT의 이름 있는 Mutex는 프로세스 안에서만 동작합니다. 폴더 안 고정 파일의 OS 잠금을 씁니다.
         // 한 묶음의 쓰기, 롤링, 정리에 다른 실행이 끼어들지 않도록 함께 잠급니다.
         Directory.CreateDirectory(_folder);
         using var folderLock = LockFolder();
-        if (Directory.Exists(_folder))
-            _pruneFailures += Prune(now, byAge: true);
+        var failures = new HashSet<string>(StringComparer.Ordinal);
+        Prune(now, byAge: true, failures);
         try
         {
             if (lines.Count > 0 || queueDropped > 0 || writeDropped > 0)
@@ -60,15 +60,16 @@ internal sealed partial class DiagnosticFileStore(
         finally
         {
             if (Directory.Exists(_folder))
-                _pruneFailures += Prune(now, byAge: false);
+                Prune(now, byAge: false, failures);
         }
 
-        if (_pruneFailures > 0)
+        if (failures.Count > 0 && !_reportedPruneFailures.SetEquals(failures))
         {
             using (var factory = Open(out var sink))
-                WriteLine(sink, format(LogLevel.Warn, "log.prune-failed", [("count", _pruneFailures)]));
-            _pruneFailures = Prune(now, byAge: false);
+                WriteLine(sink, format(LogLevel.Warn, "log.prune-failed", [("count", failures.Count)]));
+            Prune(now, byAge: false, failures);
         }
+        _reportedPruneFailures = failures;
     }
 
     private FileStream LockFolder()
@@ -160,9 +161,8 @@ internal sealed partial class DiagnosticFileStore(
         }
     }
 
-    private long Prune(DateTimeOffset now, bool byAge)
+    private void Prune(DateTimeOffset now, bool byAge, HashSet<string> failures)
     {
-        var failed = 0L;
         try
         {
             var files = new DirectoryInfo(_folder).EnumerateFiles("diagnostic*.log", new EnumerationOptions
@@ -188,19 +188,18 @@ internal sealed partial class DiagnosticFileStore(
                     else
                         delete(file.FullName);
                     total -= length;
+                    failures.Remove(file.Name);
                 }
                 catch (Exception)
                 {
-                    failed++;
+                    failures.Add(file.Name);
                 }
             }
         }
         catch (Exception)
         {
-            failed++;
+            failures.Add(string.Empty); // 파일 하나가 아니라 폴더를 읽지 못한 경우입니다.
         }
-
-        return failed;
     }
 
     [GeneratedRegex(@"^diagnostic(?:-v2(?:_[0-9]+)?|-[0-9]{8}T[0-9]{9}-[0-9]+-[0-9]+)?\.log\z", RegexOptions.CultureInvariant)]

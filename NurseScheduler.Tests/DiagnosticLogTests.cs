@@ -920,6 +920,27 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void PermanentDeleteFailureDoesNotWriteAgainDuringIdleMaintenance()
+    {
+        Directory.CreateDirectory(_folder);
+        string archive = Path.Combine(_folder, "diagnostic-20250101T000000000-1-0000.log");
+        File.WriteAllText(archive, "old archive");
+        File.SetLastWriteTimeUtc(archive, Moment.UtcDateTime.AddDays(-366));
+        int attempts = 0;
+        using var log = Open(delete: _ =>
+        {
+            Interlocked.Increment(ref attempts);
+            throw new UnauthorizedAccessException();
+        }, maintenanceMs: 20);
+        log.Info("first");
+        Assert.True(log.Flush());
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref attempts) >= 5, TimeSpan.FromSeconds(5)));
+        Assert.True(log.Flush());
+        Assert.Single(Lines().Where(line => line.Contains(" WARN log.prune-failed ")));
+        Assert.True(File.Exists(archive));
+    }
+
+    [Fact]
     public void IdleWriterPrunesLogsEvenWithoutNewEvents()
     {
         using var log = Open(maintenanceMs: 20);
