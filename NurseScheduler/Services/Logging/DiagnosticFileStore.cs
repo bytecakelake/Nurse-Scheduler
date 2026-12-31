@@ -174,15 +174,22 @@ internal sealed partial class DiagnosticFileStore(
                 .ThenBy(file => file.Name, StringComparer.Ordinal)
                 .ToList();
             long total = byAge ? 0 : files.Sum(file => file.Length);
+            // NLog는 가장 큰 번호의 파일에 이어 씁니다. 전체 용량을 맞추려고 이 파일을 지우지 않습니다.
+            var active = byAge ? null : files.MaxBy(file => SequenceNumber(file.Name));
+            if (active is not null && SequenceNumber(active.Name) < 0)
+                active = null;
+            long nonRemovableBytes = active?.Length ?? 0;
             var cutoff = now.UtcDateTime.AddDays(-RetentionDays);
             foreach (var file in files)
             {
-                if (byAge ? file.LastWriteTimeUtc > cutoff : total <= maxTotalBytes)
+                if (byAge ? file.LastWriteTimeUtc > cutoff : total <= maxTotalBytes || nonRemovableBytes >= maxTotalBytes)
                     break;
+                if (ReferenceEquals(file, active))
+                    continue;
 
+                long length = byAge ? 0 : file.Length;
                 try
                 {
-                    long length = byAge ? 0 : file.Length;
                     if (delete is null)
                         file.Delete();
                     else
@@ -193,6 +200,7 @@ internal sealed partial class DiagnosticFileStore(
                 catch (Exception)
                 {
                     failures.Add(file.Name);
+                    nonRemovableBytes += length;
                 }
             }
         }
@@ -201,6 +209,11 @@ internal sealed partial class DiagnosticFileStore(
             failures.Add(string.Empty); // 파일 하나가 아니라 폴더를 읽지 못한 경우입니다.
         }
     }
+
+    private static int SequenceNumber(string name) =>
+        name == ActiveName ? 0 : name.StartsWith("diagnostic-v2_", StringComparison.Ordinal) &&
+        int.TryParse(name.AsSpan("diagnostic-v2_".Length, name.Length - "diagnostic-v2_.log".Length), out int sequence)
+            ? sequence : -1;
 
     [GeneratedRegex(@"^diagnostic(?:-v2(?:_[0-9]+)?|-[0-9]{8}T[0-9]{9}-[0-9]+-[0-9]+)?\.log\z", RegexOptions.CultureInvariant)]
     private static partial Regex LogFileName();

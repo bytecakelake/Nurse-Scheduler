@@ -974,6 +974,34 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void UndeletableFileOverBudgetDoesNotEraseNewerLogs()
+    {
+        Directory.CreateDirectory(_folder);
+        string blocked = Path.Combine(_folder, "diagnostic-20261201T000000000-1-0000.log");
+        string newer = Path.Combine(_folder, "diagnostic-20261202T000000000-1-0000.log");
+        string current = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        File.WriteAllText(blocked, new string('x', 5000));
+        File.WriteAllText(newer, "recent history");
+        File.WriteAllText(current, "current history\n");
+        File.SetLastWriteTimeUtc(blocked, Moment.UtcDateTime.AddDays(-2));
+        File.SetLastWriteTimeUtc(newer, Moment.UtcDateTime.AddDays(-1));
+        using var log = Open(maxFileBytes: 1000, maxTotalBytes: 4000, delete: path =>
+        {
+            if (path == blocked)
+                throw new UnauthorizedAccessException();
+            File.Delete(path);
+        });
+
+        log.Info("preserved");
+        Assert.True(log.Flush());
+
+        Assert.Equal("recent history", File.ReadAllText(newer));
+        Assert.Contains("current history\n", File.ReadAllText(current));
+        Assert.Contains(" INFO preserved ", AllText());
+        Assert.Contains(" WARN log.prune-failed ", AllText());
+    }
+
+    [Fact]
     public void PermanentDeleteFailureDoesNotWriteAgainDuringIdleMaintenance()
     {
         Directory.CreateDirectory(_folder);
