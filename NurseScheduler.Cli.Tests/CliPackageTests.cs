@@ -35,6 +35,16 @@ public class CliPackageTests
     }
 
     [Fact]
+    public void DiagnosticLogProbePackages_MatchTheApp()
+    {
+        string root = FindRepositoryRoot();
+        var probe = Packages(Path.Combine(root, "tests", "DiagnosticLogProbe", "DiagnosticLogProbe.csproj"));
+        var app = Packages(Path.Combine(root, "NurseScheduler", "NurseScheduler.csproj"));
+        Assert.Equal(app["NLog.Targets.AtomicFile"], probe["NLog.Targets.AtomicFile"]);
+        Assert.Equal(app["SQLite.Framework"], probe["SQLite.Framework"]);
+    }
+
+    [Fact]
     public void CliVersion_ComesFromTheAppProject()
     {
         string root = FindRepositoryRoot();

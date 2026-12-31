@@ -23,7 +23,7 @@ if (args.Length == 4 && args[0] == "writer")
     return 0;
 }
 
-await Run(totalCap: 1_000_000, retainAll: true);
+await Run(totalCap: 10_000_000, retainAll: true);
 await Run(totalCap: 30_000, retainAll: false);
 return 0;
 

@@ -8,6 +8,12 @@
     <AssemblyName>NurseScheduler.DiagnosticLogProbe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../NurseScheduler.Cli/NurseScheduler.Cli.csproj" />
+    <!-- 앱과 명령줄이 함께 쓰는 실제 로거 소스만 게시해 다른 라이브러리의 AOT 경고와 구분합니다. -->
+    <Compile Include="../../NurseScheduler/Services/Logging/Diagnostic*.cs" />
+    <Compile Include="../../NurseScheduler/Services/Logging/LogLine.cs" />
+    <Compile Include="../../NurseScheduler/Services/AppFolders.cs" />
+    <Compile Include="../../NurseScheduler/Services/Errors/AppError.cs" />
+    <PackageReference Include="NLog.Targets.AtomicFile" Version="6.2.2" />
+    <PackageReference Include="SQLite.Framework" Version="7.2.0" />
   </ItemGroup>
 </Project>
