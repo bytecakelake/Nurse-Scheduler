@@ -30,10 +30,18 @@ if (args.Length == 4 && args[0] == "writer")
     return 0;
 }
 
-await RunWhileLockIsHeld();
-await Run(totalCap: 10_000_000, retainAll: true);
-await Run(totalCap: 30_000, retainAll: false);
-return 0;
+try
+{
+    await RunWhileLockIsHeld();
+    await Run(totalCap: 10_000_000, retainAll: true);
+    await Run(totalCap: 30_000, retainAll: false);
+    return 0;
+}
+catch (Exception error)
+{
+    Console.Error.WriteLine($"FAIL: {error.Message}");
+    return 1;
+}
 
 static async Task Run(int totalCap, bool retainAll)
 {
