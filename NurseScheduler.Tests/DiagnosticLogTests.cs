@@ -839,6 +839,203 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void RecoveredWriteRetainsTheFailedBatchExactlyOnce()
+    {
+        Directory.CreateDirectory(_folder);
+        string active = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        string next = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        File.WriteAllText(active, new string('x', 500));
+        bool failCreation = true;
+        int delays = 0;
+        using var log = new DiagnosticLog(_folder, maxFileBytes: 500, now: () => Moment, retryDelay: () =>
+        {
+            delays++;
+            if (delays >= 5)
+                failCreation = false; // 첫 묶음이 실패로 끝난 뒤, 남긴 묶음을 다시 쓰기 전에 복구한다.
+            return 0;
+        }, beforeFileOpen: path =>
+        {
+            if (path == next && failCreation)
+                throw new IOException("다음 파일을 만들 수 없습니다.");
+        });
+
+        log.Info("blocked");
+        Assert.True(log.Flush());
+
+        Assert.Single(Regex.Matches(ReadShared(next), " INFO blocked "));
+        Assert.DoesNotContain("log.dropped", AllText());
+    }
+
+    [Fact]
+    public void RecoveredWriteDoesNotDuplicateLinesAlreadyWritten()
+    {
+        Directory.CreateDirectory(_folder);
+        string next = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        string after = Path.Combine(_folder, "diagnostic-v2_00000002.log");
+        File.WriteAllText(Path.Combine(_folder, DiagnosticFileStore.ActiveName), new string('x', 500));
+        File.WriteAllText(next, new string('x', 450));
+        bool failCreation = true;
+        int delays = 0;
+        using var log = new DiagnosticLog(_folder, maxFileBytes: 500, now: () => Moment, retryDelay: () =>
+        {
+            delays++;
+            if (delays >= 6)
+                failCreation = false; // 첫 묶음이 실패로 끝난 뒤, 남긴 묶음을 다시 쓰기 전에 복구한다.
+            return 0;
+        }, beforeFileOpen: path =>
+        {
+            if (path == after && failCreation)
+                throw new IOException("다음 파일을 만들 수 없습니다.");
+        });
+
+        log.Info("first");
+        log.Info("second");
+        Assert.True(log.Flush());
+
+        Assert.Single(Regex.Matches(ReadShared(next), " INFO first "));
+        Assert.Single(Regex.Matches(ReadShared(after), " INFO second "));
+        Assert.DoesNotContain(" INFO first ", ReadShared(after));
+        Assert.DoesNotContain("log.dropped", AllText());
+    }
+
+    [Fact]
+    public void MixedBatchRetriesOnlyTheLinesNotYetRetried()
+    {
+        Directory.CreateDirectory(_folder);
+        string next = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        string after = Path.Combine(_folder, "diagnostic-v2_00000002.log");
+        File.WriteAllText(Path.Combine(_folder, DiagnosticFileStore.ActiveName), new string('x', 500));
+        File.WriteAllText(next, new string('y', 490)); // first를 쓰면 한도에 닿고, second는 굴림하게 만든다.
+        bool nextOk = false;
+        bool afterOk = false;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var secondEntered = new ManualResetEventSlim();
+        using var releaseSecond = new ManualResetEventSlim();
+        int delays = 0;
+        using var log = new DiagnosticLog(_folder, maxFileBytes: 500, now: () => Moment, retryDelay: () =>
+        {
+            int n = Interlocked.Increment(ref delays);
+            if (n == 1)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30)); // 첫 묶음의 재시도를 붙잡아 둔다.
+                return 0;
+            }
+
+            // 남긴 [second]의 재시도를 붙잡아 둔다(앞의 실패한 줄이 재시도를 몇 번 소모한다).
+            if (nextOk && n >= 6 && !secondEntered.IsSet)
+            {
+                secondEntered.Set();
+                releaseSecond.Wait(TimeSpan.FromSeconds(30));
+            }
+            return 0;
+        }, beforeFileOpen: path =>
+        {
+            if (path == next && !nextOk)
+                throw new IOException("다음 파일을 만들 수 없습니다.");
+            if (path == after && !afterOk)
+                throw new IOException("그다음 파일을 만들 수 없습니다.");
+        });
+
+        log.Info("first"); // 묶음 [first]가 실패해 남겨진다.
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+        log.Info("second"); // 같은 묶음에 새 줄을 끼워 넣는다.
+        nextOk = true; // 남긴 first는 쓰고, second는 굴림에 실패하게 만든다.
+        release.Set();
+
+        // 남겨진 [second]의 재시도가 시작되면 그때 복구한다.
+        Assert.True(secondEntered.Wait(TimeSpan.FromSeconds(30)));
+        afterOk = true;
+        releaseSecond.Set();
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        Assert.Single(Regex.Matches(ReadShared(next), " INFO first "));
+        Assert.Single(Regex.Matches(ReadShared(after), " INFO second "));
+        Assert.DoesNotContain("log.dropped", AllText()); // 새 줄도 한 번의 재시도로 살아난다.
+    }
+
+    [Fact]
+    public void WhenPendingIsFullTheRestoredLineIsDroppedNotStackedOnTop()
+    {
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var secondEntered = new ManualResetEventSlim();
+        using var releaseSecond = new ManualResetEventSlim();
+        int delays = 0;
+        using var log = Open(retryDelay: () =>
+        {
+            int n = Interlocked.Increment(ref delays);
+            if (n == 1)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+                return 0;
+            }
+
+            // 붙잡아 둔 쓰기가 실패로 끝나고(첫 묶음의 재시도 4번) 남긴 줄 처리가 끝난 뒤,
+            // 다음 묶음의 첫 재시도에서 대기한다. 재시도 횟수에 여유를 두고 첫 번째에만 건넨다.
+            if (n == 6)
+            {
+                secondEntered.Set();
+                releaseSecond.Wait(TimeSpan.FromSeconds(30));
+            }
+            return 0;
+        });
+        try
+        {
+            log.Info("blocked");
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+            for (int i = 0; i < 2000; i++) // MaxPendingLines와 같은 수다.
+                log.Info("queued", ("n", i));
+            log.Info("extra"); // 대기 줄이 가득 찬 뒤의 줄은 처음부터 버려진다.
+            release.Set(); // 붙잡아 둔 쓰기가 실패로 끝나게 한다(복구하지 않음).
+            Assert.True(secondEntered.Wait(TimeSpan.FromSeconds(30))); // 남긴 줄 처리가 끝난 뒤 다음 묶음의 첫 재시도
+            Directory.Delete(blocked); // 이제 대기 줄을 비울 수 있다.
+        }
+        finally
+        {
+            release.Set();
+            releaseSecond.Set();
+        }
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(60)));
+
+        var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
+        Assert.Equal(Enumerable.Range(0, 2000), numbers);
+        Assert.DoesNotContain(" INFO blocked ", AllText()); // 한도를 넘은 남긴 줄은 버려진다.
+        Assert.DoesNotContain(" INFO extra ", AllText());
+        Assert.Contains(" WARN log.dropped ", AllText());
+        Assert.Contains(" queue=1 write=1", AllText());
+    }
+
+    [Fact]
+    public void RetriedLinesAreDroppedAfterTheirSecondFailure()
+    {
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        using var log = Open();
+
+        log.Info("lost"); // 첫 실패로 남겨진다.
+        Assert.True(log.Flush(TimeSpan.FromSeconds(10)));
+        log.Info("again"); // 남긴 줄과 새 줄이 같은 묶음으로 또 실패한다.
+        Assert.True(log.Flush(TimeSpan.FromSeconds(10)));
+
+        Directory.Delete(blocked);
+        log.Info("back");
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        Assert.Contains(" INFO back ", AllText());
+        Assert.DoesNotContain(" INFO lost ", AllText());
+        Assert.DoesNotContain(" INFO again ", AllText());
+        Assert.Contains(" WARN log.dropped ", AllText());
+        Assert.Contains(" queue=0 write=2", AllText());
+    }
+
+    [Fact]
     public void ASharingViolationDuringRollingNeverAppendsToTheFullFile()
     {
         Directory.CreateDirectory(_folder);

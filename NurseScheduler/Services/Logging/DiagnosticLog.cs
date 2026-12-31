@@ -32,6 +32,7 @@ public sealed class DiagnosticLog : IDisposable
     private readonly int _processId = Environment.ProcessId;
     private readonly object _gate = new();
     private readonly Queue<string> _pending = new();
+    private readonly List<string> _retained = new(); // 쓰기에 실패한 묶음 중 아직 못 쓴 줄. 다음 묶음의 앞에서 다시 쓴다.
     private readonly Dictionary<(LogLevel Level, string Name), RepeatEntry> _repeats = new();
     private Thread? _thread;
     private bool _writing;
@@ -164,7 +165,7 @@ public sealed class DiagnosticLog : IDisposable
                         Enqueue(RepeatLine(key, entry.Count));
                 }
 
-                if (_pending.Count >= MaxPendingLines)
+                if (_pending.Count + _retained.Count >= MaxPendingLines)
                 {
                     _queueDropped++;
                     return;
@@ -191,7 +192,7 @@ public sealed class DiagnosticLog : IDisposable
 
     private void Enqueue(string line)
     {
-        if (_pending.Count < MaxPendingLines)
+        if (_pending.Count + _retained.Count < MaxPendingLines)
             _pending.Enqueue(line);
         else
             _queueDropped++;
@@ -221,7 +222,7 @@ public sealed class DiagnosticLog : IDisposable
                     Monitor.PulseAll(_gate);
                 }
 
-                while (_pending.Count > 0 || _writing || _flush)
+                while (_pending.Count > 0 || _retained.Count > 0 || _writing || _flush)
                 {
                     long left = limit - (Environment.TickCount64 - start);
                     if (left <= 0 || !Monitor.Wait(_gate, (int)Math.Min(left, int.MaxValue)))
@@ -253,6 +254,7 @@ public sealed class DiagnosticLog : IDisposable
         while (true)
         {
             List<string> batch = [];
+            int retainedInBatch;
             long queueDropped;
             lock (_gate)
             {
@@ -260,6 +262,12 @@ public sealed class DiagnosticLog : IDisposable
                 {
                     long tick = Environment.TickCount64;
                     long wakeAt = maintenanceAt;
+                    while (batch.Count < BatchSize && _retained.Count > 0)
+                    {
+                        batch.Add(_retained[0]);
+                        _retained.RemoveAt(0);
+                    }
+                    retainedInBatch = batch.Count; // 이 가짓수만큼은 이미 한 번 재시도한 줄이다.
                     while (batch.Count < BatchSize && _pending.TryDequeue(out var line))
                         batch.Add(line);
 
@@ -297,19 +305,32 @@ public sealed class DiagnosticLog : IDisposable
 
             int saved = 0;
             bool reportedDrops = false;
+            bool failed = false;
             try
             {
                 _store!.Write(batch, () => saved++, Line, queueDropped, _writeDropped, () => reportedDrops = true, _now());
             }
             catch (Exception)
             {
-                // 파일을 열 수 없으면 이번 묶음만 버리고, 다음에 쓸 수 있을 때 건수를 남깁니다.
+                failed = true;
             }
             finally
             {
-                _writeDropped = (reportedDrops ? 0 : _writeDropped) + batch.Count - saved;
                 lock (_gate)
                 {
+                    // 못 쓴 줄 가운데 아직 재시도하지 않은 것(새 줄)만 남겼다가 다음 쓰기의 앞에서 다시 쓴다.
+                    // 이미 재시도한 줄이 또 실패하면 그때는 버리고 건수를 남긴다. 남기는 한도는 대기 줄과
+                    // 남긴 줄을 합쳐서(쓰기 동안 새로 쌓인 _pending까지) 재고하므로, 한도를 넘치는 만큼은
+                    // 가장 새로운 줄부터 버린다.
+                    int unwritten = batch.Count - saved;
+                    int alreadyRetried = Math.Clamp(retainedInBatch - saved, 0, unwritten);
+                    int restored = failed ? unwritten - alreadyRetried : 0;
+                    int overflow = _pending.Count + _retained.Count + restored - MaxPendingLines;
+                    if (overflow > 0)
+                        restored = Math.Max(0, restored - overflow);
+                    if (restored > 0)
+                        _retained.InsertRange(_retained.Count, batch.GetRange(saved + alreadyRetried, restored));
+                    _writeDropped = (reportedDrops ? 0 : _writeDropped) + unwritten - restored;
                     if (!reportedDrops)
                         _queueDropped += queueDropped;
                     _writing = false;
