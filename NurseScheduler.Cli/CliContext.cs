@@ -119,18 +119,22 @@ internal static class RosterIo
     /// </summary>
     /// <param name="wantedOffs">검사에 쓸 그 달의 희망 휴무. 없으면 저장소에서 읽는다. 가져오기는 근무표를 채울 때 쓴 목록을 넘긴다.</param>
     public static List<ValidationWarning> Validate(DatabaseService db, int year, int month, List<StaffMemberEntity> rows, Dictionary<uint, Dictionary<int, string>> grid,
-        IReadOnlyList<WantedOffEntity>? wantedOffs = null) =>
-        RosterValidator.ValidateRoster(
+        IReadOnlyList<WantedOffEntity>? wantedOffs = null)
+    {
+        var info = db.GetSavedRosterInfo(year, month);
+        return RosterValidator.ValidateRoster(
             year,
             month,
             rows,
             grid,
-            RosterRuleSets.For(db.GetSavedRosterInfo(year, month)),
+            RosterRuleSets.For(info),
             wantedOffs ?? db.GetWantedOffs(year, month),
             rows.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
             db.GetCarryover(year, month, rows),
             db.GetTeams(),
-            savedRoster: true);
+            savedRoster: true,
+            relaxation: info?.Relaxation);
+    }
 
     /// <summary>
     /// 근무표를 저장한다. 새 근무표가 생기기 전에는 저장된 근무표를 지우지 않는다(한 트랜잭션).

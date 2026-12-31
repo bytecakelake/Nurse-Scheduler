@@ -109,6 +109,7 @@ public partial class RosterViewModel
             }
 
             OneTimeFairness = setup.Fairness;
+            OneTimeRelax = setup.Relax;
             if (!await RunSolverFlowAsync(year, month, staff, expected))
             {
                 return;
@@ -125,7 +126,7 @@ public partial class RosterViewModel
         int minimumStaff = MinimumStaff(year, month);
 
         // 사전 점검은 추가 밤 근무자 선택에 따라 달라지므로 선택이 바뀔 때마다 다시 한다.
-        IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> nightDelegates)
+        IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> nightDelegates, bool relax)
         {
             var found = new List<GenerationCheck>();
             if (staff.Count < minimumStaff)
@@ -133,7 +134,7 @@ public partial class RosterViewModel
                 found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, minimumStaff)), GenerateChoice.GoStaff, "직원으로"));
             }
 
-            var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), new GenerationOptions(), RandomSeed);
+            var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), Settings.Current.ToGenerationOptions(relaxThisTime: relax), RandomSeed);
             found.AddRange(InfeasibilityDiagnostics.PreValidate(probe).Issues.Select(PreCheckIssue.Describe));
             if (!hasPrevious)
             {
@@ -158,7 +159,8 @@ public partial class RosterViewModel
         }
 
         var groups = new List<NightGroup>();
-        int minOff = RosterMath.OffDaysRange(year, month, staff.Count, MonthTeams(year, month).Count).Min;
+        // 필요한 추가 밤 근무자 수는 허락할 수 있는 완화 가운데 가장 느슨한 경우의 휴무 범위로 센다(최소 필요 인원). 모자라는지는 사전 점검이 정확히 가린다.
+        int minOff = RelaxationPlanner.OffDayBounds(BuildRequest(year, month, staff, [], Settings.Current.ToGenerationOptions(relaxThisTime: true), RandomSeed)).Min;
         int days = DateTime.DaysInMonth(year, month);
         foreach (var team in MonthTeams(year, month))
         {
@@ -173,7 +175,7 @@ public partial class RosterViewModel
                 members.Where(s => s.Role != NurseRole.Leader).Select(s => new NightPick(s.Id, s.Name, IsNightChosen(s.Id)))));
         }
 
-        return new GenerateDialogViewModel(month, replaces, Evaluate, string.Join(" · ", ok), groups, Settings.DefaultFairness, SetNightChoice);
+        return new GenerateDialogViewModel(month, replaces, Evaluate, string.Join(" · ", ok), groups, Settings.DefaultFairness, SetNightChoice, Settings.RelaxationMode);
     }
 
     // 근무표를 만들 수 있는 최소 직원 수: 팀마다 낮·저녁·밤에 1명씩.
@@ -211,8 +213,9 @@ public partial class RosterViewModel
         RandomSeed = CreateSeed();
 
         // 이번 만들기의 설정은 지금 값이다. 계산하는 동안 바뀐 설정은 다음 만들기에 쓴다.
-        var options = Settings.Current.ToGenerationOptions(OneTimeFairness);
+        var options = Settings.Current.ToGenerationOptions(OneTimeFairness, OneTimeRelax);
         OneTimeFairness = null;
+        OneTimeRelax = false;
         var request = BuildRequest(year, month, staff, SelectedNightDelegateIds(year, month), options, RandomSeed);
 
         using var cts = new CancellationTokenSource();
@@ -301,7 +304,8 @@ public partial class RosterViewModel
             }
         }
 
-        DisplaySchedule(result.Assignments, year, month, request.LeaderNightDelegates);
+        var relaxation = result.Relaxation ?? RosterRelaxation.None;
+        DisplaySchedule(result.Assignments, year, month, request.LeaderNightDelegates, relaxation: relaxation);
 
         // 화면의 근무표가 하드 제약 위반을 하나라도 가지면 저장하지 않는다. 저장된 근무표가 있으면 그대로 둔다.
         var hardViolations = ValidationWarnings.Where(warning => warning.IsHardViolation).ToList();
@@ -319,9 +323,10 @@ public partial class RosterViewModel
             Origin = RosterOrigin.Generated,
             StopReason = result.StoppedByUser ? ScheduleStopReason.StoppedByUser : result.StopReason,
             Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.MonthTeams),
+            Relaxations = relaxation.Encode(),
         };
-        var kept = new KeptResult(request, CurrentAssignments(), info, expected);
-        string message = $"{month}월 근무표를 만들어 저장했습니다{NextMonthNote(result)}";
+        var kept = new KeptResult(request, CurrentAssignments(), info, expected, relaxation);
+        string message = $"{month}월 근무표를 만들어 저장했습니다{RelaxationNote(request, relaxation)}{NextMonthNote(result)}";
         if (await SaveKeptAsync(kept, running, message))
         {
             IsStatePanelOpen = false;
@@ -420,6 +425,12 @@ public partial class RosterViewModel
         }
     }
 
+    // 휴무 기준 완화를 썼을 때 저장 안내에 덧붙이는 말. 쓴 완화는 언제나 알린다.
+    private static string RelaxationNote(ScheduleRequest request, RosterRelaxation relaxation) =>
+        relaxation.IsNone
+            ? string.Empty
+            : ". " + RelaxationTexts.SaveNote(request.Year, request.Month, relaxation, id => request.StaffMembers.FirstOrDefault(s => s.Id == id)?.Name ?? $"직원 {id}");
+
     // 다음 달 이어 가기를 확인하지 못했을 때 저장 안내에 덧붙이는 말.
     internal static string NextMonthNote(ScheduleResult result)
     {
@@ -434,7 +445,7 @@ public partial class RosterViewModel
     }
 
     /// <summary>저장하지 못한 만든 결과. 입력이 바뀌지 않았는지 다시 확인한 뒤에야 다시 저장한다.</summary>
-    private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, DatabaseService.RosterRevision Expected);
+    private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, DatabaseService.RosterRevision Expected, RosterRelaxation Relaxation);
 
     // 저장할 값 자체를 검사한다. 최초 저장과 재시도 모두 저장 트랜잭션의 쓰기 잠금 안에서 현재 이월 등 입력을 읽는다.
     private AppError? SaveGenerated(KeptResult kept)
@@ -456,7 +467,7 @@ public partial class RosterViewModel
 
             if (changed != 0) return GenerationErrors.InputChangedWhileCalculating(changed, kept.Expected.Count != 0);
             var violations = RosterValidator.ValidateRoster(request.Year, request.Month, request.StaffMembers, kept.Assignments, RosterRuleSet.Current,
-                request.WantedRequests, request.LeaderNightDelegates, carryover, request.Teams)
+                request.WantedRequests, request.LeaderNightDelegates, carryover, request.Teams, relaxation: kept.Relaxation)
                 .Where(w => w.IsHardViolation).ToList();
             return violations.Count == 0 ? null : GenerationErrors.ResultBreaksRules(violations, request.Year, request.Month, kept.Expected.Count != 0);
         });
@@ -506,7 +517,7 @@ public partial class RosterViewModel
                 error = SaveGenerated(kept);
                 if (error is null)
                 {
-                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.Request.LeaderNightDelegates);
+                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.Request.LeaderNightDelegates, relaxation: kept.Relaxation);
                     RefreshPanel();
                     Dialog.Close(dialog);
                     Announce(successMessage);

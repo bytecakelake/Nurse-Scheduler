@@ -19,6 +19,15 @@ public static class RosterValidator
     /// <summary>전월 말 밤 근무 묶음이 끝난 뒤 휴무만 지나 이번 달 밤 근무가 시작되었다는 경고의 규칙 이름.</summary>
     public const string CarryoverNightGapRule = "전월 말 밤 근무 뒤 근무일";
 
+    /// <summary>한 달 휴무가 휴무 기준(토요일과 일요일 수 + 1일)에 못 미친다는 경고의 규칙 이름.</summary>
+    public const string OffDayBasisRule = "월 휴무 기준(토·일 + 1일)";
+
+    /// <summary>한 달 휴무가 합계를 고르게 나눈 범위를 벗어났다는 경고의 규칙 이름.</summary>
+    public const string OffDayEvenRule = "월 휴무일 고르게 나누기";
+
+    /// <summary>휴무 기준을 줄인 일수가 한도를 넘었다는 경고의 규칙 이름.</summary>
+    public const string OffDayLimitRule = "휴무 기준 완화 한도";
+
     /// <summary>한 사람의 한 달 밤 근무가 상한을 넘었다는 경고의 규칙 이름.</summary>
     public const string NightCapRule = "한 달 밤 근무 상한";
 
@@ -27,6 +36,8 @@ public static class RosterValidator
 
     /// <param name="rules">검사할 규칙 모음. 저장된 근무표는 <see cref="RosterRuleSets.For"/>가 정한 값을 넘기고, <see cref="RosterRuleSet.Legacy"/>는 2.0.0 이전에 저장된 근무표를 그 시절 규칙으로만 검사한다
     /// (밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 근속 순서를 보지 않는다). 새로 만든 근무표는 항상 <see cref="RosterRuleSet.Current"/>다.</param>
+    /// <param name="relaxation">휴무 기준 완화로 만든 근무표가 쓴 완화(저장된 근무표는 부가 정보의 기록). <see cref="RosterRuleSet.Current"/>에서만 보며,
+    /// 기록한 만큼 휴무가 기준보다 적거나 M이 없는 것은 위반으로 보지 않는다. 없으면 완화 없음이다.</param>
     /// <param name="savedRoster">저장했거나 가져온 근무표이면 true. 추가 밤 근무자 선택을 알 수 없으므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견주고,
     /// <paramref name="leaderNightDelegates"/>(리더가 아닌 모든 직원)는 밤 근무 허용 범위로만 쓴다. false이면 선택을 아는 근무표다.</param>
     public static List<ValidationWarning> ValidateRoster(
@@ -39,7 +50,8 @@ public static class RosterValidator
         IReadOnlySet<uint>? leaderNightDelegates = null,
         IReadOnlyDictionary<uint, PreviousMonthCarryover>? carryover = null,
         IReadOnlyList<TeamEntity>? teamList = null,
-        bool savedRoster = false)
+        bool savedRoster = false,
+        RosterRelaxation? relaxation = null)
     {
         var warnings = new List<ValidationWarning>();
         int daysInMonth = DateTime.DaysInMonth(year, month);
@@ -64,7 +76,8 @@ public static class RosterValidator
 
         // 1. 팀별 일일 인원과 M 근무
         var teams = TeamRoster.ResolveSaved(teamList, allStaff, year, month, assignments.Keys);
-        int totalWorkingShiftsNeeded = RosterMath.TotalWorkingShifts(year, month, teams.Count);
+        bool midRemoved = rules == RosterRuleSet.Current && relaxation is { MidRemoved: true };
+        int totalWorkingShiftsNeeded = RosterMath.TotalWorkingShifts(year, month, teams.Count, midRemoved);
         for (int day = 1; day <= daysInMonth; day++)
         {
             var date = new DateTime(year, month, day);
@@ -110,7 +123,20 @@ public static class RosterValidator
             }
 
             // Check M shift requirement
-            if (isMonOrFri && mCount != 1)
+            if (isMonOrFri && midRemoved)
+            {
+                if (mCount > 0)
+                {
+                    warnings.Add(new ValidationWarning
+                    {
+                        Day = day,
+                        RuleName = "M 근무가 없는 달",
+                        Message = $"{day}일({date:ddd})은 휴무 기준 완화로 M 근무를 없앤 달인데 M 근무가 {mCount}명입니다.",
+                        IsHardViolation = true
+                    });
+                }
+            }
+            else if (isMonOrFri && mCount != 1)
             {
                 warnings.Add(new ValidationWarning
                 {
@@ -511,20 +537,28 @@ public static class RosterValidator
                 }
             }
 
+            int staffCount = Math.Max(1, staffMembers.Count);
             int totalOffDaysRequired = staffMembers.Count * daysInMonth - totalWorkingShiftsNeeded;
-            int minimumOffDays = totalOffDaysRequired / Math.Max(1, staffMembers.Count);
-            int maximumOffDays = (totalOffDaysRequired + Math.Max(1, staffMembers.Count) - 1) / Math.Max(1, staffMembers.Count);
-            if (totalOffDays < minimumOffDays || totalOffDays > maximumOffDays)
+            if (rules == RosterRuleSet.Legacy)
             {
-                warnings.Add(new ValidationWarning
+                int minimumOffDays = totalOffDaysRequired / staffCount;
+                int maximumOffDays = (totalOffDaysRequired + staffCount - 1) / staffCount;
+                if (totalOffDays < minimumOffDays || totalOffDays > maximumOffDays)
                 {
-                    StaffMemberId = staff.Id,
-                    StaffName = staff.Name,
-                    RuleName = "월 휴무일 고르게 나누기",
-                    Message = $"'{staff.Name}'의 이번 달 휴무가 {totalOffDays}일입니다. {minimumOffDays}~{maximumOffDays}일이어야 합니다.",
-                    IsHardViolation = true
-                });
+                    warnings.Add(new ValidationWarning
+                    {
+                        StaffMemberId = staff.Id,
+                        StaffName = staff.Name,
+                        RuleName = OffDayEvenRule,
+                        Message = $"'{staff.Name}'의 이번 달 휴무가 {totalOffDays}일입니다. {minimumOffDays}~{maximumOffDays}일이어야 합니다.",
+                        IsHardViolation = true
+                    });
+                }
+
+                continue;
             }
+
+            warnings.AddRange(OffDayWarnings(staff, totalOffDays, totalOffDaysRequired, staffCount, year, month, relaxation));
         }
 
         if (rules == RosterRuleSet.Current)
@@ -533,6 +567,64 @@ public static class RosterValidator
         }
 
         return warnings;
+    }
+
+    /// <summary>
+    /// 한 사람의 한 달 휴무(2.1.0 이후 규칙)를 휴무 기준(토요일과 일요일 수 + 1일)으로 견준다.
+    /// 휴무 합계가 기준의 합 이상이면 합계를 고르게 나눈 범위(기준 이상)여야 하고, 모자라면 기준을 넘을 수 없으며 기준보다 적은 것은 완화 기록에 있는 일수까지만 허용한다.
+    /// </summary>
+    private static IEnumerable<ValidationWarning> OffDayWarnings(
+        StaffMemberEntity staff,
+        int offDays,
+        int totalOff,
+        int staffCount,
+        int year,
+        int month,
+        RosterRelaxation? relaxation)
+    {
+        int weekends = RosterMath.WeekendDays(year, month);
+        int basis = weekends + 1;
+        int reduction = relaxation?.OffDayReductions.GetValueOrDefault(staff.Id) ?? 0;
+        bool shortfall = totalOff < staffCount * basis;
+
+        if (reduction > (relaxation?.OffDayLimit ?? RelaxationOptions.MaxOffDayLimit))
+        {
+            yield return new ValidationWarning
+            {
+                StaffMemberId = staff.Id,
+                StaffName = staff.Name,
+                RuleName = OffDayLimitRule,
+                Message = $"'{staff.Name}'의 휴무를 휴무 기준 {basis}일보다 {reduction}일 줄였는데, 한 사람이 줄일 수 있는 한도를 넘었습니다.",
+                IsHardViolation = true
+            };
+        }
+
+        int min = shortfall ? basis - reduction : totalOff / staffCount;
+        int max = shortfall ? basis : (totalOff + staffCount - 1) / staffCount;
+        if (offDays >= min && offDays <= max)
+        {
+            yield break;
+        }
+
+        string rule = offDays < basis ? OffDayBasisRule : OffDayEvenRule;
+        string message = (offDays < basis, shortfall) switch
+        {
+            (true, true) when reduction == 0 =>
+                $"'{staff.Name}'의 이번 달 휴무가 {offDays}일로, 휴무 기준 {basis}일(토·일 {weekends}일 + 1일)에 못 미칩니다. 완화한 기록도 없습니다.",
+            (true, true) =>
+                $"'{staff.Name}'의 이번 달 휴무가 {offDays}일로, 휴무 기준 {basis}일에서 완화한 기록({reduction}일)보다 더 적습니다.",
+            (true, false) =>
+                $"'{staff.Name}'의 이번 달 휴무가 {offDays}일로, 휴무 기준 {basis}일(토·일 {weekends}일 + 1일)에 못 미칩니다. {min}~{max}일이어야 합니다.",
+            _ => $"'{staff.Name}'의 이번 달 휴무가 {offDays}일입니다. {min}~{max}일이어야 합니다.",
+        };
+        yield return new ValidationWarning
+        {
+            StaffMemberId = staff.Id,
+            StaffName = staff.Name,
+            RuleName = rule,
+            Message = message,
+            IsHardViolation = true
+        };
     }
 
     // 날짜 순서대로 한 번 훑으며 마지막 밤 근무 묶음이 끝난 뒤 휴무만 이어지는 중인지 따라간다.

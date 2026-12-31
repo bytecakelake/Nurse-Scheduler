@@ -89,6 +89,19 @@
                         </ListBox>
                     </Grid>
                 </Border>
+                <Border Classes="dlg-row" IsVisible="{Binding ShowsRelaxChoice}">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="휴무 기준 완화" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="휴무가 모자란 달에만 쓰고, 쓰면 결과에 알립니다. 이번에만 적용됩니다" />
+                        <CheckBox Grid.Column="2" IsChecked="{Binding Relax}" Content="완화 허용" VerticalAlignment="Center" AutomationProperties.Name="휴무 기준 완화 허용" />
+                    </Grid>
+                </Border>
+                <Border Classes="dlg-row" IsVisible="{Binding IsRelaxAutomatic}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <TextBlock Text="휴무 기준 완화" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="자동: 휴무가 모자라 기준을 지킬 수 없으면 완화하고, 쓴 내용을 결과에 알립니다" />
+                    </Grid>
+                </Border>
             </StackPanel>
         </DataTemplate>
 

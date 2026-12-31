@@ -99,7 +99,7 @@ public sealed class ScheduleGridSource : RosterGridSource
     private int Required(int day)
     {
         var weekday = new DateTime(Year, Month, day).DayOfWeek;
-        return _roster.ShownTeamCount * 3 + (weekday is DayOfWeek.Monday or DayOfWeek.Friday ? 1 : 0);
+        return _roster.ShownTeamCount * 3 + (weekday is DayOfWeek.Monday or DayOfWeek.Friday && !_roster.ShownRelaxation.MidRemoved ? 1 : 0);
     }
 
     private RosterCellViewModel? Cell(int row, int day)

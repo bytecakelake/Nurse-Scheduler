@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using NurseScheduler.Models;
 
 namespace NurseScheduler.Services.Scheduler;
 
@@ -17,18 +18,51 @@ public static class RosterMath
     public static int MidShiftDays(int year, int month) =>
         Enumerable.Range(1, DateTime.DaysInMonth(year, month)).Count(d => IsMidShiftDay(year, month, d));
 
-    /// <summary>한 달에 필요한 전체 근무 수: 매일 팀마다 낮·저녁·밤 3명(팀 수 × 3명) + 월·금 M 1명.</summary>
-    public static int TotalWorkingShifts(int year, int month, int teamCount) =>
-        3 * teamCount * DateTime.DaysInMonth(year, month) + MidShiftDays(year, month);
+    /// <summary>
+    /// 한 달에 필요한 전체 근무 수: 매일 팀마다 낮·저녁·밤 3명(팀 수 × 3명) + 월·금 M 1명.
+    /// <paramref name="removeMid"/>이면 그 달의 M을 없앤 것(휴무 기준 완화)이라 M 1명을 세지 않는다.
+    /// </summary>
+    public static int TotalWorkingShifts(int year, int month, int teamCount, bool removeMid = false) =>
+        3 * teamCount * DateTime.DaysInMonth(year, month) + (removeMid ? 0 : MidShiftDays(year, month));
 
-    /// <summary>휴무(OFF+W)를 전 직원에게 고르게 나눌 때 1인당 휴무 일수의 범위.</summary>
-    public static (int Min, int Max) OffDaysRange(int year, int month, int staffCount, int teamCount)
+    /// <summary>그 달의 토요일과 일요일 수.</summary>
+    public static int WeekendDays(int year, int month) =>
+        Enumerable.Range(1, DateTime.DaysInMonth(year, month))
+            .Count(d => new DateTime(year, month, d).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
+
+    /// <summary>휴무 기준: 한 달 휴무(OFF+W)는 그 달의 토요일과 일요일 수 + 1일 이상이어야 한다(2.1.0 이후 규칙).</summary>
+    public static int OffDayBasis(int year, int month) => WeekendDays(year, month) + 1;
+
+    /// <summary>휴무(OFF+W)를 전 직원에게 고르게 나눌 때 1인당 휴무 일수의 범위. 휴무 기준과는 상관없는 2.0.0의 규칙이다.</summary>
+    public static (int Min, int Max) OffDaysRange(int year, int month, int staffCount, int teamCount, bool removeMid = false)
     {
         int n = Math.Max(1, staffCount);
-        int totalOff = staffCount * DateTime.DaysInMonth(year, month) - TotalWorkingShifts(year, month, teamCount);
+        int totalOff = staffCount * DateTime.DaysInMonth(year, month) - TotalWorkingShifts(year, month, teamCount, removeMid);
         int min = (int)Math.Floor((double)totalOff / n);
         int max = (int)Math.Ceiling((double)totalOff / n);
         return (min, max);
+    }
+
+    /// <summary>
+    /// 한 완화 단계에서 1인당 휴무 일수가 가질 수 있는 범위(2.1.0 이후 규칙).
+    /// 휴무 합계(직원 수 × 일수 − 필요한 근무 수)가 휴무 기준의 합 이상이면 합계를 고르게 나눈 범위이고(<see cref="OffDayPlan.Shortfall"/>이 0),
+    /// 모자라면 줄어들 수 있는 사람은 기준 − 한도까지, 나머지는 기준과 같다(합계가 모자라 기준보다 많은 사람은 있을 수 없다).
+    /// </summary>
+    public static OffDayPlan PlanOffDays(int year, int month, int staffCount, int teamCount, RelaxationStage stage)
+    {
+        int n = Math.Max(1, staffCount);
+        int basis = OffDayBasis(year, month);
+        int totalOff = staffCount * DateTime.DaysInMonth(year, month) - TotalWorkingShifts(year, month, teamCount, stage.RemoveMid);
+        if (totalOff >= n * basis)
+        {
+            return new OffDayPlan(basis, totalOff / n, (totalOff + n - 1) / n, 0, true, 0);
+        }
+
+        int shortfall = n * basis - totalOff;
+        int deviation = stage.OffDayDeviation;
+        bool achievable = deviation > 0 && shortfall <= n * deviation;
+        int minPeople = deviation > 0 ? (shortfall + deviation - 1) / deviation : int.MaxValue;
+        return new OffDayPlan(basis, basis - deviation, basis, shortfall, achievable, minPeople);
     }
 
     /// <summary>모든 직원이 한 달에 할 수 있는 밤 근무(N)의 상한(이번 달 날짜만 센다).</summary>
@@ -88,3 +122,9 @@ public static class RosterMath
         return 0;
     }
 }
+
+/// <summary>
+/// 한 완화 단계의 1인당 휴무 일수 계획. <see cref="Shortfall"/>은 휴무 합계가 휴무 기준의 합보다 모자란 일수(0이면 기준을 지킬 수 있다),
+/// <see cref="IsAchievable"/>은 그 단계가 모자람을 메울 수 있는지, <see cref="MinReducedPeople"/>은 메우려면 줄어들어야 하는 가장 적은 사람 수다.
+/// </summary>
+public readonly record struct OffDayPlan(int Basis, int Min, int Max, int Shortfall, bool IsAchievable, int MinReducedPeople);

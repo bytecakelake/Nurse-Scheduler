@@ -37,7 +37,7 @@ internal static class GenerateCommand
             }
         }
 
-        var options = settings.ToGenerationOptions(fairness);
+        var options = settings.ToGenerationOptions(fairness, relaxThisTime: args.Flags.Contains("--relax"));
         if (args.Values.TryGetValue("--seed", out var seedText))
         {
             if (!int.TryParse(seedText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int seed))
@@ -101,7 +101,7 @@ internal static class GenerateCommand
                 term.Notice($"  - {issue}");
             }
 
-            term.Notice("직원과 희망 휴무를 앱에서 고친 뒤 다시 실행해 주세요. 규칙은 완화하지 않습니다.");
+            term.Notice("직원과 희망 휴무를 앱에서 고친 뒤 다시 실행해 주세요. 휴무 기준만 --relax나 앱 설정의 자동 완화로 낮출 수 있고, 다른 규칙은 완화하지 않습니다.");
             return ExitCode.Failed;
         }
 
@@ -170,12 +170,14 @@ internal static class GenerateCommand
         }
 
         var (_, grid) = RosterIo.Fill(c.Db, year, month, result.Assignments);
+        var relaxation = result.Relaxation ?? RosterRelaxation.None;
         var info = new SavedRosterInfoEntity
         {
             MadeOn = c.Today().ToString("yyyy-MM-dd"),
             Origin = RosterOrigin.Generated,
             StopReason = stoppedByUser ? ScheduleStopReason.StoppedByUser : result.StopReason,
             Fingerprint = RosterFingerprint.Compute(year, month, request.StaffMembers, request.MonthTeams),
+            Relaxations = relaxation.Encode(),
         };
 
         // 입력이 계산하는 동안 바뀌었거나 하드 제약을 어기면 저장 트랜잭션 안에서 거절한다. 앱도 같다.
@@ -188,7 +190,7 @@ internal static class GenerateCommand
             }
 
             var violations = RosterValidator.ValidateRoster(
-                    year, month, request.StaffMembers, grid, RosterRuleSet.Current, request.WantedRequests, request.LeaderNightDelegates, request.Carryover, request.Teams)
+                    year, month, request.StaffMembers, grid, RosterRuleSet.Current, request.WantedRequests, request.LeaderNightDelegates, request.Carryover, request.Teams, relaxation: relaxation)
                 .Where(w => w.IsHardViolation).ToList();
             return violations.Count == 0 ? null : GenerationErrors.ResultBreaksRules(violations, year, month, expected.Count != 0);
         });
@@ -205,6 +207,11 @@ internal static class GenerateCommand
 
         int finalSpread = RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, grid);
         term.Line($"{RosterIo.MonthText(year, month)} 근무표를 만들어 저장했습니다. (직원 {request.WorkingStaff.Count}명, 근무 횟수 차이 최대 {finalSpread}회, 시드 {result.Seed}, {elapsed.TotalSeconds:0.0}초)");
+        if (!relaxation.IsNone)
+        {
+            term.Line(RelaxationTexts.SaveNote(year, month, relaxation, id => request.StaffMembers.FirstOrDefault(s => s.Id == id)?.Name ?? $"직원 {id}") + ".");
+        }
+
         if (stoppedByUser)
         {
             term.Line("사용자가 멈춘 시점의 근무표입니다. 더 공정한 근무표를 찾으려면 다시 만들어 주세요.");

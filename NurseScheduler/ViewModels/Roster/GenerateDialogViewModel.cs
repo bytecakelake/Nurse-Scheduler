@@ -104,19 +104,25 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
 {
     private readonly Action<uint, bool> _setNightChoice;
     private readonly DialogButton _start;
+    private readonly RelaxationMode _relaxationMode;
+    private bool _relax;
 
+    /// <param name="evaluate">사전 점검. 고른 추가 밤 근무자와, 이번 만들기가 휴무 기준 완화를 허락하는지(자동이거나 대화상자에서 켬)를 받는다.</param>
+    /// <param name="relaxationMode">설정의 휴무 기준 완화. 대화상자에서 켤 때만이면 완화 선택을 보이고, 자동이면 자동으로 완화한다는 안내를 보인다.</param>
     public GenerateDialogViewModel(
         int month,
         bool replaces,
-        Func<IReadOnlySet<uint>, IReadOnlyList<GenerationCheck>> evaluate,
+        Func<IReadOnlySet<uint>, bool, IReadOnlyList<GenerationCheck>> evaluate,
         string okSummary,
         IReadOnlyList<NightGroup> nightGroups,
         FairnessEffort defaultFairness,
-        Action<uint, bool> setNightChoice)
+        Action<uint, bool> setNightChoice,
+        RelaxationMode relaxationMode = RelaxationMode.DialogOnly)
     {
         Replaces = replaces;
         _evaluate = evaluate;
-        _checks = evaluate(nightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet());
+        _relaxationMode = relaxationMode;
+        _checks = evaluate(nightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet(), IsRelaxAllowed);
         OkSummary = okSummary;
         NightGroups = nightGroups;
         _setNightChoice = setNightChoice;
@@ -142,9 +148,7 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
                     OnPropertyChanged(nameof(NightIsShort));
 
                     // 고른 사람이 바뀌면 사전 점검을 다시 한다. 시작을 막는지는 점검이 정하고 여기서 규칙을 따로 만들지 않는다.
-                    Checks = _evaluate(NightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet());
-                    UpdateTitle();
-                    _start!.IsEnabled = CanStart;
+                    Reevaluate();
                 }
             };
         }
@@ -174,7 +178,7 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
     /// <summary>지금 근무표가 있어 새 결과로 바뀐다.</summary>
     public bool Replaces { get; }
 
-    private readonly Func<IReadOnlySet<uint>, IReadOnlyList<GenerationCheck>> _evaluate;
+    private readonly Func<IReadOnlySet<uint>, bool, IReadOnlyList<GenerationCheck>> _evaluate;
     private readonly int _month;
     private IReadOnlyList<GenerationCheck> _checks;
 
@@ -191,6 +195,41 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
     }
 
     public bool HasChecks => Checks.Count > 0;
+
+    /// <summary>설정이 대화상자에서 켤 때만이라 완화 선택을 보인다.</summary>
+    public bool ShowsRelaxChoice => _relaxationMode == RelaxationMode.DialogOnly;
+
+    /// <summary>설정이 자동이라 완화 없이 만들 수 없으면 알아서 완화한다는 안내를 보인다.</summary>
+    public bool IsRelaxAutomatic => _relaxationMode == RelaxationMode.Auto;
+
+    /// <summary>이번 만들기에만 쓰는 휴무 기준 완화 선택. 열 때마다 꺼진 채로 시작하고 저장된 설정을 바꾸지 않는다.</summary>
+    public bool Relax
+    {
+        get => _relax;
+        set
+        {
+            if (_relax == value)
+            {
+                return;
+            }
+
+            _relax = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsRelaxAllowed));
+            Reevaluate();
+        }
+    }
+
+    /// <summary>이번 만들기가 휴무 기준 완화를 허락하는지(자동이거나 대화상자에서 켬). 사전 점검과 만들기가 같은 값을 쓴다.</summary>
+    public bool IsRelaxAllowed => _relax || _relaxationMode == RelaxationMode.Auto;
+
+    // 고른 사람이나 완화 선택이 바뀌면 사전 점검을 다시 한다. 시작을 막는지는 점검이 정하고 여기서 규칙을 따로 만들지 않는다.
+    private void Reevaluate()
+    {
+        Checks = _evaluate(NightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet(), IsRelaxAllowed);
+        UpdateTitle();
+        _start!.IsEnabled = CanStart;
+    }
 
     private void UpdateTitle() =>
         Title = Checks.Any(c => c.IsBlocking) ? $"{_month}월 근무표를 생성할 수 없습니다" : $"{_month}월 근무표 {(Replaces ? "재생성하기" : "생성하기")}";

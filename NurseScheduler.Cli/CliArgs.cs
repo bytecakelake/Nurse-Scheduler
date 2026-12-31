@@ -18,7 +18,7 @@ internal sealed class CliArgs
 
     private static readonly Dictionary<string, Spec> Specs = new()
     {
-        ["generate"] = new(["--fairness", "--seed", "--exclude-night"], ["--replace"], 1, 1),
+        ["generate"] = new(["--fairness", "--seed", "--exclude-night"], ["--replace", "--relax"], 1, 1),
         ["check"] = new([], [], 1, 1),
         ["export"] = new([], ["--replace"], 1, 2),
         ["import"] = new([], ["--replace"], 2, 2),

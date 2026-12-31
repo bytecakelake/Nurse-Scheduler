@@ -37,6 +37,9 @@ public partial class SettingsViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(Workers))]
     [NotifyPropertyChangedFor(nameof(FixedSeed))]
     [NotifyPropertyChangedFor(nameof(FairnessBudget))]
+    [NotifyPropertyChangedFor(nameof(RelaxationMode))]
+    [NotifyPropertyChangedFor(nameof(RelaxFirst))]
+    [NotifyPropertyChangedFor(nameof(RelaxOffDayLimit))]
     private AppSettings _current;
 
     public TableDensity TableDensity => Current.TableDensity;
@@ -51,6 +54,15 @@ public partial class SettingsViewModel : ViewModelBase
 
     /// <summary>공정성 계산량. null이면 공정성 단계의 기본값.</summary>
     public double? FairnessBudget => Current.FairnessBudget;
+
+    /// <summary>휴무 기준 완화를 언제 허락하는지.</summary>
+    public RelaxationMode RelaxationMode => Current.RelaxationMode;
+
+    /// <summary>완화가 필요할 때 먼저 쓸 완화.</summary>
+    public RelaxationKind RelaxFirst => Current.RelaxFirst;
+
+    /// <summary>휴무 줄이기 한도(일).</summary>
+    public int RelaxOffDayLimit => Current.RelaxOffDayLimit;
 
     /// <summary>CPU 작업 수로 정할 수 있는 가장 큰 값.</summary>
     public int MaxWorkers => _processorCount;
@@ -89,11 +101,25 @@ public partial class SettingsViewModel : ViewModelBase
     public bool SetFairnessBudget(double? value) =>
         Save(AppSettings.FairnessBudgetName, Current with { FairnessBudget = value }, new GenerationOptions { FairnessBudget = value });
 
-    /// <summary>공정성 수준 기본값, CPU 코어, 난수 시드, 계산량을 한 번에 기본값으로 되돌린다. 표 밀도는 그대로다.</summary>
+    public bool SetRelaxationMode(RelaxationMode value) =>
+        !Enum.IsDefined(value)
+            ? Fail(SettingsErrors.InvalidValue(AppSettings.RelaxationModeName, [$"알 수 없는 휴무 기준 완화 방법입니다({(int)value})."]))
+            : Save(AppSettings.RelaxationModeName, Current with { RelaxationMode = value });
+
+    public bool SetRelaxFirst(RelaxationKind value) =>
+        Save(AppSettings.RelaxFirstName, Current with { RelaxFirst = value }, new GenerationOptions { Relaxation = new RelaxationOptions { First = value } });
+
+    public bool SetRelaxOffDayLimit(int value) =>
+        Save(AppSettings.RelaxOffDayLimitName, Current with { RelaxOffDayLimit = value }, new GenerationOptions { Relaxation = new RelaxationOptions { OffDayLimit = value } });
+
+    /// <summary>공정성 수준 기본값, CPU 코어, 난수 시드, 계산량, 휴무 기준 완화 세 가지를 한 번에 기본값으로 되돌린다. 표 밀도는 그대로다.</summary>
     [RelayCommand]
     private void ResetGeneration() =>
         Reset(Current with
         {
+            RelaxationMode = AppSettings.Default.RelaxationMode,
+            RelaxFirst = AppSettings.Default.RelaxFirst,
+            RelaxOffDayLimit = AppSettings.Default.RelaxOffDayLimit,
             DefaultFairness = AppSettings.Default.DefaultFairness,
             Workers = AppSettings.Default.Workers,
             FixedSeed = AppSettings.Default.FixedSeed,

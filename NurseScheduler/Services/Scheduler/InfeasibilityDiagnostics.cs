@@ -18,13 +18,20 @@ public static class InfeasibilityDiagnostics
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         var staff = request.WorkingStaff;
         var teams = request.MonthTeams;
-        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
+        var (minOff, maxOff) = RelaxationPlanner.OffDayBounds(request);
 
         var wantedByStaff = request.WantedRequests
             .Where(w => w.Year == request.Year && w.Month == request.Month && w.Day >= 1 && w.Day <= days)
             .GroupBy(w => w.StaffMemberId)
             .ToDictionary(g => g.Key, g => g.Select(w => w.Day).ToHashSet());
         HashSet<int> WantedOf(uint id) => wantedByStaff.TryGetValue(id, out var set) ? set : [];
+
+        // 0. 휴무 기준: 휴무 합계가 휴무 기준(토요일과 일요일 수 + 1일)의 합보다 모자란데 완화를 허락하지 않았거나 허락한 완화로도 메우지 못한다.
+        // 팀에 사람이 모자라면 아래 팀 점검이 먼저 알리므로 겹쳐 알리지 않는다.
+        if (staff.Count >= 3 * teams.Count && RelaxationPlanner.FeasibleStages(request).Count == 0)
+        {
+            issues.Add(OffDayBasisIssue(request, staff.Count, teams.Count));
+        }
 
         foreach (var team in teams)
         {
@@ -139,6 +146,30 @@ public static class InfeasibilityDiagnostics
         return (issues.Count == 0, issues);
     }
 
+    // 휴무 합계가 모자라 휴무 기준을 지킬 수 없다는 사전 점검 문장. 허락한 완화로도 모자란 경우와 완화를 허락하지 않은 경우를 나누어 고칠 방법을 알린다.
+    private static string OffDayBasisIssue(ScheduleRequest request, int staffCount, int teamCount)
+    {
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        int weekends = RosterMath.WeekendDays(request.Year, request.Month);
+        int basis = weekends + 1;
+        int needed = RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount);
+        int total = staffCount * days - needed;
+        int shortfall = staffCount * basis - total;
+        string facts = $"{request.Month}월은 매일 {teamCount * 3}명(월·금은 M 1명 더)이 일해야 해서 {staffCount}명이 한 달 근무 {needed}회를 나누면 휴무가 모두 합쳐 {total}일뿐인데, " +
+                       $"휴무 기준은 한 사람당 {basis}일(토·일 {weekends}일 + 1일)이라 {staffCount * basis}일이 필요합니다(부족 {shortfall}일).";
+        var options = request.Options.Relaxation;
+        if (!options.Allowed)
+        {
+            return $"[휴무 기준 미달] {facts} 직원을 늘리거나, 생성하기 대화상자에서 휴무 기준 완화를 켜거나, 설정에서 휴무 기준 완화를 자동으로 바꿔 주세요.";
+        }
+
+        int limit = Math.Clamp(options.OffDayLimit, RelaxationOptions.MinOffDayLimit, RelaxationOptions.MaxOffDayLimit);
+        int mids = RosterMath.MidShiftDays(request.Year, request.Month);
+        int left = shortfall - mids - staffCount * limit;
+        return $"[휴무 기준 완화로도 부족] {facts} 휴무 줄이기(한 사람당 최대 {limit}일)와 M 없애기({mids}회)를 모두 써도 {left}일이 모자랍니다. " +
+               "직원을 늘리거나 설정의 휴무 줄이기 한도를 늘려 주세요.";
+    }
+
     /// <summary>
     /// 팀에 사람이 모자라 생기는 사전 점검 결과(팀 인원, 역할 구성, 근무 용량)를 팀마다 돌려준다. 직원 화면이 팀 옆에 표시를 붙이는 데 쓰며,
     /// 새 규칙은 없고 <see cref="PreValidate"/>가 쓰는 같은 점검이다.
@@ -148,7 +179,7 @@ public static class InfeasibilityDiagnostics
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         var staff = request.WorkingStaff;
         var teams = request.MonthTeams;
-        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staff.Count, teams.Count);
+        var (minOff, maxOff) = RelaxationPlanner.OffDayBounds(request);
         return [.. teams.SelectMany(team => StaffingIssues(team, teams, staff.Where(s => s.TeamId == team.Id).ToList(), days, minOff, maxOff))];
     }
 

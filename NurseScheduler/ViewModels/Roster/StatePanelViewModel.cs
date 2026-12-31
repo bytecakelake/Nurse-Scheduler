@@ -66,6 +66,13 @@ public sealed partial class StatePanelViewModel : ObservableObject
     [ObservableProperty]
     private string _madeOnText = "근무표 없음";
 
+    /// <summary>휴무 기준 완화를 쓴 근무표이면 쓴 완화의 내용. 아니면 비어 있다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRelaxation))]
+    private string _relaxationText = string.Empty;
+
+    public bool HasRelaxation => RelaxationText.Length > 0;
+
     /// <summary>이 달에서 만들지 못했던 이유. 없으면 비어 있다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFailure))]
@@ -96,8 +103,9 @@ public sealed partial class StatePanelViewModel : ObservableObject
         }
     }
 
-    public void Update(int year, int month, IReadOnlyList<RosterIssue> issues, SavedRosterInfoEntity? info, int? spread, (string Message, IReadOnlyList<string> Causes)? failure)
+    public void Update(int year, int month, IReadOnlyList<RosterIssue> issues, SavedRosterInfoEntity? info, int? spread, (string Message, IReadOnlyList<string> Causes)? failure, string relaxation = "")
     {
+        RelaxationText = spread is null ? string.Empty : relaxation;
         Issues.Clear();
         foreach (var issue in issues)
         {

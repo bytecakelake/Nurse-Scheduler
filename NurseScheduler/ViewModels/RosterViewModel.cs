@@ -301,6 +301,9 @@ public partial class RosterViewModel : ViewModelBase
     /// <summary>보이는 근무표가 다루는 팀 수. 일별 인원의 기준(팀 수 × 3명)이 된다. 지운 팀은 그 팀 직원의 줄이 있는 근무표에서만 센다.</summary>
     public int ShownTeamCount { get; private set; }
 
+    /// <summary>보이는 근무표가 쓴 휴무 기준 완화. 일별 인원의 기준(M을 없앤 달은 월·금도 팀 수 × 3명)이 된다. 완화 없이 만든 근무표는 <see cref="RosterRelaxation.None"/>이다.</summary>
+    public RosterRelaxation ShownRelaxation { get; private set; } = RosterRelaxation.None;
+
     public string RosterTitle => $"{ShownYear}년 {ShownMonth}월 근무표";
 
     /// <summary>근무표가 없는 달 화면에 보이는, 그 달에 입력된 희망 휴무 건수.</summary>
@@ -313,6 +316,10 @@ public partial class RosterViewModel : ViewModelBase
     /// <summary>이번에 만들 때만 쓰는 공정성 단계. 없으면 저장된 기본값을 쓴다. 만들기를 시작하면 비우므로 다음 만들기는 다시 기본값에서 시작하고, 저장된 기본값은 바뀌지 않는다.</summary>
     [ObservableProperty]
     private FairnessEffort? _oneTimeFairness;
+
+    /// <summary>이번에 만들 때만 휴무 기준 완화를 켰는지(생성하기 대화상자의 선택). 만들기를 시작하면 끄므로 다음 만들기는 꺼진 채로 시작하고 저장된 설정은 바뀌지 않는다.</summary>
+    [ObservableProperty]
+    private bool _oneTimeRelax;
 
     [ObservableProperty]
     private int _randomSeed = CreateSeed();
@@ -457,6 +464,7 @@ public partial class RosterViewModel : ViewModelBase
         else
         {
             ShowMonth(SelectedYear, SelectedMonth);
+            ShownRelaxation = RosterRelaxation.None;
             RosterRows = [];
             ValidationWarnings.Clear();
             RefreshPanel();
@@ -510,7 +518,8 @@ public partial class RosterViewModel : ViewModelBase
     // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.
     // rules는 저장하기 전에 보이는 근무표(불러온 파일)의 규칙 모음이다. 저장된 근무표는 저장된 정보가 정한다.
     // 저장하거나 가져온 근무표에는 선택이 없으므로(null) 리더가 아닌 모든 직원이 밤 근무를 할 수 있는 것으로 검사한다.
-    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null, RosterRuleSet? rules = null)
+    // relaxation은 방금 만든 근무표가 쓴 휴무 기준 완화다. 주지 않으면 저장된 정보의 완화 기록을 쓴다.
+    private void DisplaySchedule(Dictionary<uint, Dictionary<int, string>> assignments, int year, int month, IReadOnlySet<uint>? nightWorkers = null, RosterRuleSet? rules = null, RosterRelaxation? relaxation = null)
     {
         ShowMonth(year, month);
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
@@ -547,7 +556,7 @@ public partial class RosterViewModel : ViewModelBase
         }
 
         RosterRows = new ObservableCollection<RosterRowViewModel>(rows);
-        RunRealTimeValidation(wanted, nightWorkers, rules);
+        RunRealTimeValidation(wanted, nightWorkers, rules, relaxation);
     }
 
     // 화면에 보이는 근무표의 연월을 정한다. 근무표를 새로 채우는 모든 경로가 먼저 부른다.
@@ -594,8 +603,11 @@ public partial class RosterViewModel : ViewModelBase
         Dialog.Close(notice);
     }
 
-    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers, RosterRuleSet? rules)
+    private void RunRealTimeValidation(IReadOnlyList<WantedOffEntity> wanted, IReadOnlySet<uint>? nightWorkers, RosterRuleSet? rules, RosterRelaxation? relaxation)
     {
+        var savedInfo = _databaseService.GetSavedRosterInfo(ShownYear, ShownMonth);
+        var shownRelaxation = relaxation ?? savedInfo?.Relaxation ?? RosterRelaxation.None;
+        ShownRelaxation = shownRelaxation;
         var assignments = CurrentAssignments();
 
         var shownStaff = RosterRows.Select(row => row.Staff).ToList();
@@ -608,12 +620,13 @@ public partial class RosterViewModel : ViewModelBase
             shownStaff,
             assignments,
             // 저장된 근무표는 저장된 정보가 정한 규칙으로, 방금 만든 근무표는 지금 규칙으로 검사한다.
-            nightWorkers is not null ? RosterRuleSet.Current : rules ?? RosterRuleSets.For(_databaseService.GetSavedRosterInfo(ShownYear, ShownMonth)),
+            nightWorkers is not null ? RosterRuleSet.Current : rules ?? RosterRuleSets.For(savedInfo),
             wanted,
             delegates,
             carryover,
             Teams,
-            savedRoster: nightWorkers is null
+            savedRoster: nightWorkers is null,
+            relaxation: shownRelaxation
         );
 
         ValidationWarnings = new ObservableCollection<ValidationWarning>(warnings);
@@ -653,11 +666,17 @@ public partial class RosterViewModel : ViewModelBase
             var issues = RosterIssueFinder.Find(
                 ShownYear, ShownMonth, StaffList, MonthTeams(ShownYear, ShownMonth), assignments, _databaseService.GetWantedOffs(ShownYear, ShownMonth), ValidationWarnings, info);
             int spread = RosterIssueFinder.MaxSpread(ShownYear, ShownMonth, RosterRows.Select(r => r.Staff).ToList(), MonthTeams(ShownYear, ShownMonth), assignments);
-            Panel.Update(ShownYear, ShownMonth, issues, info, spread, failure);
+            string relaxationText = info is { Relaxation.IsNone: false }
+                ? RelaxationTexts.Summary(ShownYear, ShownMonth, info.Relaxation, NameOfStaff)
+                : string.Empty;
+            Panel.Update(ShownYear, ShownMonth, issues, info, spread, failure, relaxationText);
         }
 
         RaiseStateChanged();
     }
+
+    // 저장된 직원 이름. 지워진 직원이면 번호로 알린다.
+    private string NameOfStaff(uint id) => StaffList.FirstOrDefault(s => s.Id == id)?.Name ?? $"직원 {id}";
 
     // 목록의 항목을 눌렀다. 직원과 날짜가 있으면 그 칸으로, 직원만 있으면 직원 화면으로 간다.
     private void OpenIssue(RosterIssue issue)

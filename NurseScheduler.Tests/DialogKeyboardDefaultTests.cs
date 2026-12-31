@@ -23,7 +23,7 @@ public class DialogKeyboardDefaultTests
     {
         var night = new NightPick(1, "김하은", false);
         var group = new NightGroup("1팀", 1, [night]);
-        IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> chosen) =>
+        IReadOnlyList<GenerationCheck> Evaluate(IReadOnlySet<uint> chosen, bool relax) =>
             blocked && chosen.Count == 0 ? [new GenerationCheck(GenerationCheckKind.Blocking, "추가 밤 근무자", "모자랍니다", null, null)] : [];
         return new GenerateDialogViewModel(5, replaces, Evaluate, "직원 1명", [group], FairnessEffort.Normal, (_, _) => { });
     }

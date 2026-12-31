@@ -77,6 +77,7 @@ public class DatabaseService : IDisposable
         _db.Schema.CreateTable<WantedOffEntity>();
         _db.Schema.CreateTable<ConfirmedScheduleEntity>();
         _db.Schema.CreateTable<SavedRosterInfoEntity>();
+        AddMissingRosterInfoColumns();
         _db.Schema.CreateTable<ShiftColorEntity>();
         _db.Schema.CreateTable<AppSettingEntity>();
         _db.Schema.CreateTable<TeamEntity>();
@@ -95,6 +96,17 @@ public class DatabaseService : IDisposable
         if (!columns.Contains(nameof(StaffMemberEntity.TenureMonths)))
         {
             _db.Execute("ALTER TABLE StaffMemberEntity ADD COLUMN TenureMonths INTEGER");
+        }
+    }
+
+    // 완화 기록 열은 2.1.0이 더한다. 기본값이 빈 글인 추가 열이라 이전 파일의 근무표 정보가 그대로 열리고 완화 없음으로 읽힌다.
+    // 완화 종류가 늘어도 이 글의 항목만 늘어 열은 더하지 않는다.
+    private void AddMissingRosterInfoColumns()
+    {
+        var columns = _db.Query<string>("SELECT name FROM pragma_table_info('SavedRosterInfoEntity')");
+        if (!columns.Contains(nameof(SavedRosterInfoEntity.Relaxations)))
+        {
+            _db.Execute("ALTER TABLE SavedRosterInfoEntity ADD COLUMN Relaxations TEXT NOT NULL DEFAULT ''");
         }
     }
 

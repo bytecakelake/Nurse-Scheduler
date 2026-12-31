@@ -78,6 +78,16 @@ public static class CpSatSolverSettings
             issues.Add($"공정성 계산량은 {MinFairnessBudget}~{MaxFairnessBudget} 사이여야 합니다(지금 {budget}).");
         }
 
+        if (!Enum.IsDefined(options.Relaxation.First))
+        {
+            issues.Add($"알 수 없는 완화입니다({(int)options.Relaxation.First}).");
+        }
+
+        if (options.Relaxation.OffDayLimit is < RelaxationOptions.MinOffDayLimit or > RelaxationOptions.MaxOffDayLimit)
+        {
+            issues.Add($"휴무 줄이기 한도는 {RelaxationOptions.MinOffDayLimit}~{RelaxationOptions.MaxOffDayLimit}일 사이여야 합니다(지금 {options.Relaxation.OffDayLimit}).");
+        }
+
         return issues;
     }
 

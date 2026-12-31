@@ -136,6 +136,10 @@
                             <TextBlock Classes="sub" Text="만들기가 끝난 이유" />
                             <TextBlock FontWeight="SemiBold" Text="{Binding EndReasonText}" TextWrapping="Wrap" />
                         </StackPanel>
+                        <StackPanel IsVisible="{Binding HasRelaxation}">
+                            <TextBlock Classes="sub" Text="휴무 기준 완화" />
+                            <TextBlock FontWeight="SemiBold" Text="{Binding RelaxationText}" TextWrapping="Wrap" />
+                        </StackPanel>
                         <StackPanel>
                             <TextBlock Classes="sub" Text="만든 날" />
                             <TextBlock FontWeight="SemiBold" Text="{Binding MadeOnText}" TextWrapping="Wrap" />

@@ -47,6 +47,9 @@ public sealed class GenerationOptions
 
     /// <summary>공정성 단계의 계산량(결정적 시간)을 직접 정한다. 없으면 공정성 단계의 기본값.</summary>
     public double? FairnessBudget { get; set; }
+
+    /// <summary>휴무 기준을 지킬 수 없는 달에 완화를 쓸 수 있는지와 그 순서, 한도. 기본은 완화 없음이다.</summary>
+    public RelaxationOptions Relaxation { get; set; } = new();
 }
 
 /// <summary>근무표 만들기가 끝난 이유. 근무표가 없으면 <see cref="None"/>.</summary>
@@ -379,6 +382,9 @@ public class ScheduleResult
 
     /// <summary>솔버에 실제로 넘긴 시드.</summary>
     public int Seed { get; set; }
+
+    /// <summary>휴무 기준을 완화해 만들었으면 쓴 완화. 완화 없이 만들었거나 근무표가 없으면 null이다.</summary>
+    public RosterRelaxation? Relaxation { get; set; }
 }
 
 /// <summary>

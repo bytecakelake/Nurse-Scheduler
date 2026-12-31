@@ -214,6 +214,47 @@
                             <TextBlock Classes="sub" Text="{Binding BudgetHelp}" IsVisible="{Binding IsBudgetOwn}" />
                         </StackPanel>
                     </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="휴무 기준 완화" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="휴무가 모자란 달에 휴무 기준(토·일 + 1일)을 낮출 수 있게 할지 정합니다" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding RelaxationModeIndex}" AutomationProperties.Name="휴무 기준 완화">
+                                <ListBoxItem Content="대화상자에서 켤 때만" />
+                                <ListBoxItem Content="자동" />
+                            </ListBox>
+                            <TextBlock Classes="sub" Text="자동은 완화 없이 만들 수 없을 때 대화상자에서 켜지 않아도 완화합니다. 어느 쪽이든 쓴 완화는 결과에 알립니다." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="먼저 쓸 완화" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="완화 없이 만들 수 없을 때 먼저 시도할 완화" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding RelaxFirstIndex}" AutomationProperties.Name="먼저 쓸 완화">
+                                <ListBoxItem Content="휴무 줄이기" />
+                                <ListBoxItem Content="M 없애기" />
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="set">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" MinHeight="36">
+                                <TextBlock Text="휴무 줄이기 한도" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="sub" Text="한 사람이 휴무 기준보다 줄어들 수 있는 일수" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Classes="seg" SelectionMode="AlwaysSelected" SelectedIndex="{Binding RelaxLimitIndex}" AutomationProperties.Name="휴무 줄이기 한도">
+                                <ListBoxItem Content="1일" />
+                                <ListBoxItem Content="2일" />
+                                <ListBoxItem Content="3일" />
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
                   </StackPanel>
                 </StackPanel>
 

@@ -109,6 +109,51 @@ public partial class GenerationSettingsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>휴무 기준 완화의 선택(0 대화상자에서 켤 때만, 1 자동).</summary>
+    public int RelaxationModeIndex
+    {
+        get => (int)_settings.RelaxationMode;
+        set
+        {
+            if (Enum.IsDefined((RelaxationMode)value))
+            {
+                _settings.SetRelaxationMode((RelaxationMode)value);
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>먼저 쓸 완화의 선택(0 휴무 줄이기, 1 M 없애기).</summary>
+    public int RelaxFirstIndex
+    {
+        get => _settings.RelaxFirst == RelaxationKind.MidRemoval ? 1 : 0;
+        set
+        {
+            if (value is 0 or 1)
+            {
+                _settings.SetRelaxFirst(value == 1 ? RelaxationKind.MidRemoval : RelaxationKind.OffDayDeviation);
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>휴무 줄이기 한도의 선택(0 1일, 1 2일, 2 3일).</summary>
+    public int RelaxLimitIndex
+    {
+        get => _settings.RelaxOffDayLimit - RelaxationOptions.MinOffDayLimit;
+        set
+        {
+            if (value >= 0 && value <= RelaxationOptions.MaxOffDayLimit - RelaxationOptions.MinOffDayLimit)
+            {
+                _settings.SetRelaxOffDayLimit(value + RelaxationOptions.MinOffDayLimit);
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
     public bool IsWorkersOwn => _settings.Workers is not null;
 
     public bool IsSeedFixed => _settings.FixedSeed is not null;
@@ -128,7 +173,7 @@ public partial class GenerationSettingsViewModel : ViewModelBase
     private static string BudgetRange =>
         $"{Number(CpSatSolverSettings.MinFairnessBudget)}에서 {Number(CpSatSolverSettings.MaxFairnessBudget)} 사이";
 
-    /// <summary>공정성 수준 기본값, CPU 코어, 난수 시드, 계산량을 한 번에 기본값으로 되돌린다. 표 밀도와 근무 색상은 그대로다.</summary>
+    /// <summary>공정성 수준 기본값, CPU 코어, 난수 시드, 계산량, 휴무 기준 완화 세 가지를 한 번에 기본값으로 되돌린다. 표 밀도와 근무 색상은 그대로다.</summary>
     [RelayCommand]
     private void Reset()
     {
@@ -158,6 +203,9 @@ public partial class GenerationSettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(WorkersChoice));
         OnPropertyChanged(nameof(SeedChoice));
         OnPropertyChanged(nameof(BudgetChoice));
+        OnPropertyChanged(nameof(RelaxationModeIndex));
+        OnPropertyChanged(nameof(RelaxFirstIndex));
+        OnPropertyChanged(nameof(RelaxLimitIndex));
         OnPropertyChanged(nameof(IsWorkersOwn));
         OnPropertyChanged(nameof(IsSeedFixed));
         OnPropertyChanged(nameof(IsBudgetOwn));

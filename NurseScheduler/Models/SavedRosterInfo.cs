@@ -49,6 +49,17 @@ public class SavedRosterInfoEntity
     /// <summary>근무표를 만들 때의 직원과 팀 정보의 지문(<see cref="RosterFingerprint"/>). 지금 값과 다르면 정보가 바뀐 것이다.</summary>
     [Required]
     public string Fingerprint { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 휴무 기준 완화를 쓴 근무표의 완화 기록(<see cref="RosterRelaxation.Encode"/>). 없으면 빈 글이다.
+    /// 완화 종류가 늘어도 열을 더하지 않고 이 글의 항목만 더한다. 이전 버전의 파일에는 기본값이 빈 글인 추가 열로 더한다.
+    /// </summary>
+    [Required]
+    public string Relaxations { get; set; } = string.Empty;
+
+    /// <summary>저장된 완화 기록을 읽은 값. 기록이 없으면 완화 없음이다.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public RosterRelaxation Relaxation => RosterRelaxation.Parse(Relaxations);
 }
 
 /// <summary>저장된 근무표를 검사할 때 쓰는 규칙 모음. 새 하드 제약은 그 규칙을 아는 버전이 만든 근무표에만 적용한다.</summary>
@@ -57,7 +68,7 @@ public enum RosterRuleSet
     /// <summary>2.0.0의 규칙. 밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 추가 밤 근무자의 근속 순서가 없다.</summary>
     Legacy = 0,
 
-    /// <summary>2.1.0 이후의 규칙(Legacy에 위 세 가지를 더한 것).</summary>
+    /// <summary>2.1.0 이후의 규칙(Legacy에 위 세 가지와 휴무 기준(토요일과 일요일 수 + 1일)을 더한 것).</summary>
     Current = 1,
 }
 

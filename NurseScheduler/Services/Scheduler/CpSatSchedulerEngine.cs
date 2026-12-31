@@ -60,54 +60,45 @@ public class CpSatSchedulerEngine
 
         var elapsed = Stopwatch.StartNew();
 
-        // 2. 첫 근무표: 규칙만 지키는 해를 찾는다. 다음 달 첫 며칠에도 규칙을 지켜 이어 갈 수 있는 근무표를 먼저 찾고,
+        // 2. 첫 근무표: 규칙만 지키는 해를 찾는다. 휴무 합계가 휴무 기준을 지킬 수 있으면 완화 없이 한 번 풀고, 모자라면 허락한 완화를 정해진 순서로 하나씩 시도한다
+        // (완화 없이는 합계만으로 이미 불가능이 증명되어 풀지 않는다). 각 시도는 다음 달 첫 며칠에도 규칙을 지켜 이어 갈 수 있는 근무표를 먼저 찾고,
         // 그런 근무표가 없거나 정한 계산량 안에 찾지 못하면 그 조건 없이 한도 없이 찾는다.
-        int lookahead = CpSatSolverSettings.LookaheadDays;
-        var (feasibility, fairness) = BuildPhaseModels(request, lookahead);
-        var firstSolver = new CpSolver
+        FirstRoster? found = null;
+        foreach (var attempt in RelaxationPlanner.Attempts(request))
         {
-            StringParameters = CpSatSolverSettings.BuildLookahead(seed, workers, CpSatSolverSettings.LookaheadBudget)
-        };
-        var firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
-        switch (JudgeLookahead(firstStatus, cancellationToken.IsCancellationRequested))
-        {
-            case LookaheadOutcome.Stopped:
-                result.StoppedByUser = true;
-                result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
-                return result;
-            case LookaheadOutcome.Fallback:
-                lookahead = 0;
-                (feasibility, fairness) = BuildPhaseModels(request, lookahead);
-                firstSolver = new CpSolver
+            var tried = SolveFirstRoster(request, attempt, seed, workers, cancellationToken);
+            if (tried.Status == CpSolverStatus.Infeasible)
+            {
+                continue;
+            }
+
+            if (tried.Status is not (CpSolverStatus.Feasible or CpSolverStatus.Optimal))
+            {
+                if (tried.Stopped || cancellationToken.IsCancellationRequested)
                 {
-                    StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
-                };
-                firstStatus = Solve(firstSolver, feasibility.Model, callback: null, cancellationToken);
-                break;
+                    result.StoppedByUser = true;
+                    result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
+                }
+                else
+                {
+                    result.Error = GenerationErrors.ModelFailed(tried.Status.ToString(), "first", request.Year, request.Month);
+                }
+
+                return result;
+            }
+
+            found = tried;
+            break;
         }
 
-        if (firstStatus == CpSolverStatus.Infeasible)
+        if (found is null)
         {
             result.ErrorMessage = "모든 규칙을 지키는 근무표가 없습니다.";
             result.DiagnosticBottlenecks = FindConflicts(request, cancellationToken);
             return result;
         }
 
-        if (firstStatus is not (CpSolverStatus.Feasible or CpSolverStatus.Optimal))
-        {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                result.StoppedByUser = true;
-                result.ErrorMessage = "스케줄을 하나도 찾기 전에 생성을 멈췄습니다.";
-            }
-            else
-            {
-                result.Error = GenerationErrors.ModelFailed(firstStatus.ToString(), "first", request.Year, request.Month);
-            }
-
-            return result;
-        }
-
+        var (feasibility, fairness, firstSolver, lookahead, stage) = (found.Feasibility, found.Fairness, found.Solver, found.Lookahead, found.Stage);
         result.NextMonthNotGuaranteed = lookahead == 0;
 
         // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
@@ -126,7 +117,7 @@ public class CpSatSchedulerEngine
         var built = fairness;
 
         var working = request.WorkingStaff;
-        int fairnessSafeGap = FairnessSafeGap(request);
+        int fairnessSafeGap = FairnessSafeGap(request, stage);
         var solver = new CpSolver
         {
             StringParameters = CpSatSolverSettings.BuildFairness(
@@ -171,6 +162,7 @@ public class CpSatSchedulerEngine
 
         result.IsOptimal = result.StopReason == ScheduleStopReason.ProvenFairest;
         result.StoppedByUser = result.StopReason == ScheduleStopReason.StoppedByUser;
+        result.Relaxation = RelaxationPlanner.Used(request, stage, result.Assignments);
         return Verify(result, request);
     }
 
@@ -178,14 +170,46 @@ public class CpSatSchedulerEngine
     /// 공정성 단계가 일찍 멈춰도 공정성을 잃지 않는 격차. 팀 수는 그 달의 팀이어야 한다:
     /// 일하는 직원이 없는 지운 팀까지 세면 필요한 근무가 늘어 허용치가 커지고 공정성을 잃는다.
     /// </summary>
-    internal static int FairnessSafeGap(ScheduleRequest request)
+    internal static int FairnessSafeGap(ScheduleRequest request, RelaxationStage stage = default)
     {
         int teamCount = request.MonthTeams.Count;
         int staffCount = request.WorkingStaff.Count;
-        var (minimumOffDays, maximumOffDays) = RosterMath.OffDaysRange(request.Year, request.Month, staffCount, teamCount);
+        var plan = RosterMath.PlanOffDays(request.Year, request.Month, staffCount, teamCount, stage);
         return CpSatSolverSettings.ComputeFairnessSafeGap(
-            DateTime.DaysInMonth(request.Year, request.Month), staffCount, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount),
-            minimumOffDays, maximumOffDays);
+            DateTime.DaysInMonth(request.Year, request.Month), staffCount, RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount, stage.RemoveMid),
+            plan.Min, plan.Max);
+    }
+
+    /// <summary>한 시도(완화 단계)의 첫 근무표 풀이 결과. 풀이가 멈췄으면 <see cref="Stopped"/>다.</summary>
+    private sealed record FirstRoster(CpSolverStatus Status, bool Stopped, RosterModel Feasibility, RosterModel Fairness, CpSolver Solver, int Lookahead, RelaxationStage Stage);
+
+    // 한 완화 단계에서 첫 근무표를 찾는다. 다음 달 첫 며칠에도 이어 갈 수 있는 근무표를 먼저 찾고, 없으면 그 조건 없이 한도 없이 찾는다.
+    // 불가능 판정은 미리 보기 없는 풀이만 내린다.
+    private static FirstRoster SolveFirstRoster(ScheduleRequest request, RelaxationStage stage, int seed, int workers, CancellationToken cancellationToken)
+    {
+        int lookahead = CpSatSolverSettings.LookaheadDays;
+        var (feasibility, fairness) = BuildPhaseModels(request, lookahead, stage);
+        var solver = new CpSolver
+        {
+            StringParameters = CpSatSolverSettings.BuildLookahead(seed, workers, CpSatSolverSettings.LookaheadBudget)
+        };
+        var status = Solve(solver, feasibility.Model, callback: null, cancellationToken);
+        switch (JudgeLookahead(status, cancellationToken.IsCancellationRequested))
+        {
+            case LookaheadOutcome.Stopped:
+                return new FirstRoster(status, true, feasibility, fairness, solver, lookahead, stage);
+            case LookaheadOutcome.Fallback:
+                lookahead = 0;
+                (feasibility, fairness) = BuildPhaseModels(request, lookahead, stage);
+                solver = new CpSolver
+                {
+                    StringParameters = CpSatSolverSettings.BuildFeasibility(seed, workers)
+                };
+                status = Solve(solver, feasibility.Model, callback: null, cancellationToken);
+                break;
+        }
+
+        return new FirstRoster(status, false, feasibility, fairness, solver, lookahead, stage);
     }
 
     /// <summary>
@@ -215,7 +239,8 @@ public class CpSatSchedulerEngine
             request.WantedRequests,
             request.LeaderNightDelegates,
             request.Carryover,
-            request.Teams);
+            request.Teams,
+            relaxation: result.Relaxation ?? RosterRelaxation.None);
         var violations = warnings.Where(w => w.IsHardViolation).ToList();
         if (violations.Count > 0)
         {
@@ -242,7 +267,7 @@ public class CpSatSchedulerEngine
         CancellationToken cancellationToken,
         double budget = CpSatSolverSettings.ConflictSearchBudget)
     {
-        var built = RosterModel.Build(request, diagnosticMode: true);
+        var built = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: RelaxationPlanner.Loosest(request));
         built.Model.AddAssumptions(built.Groups.Keys.ToList());
 
         var solver = new CpSolver
@@ -357,14 +382,14 @@ public class CpSatSchedulerEngine
         : LookaheadOutcome.Fallback;
 
     /// <summary>첫 근무표 단계와 공정성 단계의 모델을 같은 미리 보기 일수로 만든다.</summary>
-    internal static (RosterModel Feasibility, RosterModel Fairness) BuildPhaseModels(ScheduleRequest request, int lookaheadDays)
+    internal static (RosterModel Feasibility, RosterModel Fairness) BuildPhaseModels(ScheduleRequest request, int lookaheadDays, RelaxationStage stage = default)
     {
-        var fairness = RosterModel.Build(request, diagnosticMode: false, lookaheadDays);
-        AddFairnessObjective(fairness, request);
-        return (RosterModel.Build(request, diagnosticMode: false, lookaheadDays), fairness);
+        var fairness = RosterModel.Build(request, diagnosticMode: false, lookaheadDays, stage);
+        AddFairnessObjective(fairness, request, stage);
+        return (RosterModel.Build(request, diagnosticMode: false, lookaheadDays, stage), fairness);
     }
 
-    private static void AddFairnessObjective(RosterModel built, ScheduleRequest request)
+    private static void AddFairnessObjective(RosterModel built, ScheduleRequest request, RelaxationStage stage)
     {
         var model = built.Model;
         int days = built.DaysInMonth;
@@ -387,7 +412,7 @@ public class CpSatSchedulerEngine
             }
         }
 
-        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, request.MonthTeams.Count) / Math.Max(1, staff.Count);
+        int average = RosterMath.TotalWorkingShifts(request.Year, request.Month, request.MonthTeams.Count, stage.RemoveMid) / Math.Max(1, staff.Count);
         var workPenalties = new List<IntVar>();
         foreach (var s in staff)
         {
@@ -457,8 +482,10 @@ internal sealed class RosterModel
     /// 그 날들은 근무표에 담지 않고 월 단위 규칙(리더 밤 근무 4회, 월 휴무 균등, 근무 횟수, 공정성)에도 세지 않으며,
     /// 이번 달 마지막 날의 근무가 다음 달 초에 규칙을 지킬 수 없게 만들지 않는지만 본다.
     /// 다음 달의 희망 휴무가 요청에 있으면 그 날도 반영한다.
+    /// <paramref name="stage"/>는 휴무 기준 완화의 한 단계다. M 없애기는 이번 달 날짜의 M만 없애고(미리 보는 날은 다음 달 달력의 M을 그대로 둔다),
+    /// 휴무 줄이기는 1인당 휴무 범위를 바꾼다.
     /// </summary>
-    public static RosterModel Build(ScheduleRequest request, bool diagnosticMode, int lookaheadDays = 0)
+    public static RosterModel Build(ScheduleRequest request, bool diagnosticMode, int lookaheadDays = 0, RelaxationStage stage = default)
     {
         int days = DateTime.DaysInMonth(request.Year, request.Month);
         int horizon = days + lookaheadDays;
@@ -581,7 +608,8 @@ internal sealed class RosterModel
         {
             var date = firstDay.AddDays(d - 1);
             var mids = LinearExpr.Sum(staffList.Select(s => x[(s.Id, d, ShiftCodes.Mid)]));
-            model.Add(mids == (RosterMath.IsMidShiftDay(date.Year, date.Month, date.Day) ? 1 : 0));
+            bool midRequired = RosterMath.IsMidShiftDay(date.Year, date.Month, date.Day) && !(stage.RemoveMid && d <= days);
+            model.Add(mids == (midRequired ? 1 : 0));
         }
 
         // 4. 역할: 리더는 저녁 근무 없음, 밤 근무 정확히 4회(2일 연속 2번). 추가 밤 근무자가 아닌 일반·신규는 밤 근무 없음.
@@ -668,14 +696,35 @@ internal sealed class RosterModel
             }
         }
 
-        // 6. 월 휴무(OFF+W)를 전 직원에게 고르게
-        var (minOff, maxOff) = RosterMath.OffDaysRange(request.Year, request.Month, staffList.Count, teams.Count);
+        // 6. 월 휴무(OFF+W)는 휴무 기준(토요일과 일요일 수 + 1일) 이상이고 전 직원에게 고르게 나눈다.
+        // 휴무 합계가 모자란 달은 완화 단계에 따라 일부 직원이 기준보다 한도 안에서 적게 쉰다(기준보다 많이 쉴 수는 없다).
+        var plan = RosterMath.PlanOffDays(request.Year, request.Month, staffList.Count, teams.Count, stage);
+        var reducedFlags = new List<BoolVar>();
         foreach (var staff in staffList)
         {
-            var g = Group($"off_range_{staff.Id}", $"'{staff.Name}'의 이번 달 휴무 {minOff}~{maxOff}일(전 직원 고르게)");
+            string label = plan.Shortfall == 0
+                ? $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 이상, 전 직원 고르게)"
+                : $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 = {plan.Basis}일, 휴무 합계가 모자라 줄일 수 있는 한도 안)";
+            var g = Group($"off_range_{staff.Id}", label);
             var offCount = LinearExpr.Sum(Enumerable.Range(1, days).Select(d => x[(staff.Id, d, ShiftCodes.Off)]));
-            Add(offCount >= minOff, g);
-            Add(offCount <= maxOff, g);
+            if (plan.Shortfall > 0 && stage.MaxReducedPeople is not null && !diagnosticMode)
+            {
+                // 줄어드는 사람 수를 세는 변수: 켜지지 않은 직원은 기준 이상, 켜진 직원은 기준 − 한도까지.
+                var reduced = model.NewBoolVar($"off_reduced_{staff.Id}");
+                reducedFlags.Add(reduced);
+                Add(offCount >= plan.Basis - stage.OffDayDeviation * reduced, g);
+            }
+            else
+            {
+                Add(offCount >= plan.Min, g);
+            }
+
+            Add(offCount <= plan.Max, g);
+        }
+
+        if (reducedFlags.Count > 0)
+        {
+            model.Add(LinearExpr.Sum(reducedFlags) <= stage.MaxReducedPeople!.Value);
         }
 
         foreach (var staff in staffList)
