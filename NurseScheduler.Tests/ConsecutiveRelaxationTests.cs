@@ -254,6 +254,158 @@ public class ConsecutiveRelaxationTests
         Assert.Equal(3 * (6 + 1) + 1, RosterModel.RunCostOf(request, assignments));
     }
 
+    // ---- 공정성 단계는 4일 초과 연속 근무를 늘리지 못한다 ----
+
+    // 6월(휴무가 남는 달) 한 팀 6명: 리더와 신규가 26~30일 희망 휴무라 월말 며칠은 나머지 4명이 모두 일해야 한다.
+    private static ScheduleRequest MonthEndRuns(int workers)
+    {
+        var staff = Team();
+        var request = new ScheduleRequest
+        {
+            Year = Year,
+            Month = 6,
+            StaffMembers = staff,
+            LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            WantedRequests = [.. new uint[] { 1, 2 }.SelectMany(id => Enumerable.Range(26, 5).Select(d => new WantedOffEntity { StaffMemberId = id, Year = Year, Month = 6, Day = d }))],
+            Options = new GenerationOptions
+            {
+                Workers = Math.Min(workers, Environment.ProcessorCount),
+                FixedSeed = 3,
+                FairnessBudget = 4.0,
+                Relaxation = new RelaxationOptions { Allowed = true },
+            },
+        };
+        return request;
+    }
+
+    [Fact]
+    public void Engine_FairnessPhase_KeepsTheRefinedRunCost()
+    {
+        var request = MonthEndRuns(workers: 4);
+        var result = Generate(request);
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+
+        // 이 입력에서 4일을 넘는 연속 근무의 가장 작은 비용(다음 달 미리 보기 없이)을 따로 구한다. 공정성 단계가 끝난 근무표의 값이 그와 같아야 한다.
+        var built = RosterModel.Build(request, diagnosticMode: false, lookaheadDays: 0, stage: new RelaxationStage(false, 0, RelaxRun: true));
+        built.Model.Minimize(built.RunCost()!);
+        var solver = new CpSolver { StringParameters = "num_workers:4 max_time_in_seconds:60 random_seed:1" };
+        Assert.Equal(CpSolverStatus.Optimal, solver.Solve(built.Model));
+
+        Assert.Equal((long)solver.ObjectiveValue, RosterModel.RunCostOf(request, result.Assignments));
+        Assert.Empty(RunViolations(Validate(request, result, result.Relaxation)));
+    }
+
+    // ---- 시도 순서와 다음 달 확인 ----
+
+    private static List<StaffMemberEntity> Teams(params int[] sizes)
+    {
+        var staff = new List<StaffMemberEntity>();
+        uint id = 1;
+        for (int team = 1; team <= sizes.Length; team++)
+        {
+            for (int k = 0; k < sizes[team - 1]; k++, id++)
+            {
+                var role = k == 0 ? NurseRole.Leader : k == 1 ? NurseRole.Newbie : NurseRole.General;
+                staff.Add(new StaffMemberEntity { Id = id, Name = $"{team}팀-{k}", Role = role, TeamId = team, MaxConsecutiveDays = 4, TenureMonths = 24 });
+            }
+        }
+
+        return staff;
+    }
+
+    private static ScheduleRequest ShortMonth(List<StaffMemberEntity> staff, int month = 5) => new()
+    {
+        Year = Year,
+        Month = month,
+        StaffMembers = staff,
+        LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+        Options = new GenerationOptions { Workers = 1, FixedSeed = 5, FairnessBudget = 0.05, Relaxation = new RelaxationOptions { Allowed = true, OffDayLimit = 2 } },
+    };
+
+    [Theory]
+    [InlineData(RelaxationKind.OffDayDeviation)]
+    [InlineData(RelaxationKind.MidRemoval)]
+    public void Attempts_WithTwoTeamsOfFiveAndFour_PutEveryRunAttemptAfterEveryOtherOne_KeepingTheirOrder(RelaxationKind first)
+    {
+        var request = ShortMonth(Teams(5, 4));
+        request.Options.Relaxation.First = first;
+        var attempts = RelaxationPlanner.Attempts(request).ToList();
+
+        int firstRun = attempts.FindIndex(a => a.RelaxRun);
+        Assert.True(firstRun > 0);
+        Assert.All(attempts.Skip(firstRun), a => Assert.True(a.RelaxRun));
+        Assert.All(attempts.Take(firstRun), a => Assert.False(a.RelaxRun));
+
+        // 연속 근무일 늘리기를 더한 시도는 그것을 뺀 시도와 같은 순서이고, 둘 다 한 가지 이상 휴무 기준 완화를 쓴다(휴무가 모자란 달이다).
+        Assert.Equal(attempts.Take(firstRun), attempts.Skip(firstRun).Select(a => a with { RelaxRun = false }));
+        Assert.All(attempts, a => Assert.True(a.RemoveMid || a.OffDayDeviation > 0));
+        Assert.Equal(2, RelaxationPlanner.Segments(attempts).Count);
+    }
+
+    [Fact]
+    public void Engine_AnEarlierAttemptThatFailsTheNextMonthCheck_YieldsToALaterOneThatPasses()
+    {
+        // 5월(휴무가 모자란 달)에 첫 시도(휴무 줄이기)는 6월 1~5일 희망 휴무까지 이어 가면 불가능하지만 이어 가기 없이는 풀린다. 뒤 시도가 이어 가면 그 근무표를 써야 한다.
+        var request = ShortMonth(Teams(5));
+        request.Options.Relaxation.OffDayLimit = 1;
+        request.WantedRequests =
+        [
+            new() { StaffMemberId = 4, Year = Year, Month = 5, Day = 26 }, new() { StaffMemberId = 1, Year = Year, Month = 6, Day = 1 },
+            new() { StaffMemberId = 5, Year = Year, Month = 6, Day = 2 }, new() { StaffMemberId = 2, Year = Year, Month = 6, Day = 2 },
+            new() { StaffMemberId = 3, Year = Year, Month = 5, Day = 29 }, new() { StaffMemberId = 1, Year = Year, Month = 5, Day = 27 },
+            new() { StaffMemberId = 2, Year = Year, Month = 5, Day = 28 }, new() { StaffMemberId = 2, Year = Year, Month = 6, Day = 5 },
+        ];
+
+        var first = RelaxationPlanner.Attempts(request).First();
+        Assert.False(SolvableWith(request, first, CpSatSolverSettings.LookaheadDays));
+        Assert.True(SolvableWith(request, first, 0));
+
+        var result = Generate(request);
+
+        Assert.True(result.IsFeasible, result.ErrorMessage);
+        Assert.False(result.NextMonthNotGuaranteed);
+        // 첫 시도는 두 사람이 1일씩 줄이는 것이다. 쓴 것은 M을 없앴거나 한 사람이 2일을 줄인 뒤 시도다.
+        Assert.True(result.Relaxation!.MidRemoved || result.Relaxation.OffDayReductions.Values.Any(days => days == 2));
+    }
+
+    private static bool SolvableWith(ScheduleRequest request, RelaxationStage stage, int lookahead)
+    {
+        var built = RosterModel.Build(request, diagnosticMode: false, lookaheadDays: lookahead, stage: stage);
+        var status = new CpSolver { StringParameters = "num_workers:1 max_time_in_seconds:20 random_seed:1" }.Solve(built.Model);
+        return status is CpSolverStatus.Feasible or CpSolverStatus.Optimal;
+    }
+
+    // ---- 진단: 합집합 모델과 단계별 탐색 ----
+
+    [Fact]
+    public void Diagnosis_UnionModelInAShortMonth_AlsoRelaxesTheRunLimit()
+    {
+        var request = ShortMonth(Teams(5));
+        var loosest = RelaxationPlanner.Loosest(request);
+        Assert.True(loosest is { Union: true, RelaxRun: true });
+
+        var built = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: loosest);
+        Assert.Contains(built.Groups.Values, text => text.Contains("연속 근무 최대 30일"));
+
+        request.Options.Relaxation.Allowed = false;
+        var plain = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: RelaxationPlanner.Loosest(request));
+        Assert.DoesNotContain(plain.Groups.Values, text => text.Contains("연속 근무 최대 30일"));
+    }
+
+    [Fact]
+    public void FindConflicts_WhenTheUnionSearchGivesUp_ReallyUsesThePerStageSearch()
+    {
+        var request = ShortMonth(Teams(5));
+        request.WantedRequests = [.. Enumerable.Range(1, 14).Select(d => new WantedOffEntity { StaffMemberId = 3, Year = Year, Month = 5, Day = d })];
+
+        // 합집합 탐색의 계산량을 거의 없애면 좁히지 못하고, 단계별 탐색이 이름을 붙인 결과를 돌려준다.
+        var lines = CpSatSchedulerEngine.FindConflicts(request, CancellationToken.None, budget: 0.0001);
+
+        Assert.Contains(lines, text => text.Contains("완화마다 따로 찾았습니다"));
+        Assert.Contains(lines, text => text.StartsWith("[휴무 줄이기") && text.Contains("다음 조건을 모두 함께 지킬 수는 없습니다"));
+        Assert.Contains(lines, text => text.Contains("희망 휴무"));
+    }
+
     // ---- 월말 이월 ----
 
     [Fact]

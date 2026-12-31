@@ -244,4 +244,39 @@ public class CliRelaxationTests
         using var cli = ShortMonthHarness();
         Assert.Contains("연속 근무", cli.Run("help", "generate").Term.Output);
     }
+
+    [Fact]
+    public void Import_ARunThatContinuesFromTheSavedPreviousMonth_IsInferredWithTheCarriedDays()
+    {
+        using var cli = ShortMonthHarness();
+        uint id;
+        using (var db = cli.Open())
+        {
+            var staff = db.GetAllStaff();
+            id = staff.First(member => member.Name == "이간호").Id;
+
+            // 3월 말 3일(29~31일) 근무, 4월 1~2일 근무: 이번 달만 보면 2일이지만 이어서 5일 연속이다.
+            db.ReplaceSavedSchedule(2026, 3, staff.ToDictionary(
+                member => member.Id,
+                member => Enumerable.Range(1, 31).ToDictionary(d => d, d => member.Id == id && d >= 29 ? ShiftCodes.Day : ShiftCodes.Off)),
+                new SavedRosterInfoEntity { MadeOn = "2026-03-01", Fingerprint = "abc123" });
+            db.ReplaceSavedSchedule(2026, 4, staff.ToDictionary(
+                member => member.Id,
+                member => Enumerable.Range(1, 30).ToDictionary(d => d, d => member.Id == id && d <= 2 ? ShiftCodes.Day : ShiftCodes.Off)),
+                new SavedRosterInfoEntity { MadeOn = "2026-03-20", Fingerprint = "abc123" });
+        }
+
+        string file = Path.Combine(cli.Folder, "carried.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", "2026-04", file).Code);
+
+        var (code, import) = cli.Run("import", "2026-04", file, "--replace");
+
+        Assert.Equal(ExitCode.Ok, code);
+        using (var db = cli.Open())
+        {
+            Assert.Equal($"run={id}:5", db.GetSavedRosterInfo(2026, 4)!.Relaxations);
+        }
+
+        Assert.Contains("'이간호' 5일 연속 근무", import.Output);
+    }
 }
