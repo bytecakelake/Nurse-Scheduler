@@ -753,6 +753,45 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Generate_RefusesARosterThatOnlyTheNewRulesBreak_AndSavesNothing()
+    {
+        // 규칙을 지키는 근무표에서 같은 팀 두 사람의 하루 근무를 맞바꿔, 2.0.0 규칙으로는 통과하고 새 규칙으로만 어기는 근무표를 만든다.
+        using var cli = new CliHarness();
+        int Hard(ScheduleRequest r, Dictionary<uint, Dictionary<int, string>> a, RosterRuleSet rules) =>
+            RosterValidator.ValidateRoster(r.Year, r.Month, r.StaffMembers, a, rules, r.WantedRequests, r.LeaderNightDelegates, r.Carryover, r.Teams).Count(w => w.IsHardViolation);
+        bool found = false;
+        cli.Engine = (request, progress, token) =>
+        {
+            var result = CliTestRosters.Generate(request, progress, token);
+            var people = request.StaffMembers.Where(s => s.Role != NurseRole.Leader).ToList();
+            foreach (var a in people)
+            {
+                foreach (var b in people.Where(s => s.Id > a.Id && s.TeamId == a.TeamId))
+                {
+                    for (int d = 1; d <= 31 && !found; d++)
+                    {
+                        var copy = result.Assignments.ToDictionary(p => p.Key, p => new Dictionary<int, string>(p.Value));
+                        (copy[a.Id][d], copy[b.Id][d]) = (copy[b.Id][d], copy[a.Id][d]);
+                        if (Hard(request, copy, RosterRuleSet.Legacy) == 0 && Hard(request, copy, RosterRuleSet.Current) > 0)
+                        {
+                            result.Assignments = copy;
+                            found = true;
+                        }
+                    }
+                }
+            }
+
+            return result;
+        };
+
+        var (code, _) = cli.Run("generate", Month);
+
+        Assert.True(found, "2.0.0 규칙으로만 통과하는 근무표를 찾지 못했습니다.");
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
     public void Check_NeverChangesTheSavedRoster()
     {
         using var cli = new CliHarness();
