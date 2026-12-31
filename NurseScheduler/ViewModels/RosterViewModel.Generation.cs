@@ -140,9 +140,10 @@ public partial class RosterViewModel
                 found.Add(new GenerationCheck(GenerationCheckKind.Warning, "휴무 기준 완화", relaxing, null, null));
             }
 
-            if (RelaxationTexts.RunPreview(probe) is { Length: > 0 } relaxingRuns)
+            // 휴무가 모자란 달은 위의 한 줄이 연속 근무일 늘리기까지 순서로 알리므로, 그렇지 않은 달에만 안내 한 줄을 보인다(경고가 아니다).
+            if (!found.Any(check => check.Title == "휴무 기준 완화") && RelaxationTexts.RunPreview(probe) is { Length: > 0 } relaxingRuns)
             {
-                found.Add(new GenerationCheck(GenerationCheckKind.Warning, "연속 근무 한도 완화", relaxingRuns, null, null));
+                found.Add(new GenerationCheck(GenerationCheckKind.Info, "연속 근무 한도 완화", relaxingRuns, null, null));
             }
 
             if (!hasPrevious)
@@ -294,7 +295,8 @@ public partial class RosterViewModel
 
             _lastFailure = (year, month, reason, [.. result.DiagnosticBottlenecks]);
             RefreshPanel();
-            var failed = new GenerationFailedDialogViewModel(month, reason, result.DiagnosticBottlenecks, RosterRows.Count > 0);
+            var failed = new GenerationFailedDialogViewModel(month, reason, result.DiagnosticBottlenecks, RosterRows.Count > 0,
+                RelaxationTexts.RunLimitHint(result.DiagnosticBottlenecks, request.Options.Relaxation.Allowed, command: false));
             Dialog.Show(failed);
             var again = await failed.Result;
             Dialog.Close(failed);

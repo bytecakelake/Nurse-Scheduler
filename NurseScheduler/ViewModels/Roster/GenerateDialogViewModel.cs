@@ -27,6 +27,9 @@ public enum GenerationCheckKind
 
     /// <summary>알리기만 한다.</summary>
     Warning,
+
+    /// <summary>주의가 필요 없는 안내(노란 경고가 아닌 보통 줄).</summary>
+    Info,
 }
 
 /// <summary>생성하기 전 확인 한 줄. <see cref="Fix"/>가 있으면 고칠 곳으로 가는 버튼이 붙는다.</summary>

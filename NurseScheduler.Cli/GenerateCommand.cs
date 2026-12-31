@@ -150,6 +150,11 @@ internal static class GenerateCommand
                 term.Notice($"  - {cause.TrimStart().TrimStart('-').TrimStart()}");
             }
 
+            if (RelaxationTexts.RunLimitHint(result.DiagnosticBottlenecks, request.Options.Relaxation.Allowed, command: true) is { Length: > 0 } hint)
+            {
+                term.Notice(hint);
+            }
+
             if (expected.Count != 0)
             {
                 term.Notice("저장된 근무표는 그대로입니다.");

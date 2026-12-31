@@ -131,7 +131,9 @@ public class RelaxationFlowTests : IDisposable
         // 허락하지 않으면 시작은 막히고, 허락하면 연속 근무 한도 완화를 미리 알린다.
         Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화");
         setup.Relax = true;
-        Assert.Contains(setup.Checks, check => check.Title == "연속 근무 한도 완화" && check.Detail.Contains("30일"));
+        // 휴무가 모자란 달이라 휴무 기준 완화 한 줄이 연속 근무일 늘리기까지 순서로 알린다(별도 줄은 없다).
+        Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화");
+        Assert.Contains(setup.Checks, check => check.Title == "휴무 기준 완화" && check.Detail.Contains("연속 근무일 늘리기"));
         setup.Start();
         await TestRosters.FinishAsync(vm, running);
 
@@ -169,6 +171,44 @@ public class RelaxationFlowTests : IDisposable
         setup.Cancel();
         await running;
         Assert.Null(_db.GetSavedRosterInfo(Year, Month));
+    }
+
+    [UiFact]
+    public async Task RunLimitLine_IsANeutralInfoLine_ShownOnceAfterTickingInAMonthThatIsNotShort()
+    {
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "한간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4, TenureMonths = 24 })); // 6명이면 5월도 휴무가 모자라지 않는다
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화"); // 허락하지 않았으면 없다
+        setup.Relax = true;
+        var line = Assert.Single(setup.Checks, check => check.Title == "연속 근무 한도 완화");
+        Assert.Equal(GenerationCheckKind.Info, line.Kind);
+        Assert.False(line.IsWarning);
+        Assert.False(line.IsBlocking);
+        Assert.DoesNotContain(setup.Checks, check => check.IsWarning && check.Title.Contains("완화"));
+        setup.Cancel();
+        await running;
+    }
+
+    [UiFact]
+    public async Task FailureDialog_WhenTheRunLimitConflictsAndRelaxationIsOff_SuggestsTurningItOn()
+    {
+        Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = "한간호", Role = NurseRole.General, TeamId = 1, MaxConsecutiveDays = 4, TenureMonths = 24 }));
+        ArrangeAFirstDayThatOnlyALongerRunCanCover();
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is GenerationFailedDialogViewModel, vm.Dialog);
+        var failed = (GenerationFailedDialogViewModel)vm.Dialog.Current!;
+
+        Assert.True(failed.HasHint);
+        Assert.Contains("완화를 켜거나", failed.Hint);
+        Assert.Contains("30일", failed.Hint);
+        failed.Cancel();
+        await running;
     }
 
     [UiFact]

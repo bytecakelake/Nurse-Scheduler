@@ -31,14 +31,17 @@ public enum RelaxationMode
     Auto = 1,
 }
 
-/// <summary>완화의 시도 순서. 먼저 쓸 완화를 앞에 두고 나머지는 기본 순서를 따른다.</summary>
+/// <summary>
+/// 휴무 기준 완화(휴무 줄이기, M 없애기)의 시도 순서. 먼저 쓸 완화를 앞에 두고 나머지는 기본 순서를 따른다.
+/// 연속 근무일 늘리기는 순서에 없다: 항상 마지막에, 앞의 시도가 모두 불가능으로 증명된 뒤에만 쓴다.
+/// </summary>
 public static class RelaxationOrder
 {
     /// <summary>먼저 쓸 완화를 정하지 않았을 때의 순서.</summary>
-    public static readonly IReadOnlyList<RelaxationKind> Default = [RelaxationKind.OffDayDeviation, RelaxationKind.ConsecutiveDays, RelaxationKind.MidRemoval];
+    public static readonly IReadOnlyList<RelaxationKind> Default = [RelaxationKind.OffDayDeviation, RelaxationKind.MidRemoval];
 
     public static IReadOnlyList<RelaxationKind> From(RelaxationKind first) =>
-        [first, .. Default.Where(kind => kind != first)];
+        first == RelaxationKind.MidRemoval ? [RelaxationKind.MidRemoval, RelaxationKind.OffDayDeviation] : Default;
 }
 
 /// <summary>생성하기 요청이 쓰는 완화 설정. 하드 제약을 바꾸지 않고, 휴무 기준을 지킬 수 없을 때만 의미가 있다.</summary>

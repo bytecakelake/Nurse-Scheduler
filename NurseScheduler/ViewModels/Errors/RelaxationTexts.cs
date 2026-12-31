@@ -100,7 +100,7 @@ public static class RelaxationTexts
 
         string runNote = stages.Any(stage => stage.RelaxRun) ? " 연속 근무일 늘리기가 든 것은 그것이 없는 앞의 시도가 모두 불가능으로 증명된 뒤에만 씁니다." : string.Empty;
         return $"{request.Month}월은 휴무가 {plan.Shortfall}일 모자라(휴무 기준 {plan.Basis}일 × {people}명) 휴무 기준을 완화해 만듭니다. " +
-               "완화 없이는 만들 수 없어 다음 순서로 시도합니다. 앞의 것으로 다음 달 1~5일까지 이어 갈 수 있으면 뒤의 것은 쓰지 않고, " +
+               $"완화 없이는 만들 수 없어 다음 순서로 시도합니다. 앞의 것으로 다음 달 1~{CpSatSolverSettings.LookaheadDays}일까지 이어 갈 수 있으면 뒤의 것은 쓰지 않고, " +
                $"다음 달을 이어 가는 것이 덜 많은 완화보다 앞서므로 앞의 것이 이어 가지 못하면 뒤의 것을 쓸 수 있습니다.{runNote} {string.Join(" → ", stages.Select(Name))}";
     }
 
@@ -111,7 +111,18 @@ public static class RelaxationTexts
     public static string RunPreview(ScheduleRequest request) =>
         request.Options.Relaxation.Allowed
             ? $"규칙을 모두 지키는 근무표가 없다고 증명되면 연속 근무 한도({RelaxationOptions.StandardConsecutiveDays}일)를 {RelaxationOptions.RelaxedConsecutiveDays}일까지 늘려 다시 시도합니다. " +
-              $"한도를 {RelaxationOptions.StandardConsecutiveDays}일보다 짧게 정한 직원은 늘리지 않고, 5일 이상 연속 근무는 가장 적게 합니다."
+              $"한도를 {RelaxationOptions.StandardConsecutiveDays}일보다 짧게 정한 직원은 늘리지 않고, {RelaxationOptions.StandardConsecutiveDays + 1}일 이상 연속 근무는 가장 적게 합니다."
+            : string.Empty;
+
+    /// <summary>
+    /// 만들 수 없을 때 부딪히는 조건에 연속 근무 4일 한도가 있고 완화를 허락하지 않았으면, 완화를 켜라는 안내. 아니면 빈 글이다.
+    /// <paramref name="command"/>는 명령줄이면 true(<c>--relax</c>를 알린다).
+    /// </summary>
+    public static string RunLimitHint(IEnumerable<string> causes, bool relaxAllowed, bool command) =>
+        !relaxAllowed && causes.Any(cause => cause.Contains($"연속 근무 최대 {RelaxationOptions.StandardConsecutiveDays}일"))
+            ? $"연속 근무 한도({RelaxationOptions.StandardConsecutiveDays}일) 때문에 부딪힙니다. " +
+              (command ? "--relax를 붙이거나 설정에서 휴무 기준 완화를 자동으로 하면" : "생성하기 대화상자에서 완화를 켜거나 설정에서 휴무 기준 완화를 자동으로 하면") +
+              $" 규칙을 지키는 근무표가 없을 때 한도를 {RelaxationOptions.RelaxedConsecutiveDays}일까지 늘려 다시 시도합니다."
             : string.Empty;
 
     /// <summary>불러온 근무표가 완화한 것으로 설명되어 그렇게 기록했다는 불러오기 안내. 완화가 없으면 빈 글이다.</summary>

@@ -200,9 +200,10 @@ public class RelaxationSettingsTests : IDisposable
     [Fact]
     public void RelaxationOrder_PutsTheChosenFirstAndKeepsTheRestInTheDefaultOrder()
     {
-        Assert.Equal([RelaxationKind.OffDayDeviation, RelaxationKind.ConsecutiveDays, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.OffDayDeviation));
-        Assert.Equal([RelaxationKind.MidRemoval, RelaxationKind.OffDayDeviation, RelaxationKind.ConsecutiveDays], RelaxationOrder.From(RelaxationKind.MidRemoval));
-        Assert.Equal([RelaxationKind.ConsecutiveDays, RelaxationKind.OffDayDeviation, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.ConsecutiveDays));
+        // 연속 근무일 늘리기는 선택에 없고 항상 마지막이다(계획자가 따로 붙인다).
+        Assert.Equal([RelaxationKind.OffDayDeviation, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.OffDayDeviation));
+        Assert.Equal([RelaxationKind.MidRemoval, RelaxationKind.OffDayDeviation], RelaxationOrder.From(RelaxationKind.MidRemoval));
+        Assert.Equal(RelaxationOrder.Default, RelaxationOrder.From(RelaxationKind.ConsecutiveDays));
     }
 
     // 설정 화면의 고르는 칸
@@ -215,15 +216,14 @@ public class RelaxationSettingsTests : IDisposable
         Assert.Equal((0, 0, 0), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
 
         page.RelaxationModeIndex = 1;
-        page.RelaxFirstIndex = 2;
+        page.RelaxFirstIndex = 1;
         page.RelaxLimitIndex = 2;
 
         Assert.Equal((RelaxationMode.Auto, RelaxationKind.MidRemoval, 3), (vm.RelaxationMode, vm.RelaxFirst, vm.RelaxOffDayLimit));
-        Assert.Equal((1, 2, 2), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
+        Assert.Equal((1, 1, 2), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
 
-        page.RelaxFirstIndex = 1;
-        Assert.Equal(RelaxationKind.ConsecutiveDays, vm.RelaxFirst);
-        Assert.Equal("run", _db.GetSettings()[AppSettings.RelaxFirstName]);
+        page.RelaxFirstIndex = 2; // 선택은 둘뿐이다(휴무 줄이기, M 없애기). 범위 밖은 무시한다.
+        Assert.Equal((1, RelaxationKind.MidRemoval), (page.RelaxFirstIndex, vm.RelaxFirst));
 
         page.ResetCommand.Execute(null);
 
@@ -250,7 +250,7 @@ public class RelaxationSettingsTests : IDisposable
     }
 
     [Fact]
-    public void RelaxFirst_ReadsTheTwoOldValuesAndTheNewOne_AndFallsBackForAnythingElse()
+    public void RelaxFirst_ReadsTheTwoStoredValues_AndLoadsRunOrAnythingElseAsTheDefault()
     {
         // #42가 저장한 값(없음 = 휴무 줄이기, mid)은 그대로 읽고, run은 연속 근무일 늘리기이며, 알 수 없는 값은 기본값으로 읽되 고치지 않는다.
         Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().RelaxFirst);
@@ -258,9 +258,11 @@ public class RelaxationSettingsTests : IDisposable
         RawExecute("INSERT INTO AppSettingEntity (Name, Value) VALUES ('relax-first', 'mid')");
         Assert.Equal(RelaxationKind.MidRemoval, NewSettings().RelaxFirst);
 
+        // 개발 중에 저장됐을 수 있는 'run'은 알 수 없는 값과 같이 기본값으로 읽고 고치지 않는다.
         RawExecute("UPDATE AppSettingEntity SET Value = 'run' WHERE Name = 'relax-first'");
-        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().RelaxFirst);
-        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().Current.ToGenerationOptions().Relaxation.First);
+        Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().RelaxFirst);
+        Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().Current.ToGenerationOptions().Relaxation.First);
+        Assert.Equal("run", _db.GetSettings()[AppSettings.RelaxFirstName]);
 
         RawExecute("UPDATE AppSettingEntity SET Value = 'someday' WHERE Name = 'relax-first'");
         Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().RelaxFirst);
@@ -268,12 +270,12 @@ public class RelaxationSettingsTests : IDisposable
     }
 
     [Fact]
-    public void RelaxFirst_ConsecutiveDays_SurvivesARestartAndIsResetWithTheGenerationSettings()
+    public void RelaxFirst_MidRemoval_SurvivesARestartAndIsResetWithTheGenerationSettings()
     {
         var vm = NewSettings();
-        Assert.True(vm.SetRelaxFirst(RelaxationKind.ConsecutiveDays));
+        Assert.True(vm.SetRelaxFirst(RelaxationKind.MidRemoval));
         Restart();
-        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().RelaxFirst);
+        Assert.Equal(RelaxationKind.MidRemoval, NewSettings().RelaxFirst);
 
         var again = NewSettings();
         again.ResetGenerationCommand.Execute(null);

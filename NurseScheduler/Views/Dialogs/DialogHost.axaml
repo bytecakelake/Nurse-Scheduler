@@ -92,14 +92,14 @@
                 <Border Classes="dlg-row" IsVisible="{Binding ShowsRelaxChoice}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <TextBlock Text="휴무 기준과 연속 근무 한도 완화" FontWeight="Bold" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="휴무가 모자라거나 규칙을 지키는 근무표가 없을 때만 쓰고, 쓰면 결과에 알립니다. 이번에만 적용됩니다" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="휴무가 모자라거나 근무표가 없을 때만 쓰고 결과에 알립니다. 이번에만 적용됩니다" />
                         <CheckBox Grid.Column="2" IsChecked="{Binding Relax}" Content="완화 허용" VerticalAlignment="Center" AutomationProperties.Name="휴무 기준과 연속 근무 한도 완화 허용" />
                     </Grid>
                 </Border>
                 <Border Classes="dlg-row" IsVisible="{Binding IsRelaxAutomatic}">
                     <Grid ColumnDefinitions="Auto,*">
                         <TextBlock Text="휴무 기준과 연속 근무 한도 완화" FontWeight="Bold" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="자동: 휴무가 모자라 기준을 지킬 수 없거나 규칙을 지키는 근무표가 없으면 완화하고, 쓴 내용을 결과에 알립니다" />
+                        <TextBlock Grid.Column="1" Classes="sub" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="자동: 필요하면 완화하고 쓴 내용을 결과에 알립니다" />
                     </Grid>
                 </Border>
             </StackPanel>
@@ -135,6 +135,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <TextBlock Margin="20,0,20,8" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                 <TextBlock Classes="sub" Margin="20,0,20,12" Text="{Binding KeptText}" IsVisible="{Binding HasKeptText}" TextWrapping="Wrap" />
             </StackPanel>
         </DataTemplate>

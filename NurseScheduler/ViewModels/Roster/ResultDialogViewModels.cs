@@ -19,11 +19,12 @@ public enum FailureChoice
 /// </summary>
 public sealed class GenerationFailedDialogViewModel : DialogContent<FailureChoice>
 {
-    public GenerationFailedDialogViewModel(int month, string message, IReadOnlyList<string> causes, bool savedRosterKept)
+    public GenerationFailedDialogViewModel(int month, string message, IReadOnlyList<string> causes, bool savedRosterKept, string hint = "")
     {
         Title = $"{month}월 근무표를 만들지 못했습니다";
         Message = message;
         Causes = causes;
+        Hint = hint;
         KeptText = savedRosterKept ? $"{month}월에 저장된 근무표는 그대로 있습니다." : string.Empty;
         Buttons.Add(new DialogButton("직원으로", DialogButtonKind.Normal, () => Complete(FailureChoice.GoStaff)));
         Buttons.Add(new DialogButton("희망 휴무로", DialogButtonKind.Normal, () => Complete(FailureChoice.GoWantedOff)));
@@ -41,11 +42,16 @@ public sealed class GenerationFailedDialogViewModel : DialogContent<FailureChoic
 
     public bool HasCauses => Causes.Count > 0;
 
+    /// <summary>원인에 맞춰 다음에 할 일을 알리는 말(없으면 빈 글).</summary>
+    public string Hint { get; }
+
+    public bool HasHint => Hint.Length > 0;
+
     public string KeptText { get; }
 
     public bool HasKeptText => KeptText.Length > 0;
 
-    public override string? Description => string.Join(" ", new[] { Message }.Concat(Causes));
+    public override string? Description => string.Join(" ", new[] { Message }.Concat(Causes).Concat(HasHint ? [Hint] : []));
 }
 
 public enum SaveChoice

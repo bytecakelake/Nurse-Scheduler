@@ -13,7 +13,8 @@ public static class RelaxationPlanner
 {
     /// <summary>
     /// 휴무 합계만으로 가능한 단계를 시도 순서대로 돌려준다. 휴무 합계가 기준 이상이면 완화 없음이고, 허락했으면 연속 근무일 늘리기 하나가 뒤따른다.
-    /// 모자라면 허락한 경우에 한해 완화를 우선순위(먼저 쓸 완화, 나머지는 기본 순서)대로 하나씩, 둘씩, 셋 모두 묶은 단계 중 합계를 메우는 것만 담는다.
+    /// 모자라면 허락한 경우에 한해 휴무 기준 완화를 우선순위(먼저 쓸 완화, 나머지는 기본 순서)대로 하나씩, 둘 다 묶은 단계 중 합계를 메우는 것만 담고,
+    /// 그 뒤에 같은 단계마다 연속 근무일 늘리기를 더한 단계를 같은 순서로 이어 붙인다(연속 근무일 늘리기는 항상 마지막이다).
     /// 휴무 줄이기는 한도 안에서 필요한 만큼만 쓰므로, 휴무 줄이기를 뺀 단계가 이미 합계를 메우면 그 단계를 담지 않는다(같은 일이다).
     /// </summary>
     public static List<RelaxationStage> FeasibleStages(ScheduleRequest request)
@@ -38,8 +39,7 @@ public static class RelaxationPlanner
         {
             var stage = new RelaxationStage(
                 RemoveMid: kinds.Contains(RelaxationKind.MidRemoval),
-                OffDayDeviation: kinds.Contains(RelaxationKind.OffDayDeviation) ? limit : 0,
-                RelaxRun: kinds.Contains(RelaxationKind.ConsecutiveDays));
+                OffDayDeviation: kinds.Contains(RelaxationKind.OffDayDeviation) ? limit : 0);
             if (!RosterMath.PlanOffDays(request.Year, request.Month, staffCount, teamCount, stage).IsAchievable)
             {
                 continue;
@@ -54,6 +54,8 @@ public static class RelaxationPlanner
             stages.Add(stage);
         }
 
+        // 연속 근무일 늘리기를 더한 단계는 휴무 기준 완화만 쓰는 모든 단계 뒤에 온다.
+        stages.AddRange(stages.Select(stage => stage with { RelaxRun = true }).ToList());
         return stages;
     }
 

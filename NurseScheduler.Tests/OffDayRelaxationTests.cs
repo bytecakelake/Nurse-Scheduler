@@ -157,10 +157,9 @@ public class OffDayRelaxationTests
             [new RelaxationStage(true, 0), new RelaxationStage(false, 1), new RelaxationStage(true, 0, RelaxRun: true), new RelaxationStage(false, 1, RelaxRun: true)],
             midFirst);
 
+        // 연속 근무일 늘리기는 먼저 쓸 완화로 고를 수 없다: 값이 와도 기본 순서이고 연속 근무 단계는 항상 뒤에 온다.
         var runFirst = RelaxationPlanner.FeasibleStages(Request(OneTeam(), allowed: true, first: RelaxationKind.ConsecutiveDays));
-        Assert.Equal(
-            [new RelaxationStage(false, 1), new RelaxationStage(true, 0), new RelaxationStage(false, 1, RelaxRun: true), new RelaxationStage(true, 0, RelaxRun: true)],
-            runFirst);
+        Assert.Equal(deviationFirst, runFirst);
     }
 
     [Fact]
