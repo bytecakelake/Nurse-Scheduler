@@ -43,6 +43,9 @@ public partial class UpdateViewModel : ViewModelBase
     private readonly DiagnosticLog _log;
     private UpdateInfo? _update;
 
+    // 확인을 시작할 때마다 올리는 번호. 더 늦게 시작한 확인이 있으면 먼저 시작한 확인의 응답은 상태를 바꾸지 않는다.
+    private int _checkSerial;
+
     // 종료 확인 질문이 떠 있는 동안 직접 확인이 찾은 결과. 질문을 취소하면 낡은 안내 대신 이 결과를 보인다.
     private bool _checkedWhileConfirming;
     private UpdateInfo? _foundWhileConfirming;
@@ -99,6 +102,7 @@ public partial class UpdateViewModel : ViewModelBase
             return;
         }
 
+        int serial = ++_checkSerial;
         UpdateInfo? found = null;
         try
         {
@@ -109,7 +113,7 @@ public partial class UpdateViewModel : ViewModelBase
             _log.Warn("update.check-failed", e);
         }
 
-        if (found is not null && !IsBusy && !IsConfirming)
+        if (found is not null && serial == _checkSerial && !IsBusy && !IsConfirming)
         {
             _update = found;
             Offer();
@@ -127,6 +131,7 @@ public partial class UpdateViewModel : ViewModelBase
             return new UpdateCheckResult(UpdateCheckOutcome.NotInstalled);
         }
 
+        int serial = ++_checkSerial;
         UpdateInfo? found;
         try
         {
@@ -137,6 +142,14 @@ public partial class UpdateViewModel : ViewModelBase
             var error = UpdateErrors.CheckFailed(e);
             _log.Error(error);
             return new UpdateCheckResult(UpdateCheckOutcome.Failed, Error: error);
+        }
+
+        // 이 확인을 하는 동안 더 늦게 시작한 확인이 있으면 그 결과가 맞다. 이 응답은 안내와 받을 파일을 바꾸지 않고 결과만 돌려준다.
+        if (serial != _checkSerial)
+        {
+            return found is null
+                ? new UpdateCheckResult(UpdateCheckOutcome.Latest)
+                : new UpdateCheckResult(UpdateCheckOutcome.Available, found.TargetFullRelease.Version.ToString());
         }
 
         // 확인하는 동안 사용자가 이미 업데이트를 시작했으면 종료 확인 질문, 내려받는 중 메시지, 받을 파일을 건드리지 않는다.

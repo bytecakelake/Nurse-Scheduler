@@ -10,7 +10,7 @@ namespace NurseScheduler.Tests;
 /// </summary>
 public class UpdateViewModelTests
 {
-    private sealed class FakeUpdater(bool installed, string? latest) : IAppUpdater
+    internal sealed class FakeUpdater(bool installed, string? latest) : IAppUpdater
     {
         /// <summary>다음 확인이 찾을 새 버전. 없으면 최신이다.</summary>
         public string? Latest { get; set; } = latest;
@@ -27,14 +27,28 @@ public class UpdateViewModelTests
 
         public string? CurrentVersion => installed ? "1.0.0" : null;
 
+        /// <summary>정해 두면 다음 확인들이 차례로 하나씩 가져가 그 결과가 날 때까지 기다린다.</summary>
+        public Queue<TaskCompletionSource<string?>> CheckGates { get; } = new();
+
         public Task<UpdateInfo?> CheckAsync(CancellationToken cancellationToken)
         {
             Checks++;
+            if (CheckGates.TryDequeue(out var gate))
+            {
+                return Held(gate);
+            }
+
             UpdateInfo? info = Latest is null
                 ? null
                 : new UpdateInfo(new VelopackAsset { Version = SemanticVersion.Parse(Latest) }, false, null, []);
             return Task.FromResult(info);
         }
+
+        private static UpdateInfo? Info(string? version) => version is null
+            ? null
+            : new UpdateInfo(new VelopackAsset { Version = SemanticVersion.Parse(version) }, false, null, []);
+
+        private static async Task<UpdateInfo?> Held(TaskCompletionSource<string?> gate) => Info(await gate.Task);
 
         public async Task DownloadAsync(UpdateInfo update, Action<int> progress, CancellationToken cancellationToken)
         {
@@ -258,6 +272,61 @@ public class UpdateViewModelTests
         vm.CancelInstallCommand.Execute(null);
 
         Assert.Contains("v1.3.0", vm.Message);
+        Assert.True(vm.CanOfferInstall);
+    }
+
+    [UiFact]
+    public async Task LateStartupCheck_DoesNotReviveAnOfferWithdrawnByANewerManualCheck()
+    {
+        var updater = new FakeUpdater(installed: true, latest: null);
+        var startup = new TaskCompletionSource<string?>();
+        var manual = new TaskCompletionSource<string?>();
+        updater.CheckGates.Enqueue(startup);
+        updater.CheckGates.Enqueue(manual);
+        var vm = new UpdateViewModel(updater, () => { });
+
+        var startupCheck = vm.CheckAsync();
+        var manualCheck = vm.CheckNowAsync();
+        manual.SetResult(null);
+        Assert.Equal(UpdateCheckOutcome.Latest, (await manualCheck).Outcome);
+
+        startup.SetResult("2.0.0");
+        await startupCheck;
+
+        Assert.False(vm.IsVisible);
+        Assert.False(vm.CanOfferInstall);
+    }
+
+    [UiFact]
+    public async Task LateOlderManualCheck_DoesNotRevertTheVersionOfANewerCheck()
+    {
+        var updater = new FakeUpdater(installed: true, latest: null);
+        var older = new TaskCompletionSource<string?>();
+        var newer = new TaskCompletionSource<string?>();
+        updater.CheckGates.Enqueue(older);
+        updater.CheckGates.Enqueue(newer);
+        var vm = new UpdateViewModel(updater, () => { });
+
+        var olderCheck = vm.CheckNowAsync();
+        var newerCheck = vm.CheckNowAsync();
+        newer.SetResult("2.0.0");
+        Assert.Equal("2.0.0", (await newerCheck).NewVersion);
+        older.SetResult("1.5.0");
+        Assert.Equal("1.5.0", (await olderCheck).NewVersion); // 그 확인이 찾은 결과는 그대로 돌려준다.
+
+        Assert.True(vm.CanOfferInstall);
+        Assert.Contains("v2.0.0", vm.Message);
+        Assert.EndsWith("/releases/tag/v2.0.0", vm.ReleaseUrl);
+    }
+
+    [UiFact]
+    public async Task NewerStartupCheck_StillOffersWhenItIsTheLatestStarted()
+    {
+        var updater = new FakeUpdater(installed: true, latest: "2.0.0");
+        var vm = new UpdateViewModel(updater, () => { });
+
+        await vm.CheckAsync();
+
         Assert.True(vm.CanOfferInstall);
     }
 }
