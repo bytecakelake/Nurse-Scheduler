@@ -12,6 +12,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
 
@@ -54,15 +55,40 @@ public partial class RosterViewModel
         // 물을 때의 달과 직원을 적어 두고, 시작을 누른 뒤 바뀌었으면 만들지 않고 알린다. 직원은 그 달에 일하는 사람만이다.
         int year = SelectedYear;
         int month = SelectedMonth;
-        var expected = _databaseService.GetRosterRevision(year, month);
-        // 먼저 내보내기도 지금 저장된 근무표를 써야 한다. 저장했지만 보이지 못한 달은 저장소가 지금 어떤지(지워졌을 수도 있다) 다시 읽어
-        // 평소대로 화면을 채우거나 비워야 그 상태가 끝난다.
-        if (expected.Count != 0 || IsSavedNotShown) LoadSavedSchedule();
+        DatabaseService.RosterRevision expected;
+        try
+        {
+            expected = _databaseService.GetRosterRevision(year, month);
+        }
+        catch (SQLiteException e)
+        {
+            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+            return;
+        }
+
+        // 먼저 내보내기도 지금 저장된 근무표를 써야 한다. 저장했지만 보이지 못했거나 읽지 못한 달은 저장소가 지금 어떤지(지워졌을 수도 있다)
+        // 다시 읽어 평소대로 화면을 채우거나 비워야 그 상태가 끝난다. 그래도 읽지 못하면 대화상자를 열지 않는다.
+        if ((expected.Count != 0 || IsSavedNotShown || IsUnread) && TryLoadSavedSchedule() is { } unread)
+        {
+            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, unread));
+            return;
+        }
+
         while (true)
         {
             var staff = WorkingStaff(year, month);
             var teams = MonthTeams(year, month);
-            var setup = BuildSetupDialog(year, month, staff, expected.Count != 0);
+            GenerateDialogViewModel setup;
+            try
+            {
+                setup = BuildSetupDialog(year, month, staff, expected.Count != 0);
+            }
+            catch (SQLiteException e)
+            {
+                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+                return;
+            }
+
             Dialog.Show(setup);
             var choice = await setup.Result;
             switch (choice)
@@ -93,18 +119,27 @@ public partial class RosterViewModel
                     continue;
             }
 
-            if (!IsUnchanged(year, month, staff, teams))
+            try
             {
-                Dialog.Close(setup);
-                ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, SavedMonthTeams(year, month))));
-                return;
-            }
+                if (!IsUnchanged(year, month, staff, teams))
+                {
+                    Dialog.Close(setup);
+                    ShowError(GenerationErrors.InputChangedWhileAsking(teamsChanged: !IsSameTeams(teams, SavedMonthTeams(year, month))));
+                    return;
+                }
 
-            if (expected != _databaseService.GetRosterRevision(year, month))
+                if (expected != _databaseService.GetRosterRevision(year, month))
+                {
+                    Dialog.Close(setup);
+                    LoadSavedSchedule();
+                    ShowError(StorageErrors.RosterChanged(year, month));
+                    return;
+                }
+            }
+            catch (SQLiteException e)
             {
                 Dialog.Close(setup);
-                LoadSavedSchedule();
-                ShowError(StorageErrors.RosterChanged(year, month));
+                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
                 return;
             }
 
@@ -117,10 +152,12 @@ public partial class RosterViewModel
     }
 
     // 확인할 내용은 사전 점검이 정한다. 직원 수가 모자라거나 팀에 사람이 없는 것은 막는 항목, 전월 근무표가 없는 것은 알리기만 하는 항목이다.
+    // 저장소는 여기서 한 번만 읽는다. 고를 때마다 다시 하는 사전 점검이 저장소를 읽으면, 읽지 못할 때 대화상자 안에서 던지게 된다.
     private GenerateDialogViewModel BuildSetupDialog(int year, int month, List<StaffMemberEntity> staff, bool replaces)
     {
         var previous = new DateTime(year, month, 1).AddMonths(-1);
         bool hasPrevious = _databaseService.HasSavedSchedule(previous.Year, previous.Month);
+        var inputs = ReadRequestInputs(year, month, staff);
 
         int minimumStaff = MinimumStaff(year, month);
 
@@ -136,7 +173,7 @@ public partial class RosterViewModel
                 });
             }
 
-            var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), Settings.Current.ToGenerationOptions(relaxThisTime: relax), RandomSeed);
+            var probe = BuildRequest(year, month, staff, inputs, nightDelegates.ToHashSet(), Settings.Current.ToGenerationOptions(relaxThisTime: relax), RandomSeed);
             found.AddRange(InfeasibilityDiagnostics.PreValidateDetailed(probe).Issues.Select(PreCheckIssue.Describe));
             if (RelaxationTexts.Preview(probe) is { Length: > 0 } relaxing)
             {
@@ -158,7 +195,7 @@ public partial class RosterViewModel
         }
 
 
-        int wantedCount = _databaseService.GetWantedOffs(year, month).Count;
+        int wantedCount = inputs.Wanted.Count(w => w.Year == year && w.Month == month);
         var ok = new List<string>();
         if (staff.Count >= minimumStaff)
         {
@@ -173,7 +210,7 @@ public partial class RosterViewModel
 
         var groups = new List<NightGroup>();
         // 필요한 추가 밤 근무자 수는 허락할 수 있는 완화 가운데 가장 느슨한 경우의 휴무 범위로 센다(최소 필요 인원). 모자라는지는 사전 점검이 정확히 가린다.
-        int minOff = RelaxationPlanner.OffDayBounds(BuildRequest(year, month, staff, [], Settings.Current.ToGenerationOptions(relaxThisTime: true), RandomSeed)).Min;
+        int minOff = RelaxationPlanner.OffDayBounds(BuildRequest(year, month, staff, inputs, [], Settings.Current.ToGenerationOptions(relaxThisTime: true), RandomSeed)).Min;
         int days = DateTime.DaysInMonth(year, month);
         foreach (var team in MonthTeams(year, month))
         {
@@ -194,15 +231,26 @@ public partial class RosterViewModel
     // 근무표를 만들 수 있는 최소 직원 수: 팀마다 낮·저녁·밤에 1명씩.
     private int MinimumStaff(int year, int month) => 3 * MonthTeams(year, month).Count;
 
-    private ScheduleRequest BuildRequest(int year, int month, List<StaffMemberEntity> staff, HashSet<uint> nightDelegates, GenerationOptions options, int seed) => new()
+    /// <summary>요청에 담는 저장소의 입력(팀, 이번 달과 다음 달의 희망 휴무, 이월).</summary>
+    private sealed record RequestInputs(List<TeamEntity> Teams, List<WantedOffEntity> Wanted, Dictionary<uint, PreviousMonthCarryover> Carryover);
+
+    private RequestInputs ReadRequestInputs(int year, int month, List<StaffMemberEntity> staff) => new(
+        _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
+        GetWantedOffsWithNextMonth(year, month),
+        _databaseService.GetCarryover(year, month, staff));
+
+    private ScheduleRequest BuildRequest(int year, int month, List<StaffMemberEntity> staff, HashSet<uint> nightDelegates, GenerationOptions options, int seed) =>
+        BuildRequest(year, month, staff, ReadRequestInputs(year, month, staff), nightDelegates, options, seed);
+
+    private static ScheduleRequest BuildRequest(int year, int month, List<StaffMemberEntity> staff, RequestInputs inputs, HashSet<uint> nightDelegates, GenerationOptions options, int seed) => new()
     {
         Year = year,
         Month = month,
         StaffMembers = staff,
-        Teams = _databaseService.GetTeams(), // 묻는 동안 이름만 바뀌었을 수 있다. 만들지 못한 이유에 지금 이름이 나와야 한다.
-        WantedRequests = GetWantedOffsWithNextMonth(year, month),
+        Teams = inputs.Teams,
+        WantedRequests = inputs.Wanted,
         LeaderNightDelegates = nightDelegates,
-        Carryover = _databaseService.GetCarryover(year, month, staff),
+        Carryover = inputs.Carryover,
         RandomSeed = seed,
         Options = options,
     };
@@ -223,13 +271,24 @@ public partial class RosterViewModel
         _runningChoice = RunningChoice.None;
         var running = new RunningDialogViewModel(ChooseWhileRunning);
         Dialog.Show(running);
-        IsGenerating = true;
         RandomSeed = CreateSeed();
 
         // 이번 만들기의 설정은 지금 값이다. 계산하는 동안 바뀐 설정은 다음 만들기에 쓴다.
         var options = Settings.Current.ToGenerationOptions(OneTimeFairness, relaxThisTime);
         OneTimeFairness = null;
-        var request = BuildRequest(year, month, staff, SelectedNightDelegateIds(year, month), options, RandomSeed);
+        ScheduleRequest request;
+        try
+        {
+            request = BuildRequest(year, month, staff, SelectedNightDelegateIds(year, month), options, RandomSeed);
+        }
+        catch (SQLiteException e)
+        {
+            Dialog.Close(running);
+            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+            return false;
+        }
+
+        IsGenerating = true;
 
         using var cts = new CancellationTokenSource();
         _generationCts = cts;
@@ -617,11 +676,12 @@ public partial class RosterViewModel
         }
     }
 
+    // 저장소를 읽지 못하면 화면은 '읽지 못함'이 되고 그렇게 보이므로, 부른 쪽이 저장하지 못한 이유만 알린다.
     private void RestoreAfterFailedSave(int year, int month)
     {
         try
         {
-            LoadSavedSchedule();
+            TryLoadSavedSchedule();
         }
         catch (Exception)
         {

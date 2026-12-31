@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.ViewModels;
+using SQLite.Framework.Enums;
+using SQLite.Framework.Exceptions;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>
+/// 저장소 읽기가 계속 실패할 때(다른 프로그램이 파일을 잠근 것과 같다) 달 이동, 다시 불러오기, 재생성이 예외를 던지지 않고,
+/// 저장된 근무표가 있을 수 있는 달을 근무표가 없는 달로 보이지 않는지 본다.
+/// </summary>
+public class ReadFailureTests : IDisposable
+{
+    private const int Year = 2026;
+    private const int Month = 5;
+
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"test_read_failure_{Guid.NewGuid():N}.db");
+    private readonly UnreadableDatabase _db;
+
+    public ReadFailureTests()
+    {
+        _db = new UnreadableDatabase(_path);
+        TestRosters.AddStaffTo(_db);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        foreach (string file in new[] { _path, _path + "-wal", _path + "-shm" })
+        {
+            try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>정한 달의 근무표나 희망 휴무를 읽으려 하면 잠긴 데이터베이스처럼 실패하는 저장소.</summary>
+    private sealed class UnreadableDatabase(string path) : DatabaseService(path)
+    {
+        /// <summary>근무표를 읽지 못하는 달.</summary>
+        public HashSet<int> UnreadableRosters { get; } = [];
+
+        /// <summary>희망 휴무를 읽지 못하는 달.</summary>
+        public HashSet<int> UnreadableWantedOffs { get; } = [];
+
+        public bool StaffUnreadable { get; set; }
+
+        public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>
+            UnreadableRosters.Contains(month) ? throw Locked() : base.GetSavedSchedule(year, month);
+
+        public override List<WantedOffEntity> GetWantedOffs(int year, int month) =>
+            UnreadableWantedOffs.Contains(month) ? throw Locked() : base.GetWantedOffs(year, month);
+
+        public override List<StaffMemberEntity> GetAllStaff() => StaffUnreadable ? throw Locked() : base.GetAllStaff();
+
+        private static SQLiteException Locked() => new(SQLiteResult.Busy, "database is locked", "SELECT");
+    }
+
+    // 손으로 만든 근무표. 규칙을 지키는지는 이 시험과 상관없다.
+    private void SaveRoster(int month) => _db.ReplaceSavedSchedule(Year, month, new() { [_db.GetAllStaff()[0].Id] = new() { [1] = ShiftCodes.Day } });
+
+    private RosterViewModel NewVm(ControlledGenerator? gen = null)
+    {
+        var vm = new RosterViewModel(_db, (gen ?? new ControlledGenerator()).Generate) { SelectedYear = Year, SelectedMonth = Month };
+        vm.LoadStaffAndSetupMonth();
+        return vm;
+    }
+
+    // 읽지 못한 달: 비어 있지만 '근무표가 아직 없다'가 아니고, 희망 휴무 건수와 생성하기·불러오기 버튼도 없다.
+    private static void AssertUnread(RosterViewModel vm, int month)
+    {
+        Assert.Equal((Year, month), (vm.SelectedYear, vm.SelectedMonth));
+        Assert.Equal((Year, month), (vm.ShownYear, vm.ShownMonth));
+        Assert.Empty(vm.RosterRows);
+        Assert.True(vm.IsUnread);
+        Assert.False(vm.ShowsEmptyMonth);
+        Assert.False(vm.ShowsSavedNotShown);
+        Assert.True(vm.ShowsUnread);
+        Assert.True(vm.ShowsRosterActions);
+        Assert.Equal("읽지 못함", vm.StateText);
+        Assert.Equal($"{month}월 근무표를 읽지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.", vm.UnreadText);
+    }
+
+    [UiFact]
+    public void StepMonth_IntoAMonthWhoseRosterCannotBeRead_DoesNotThrowOrShowAnEmptyMonth()
+    {
+        SaveRoster(Month);
+        SaveRoster(Month + 1);
+        var vm = NewVm();
+        Assert.NotEmpty(vm.RosterRows);
+        _db.UnreadableRosters.Add(Month + 1);
+
+        vm.StepMonthCommand.Execute(1);
+
+        AssertUnread(vm, Month + 1);
+        Assert.True(vm.HasError);
+        Assert.StartsWith($"{Year}년 {Month + 1}월 근무표를 읽지 못했습니다. 아무것도 바꾸지 않았습니다.", vm.StatusMessage);
+        Assert.Contains("database is locked", vm.StatusMessage);
+        TestRosters.CloseNotice(vm);
+
+        // 읽을 수 있게 되면 다른 달로 갔다가 돌아와 평소대로 보인다.
+        _db.UnreadableRosters.Clear();
+        vm.StepMonthCommand.Execute(-1);
+        vm.StepMonthCommand.Execute(1);
+        Assert.False(vm.IsUnread);
+        Assert.False(vm.ShowsUnread);
+        Assert.NotEmpty(vm.RosterRows);
+    }
+
+    [UiFact]
+    public void StepMonth_IntoAMonthWhoseWantedOffsCannotBeRead_DoesNotThrowOrShowAnEmptyMonth()
+    {
+        SaveRoster(Month + 1);
+        var vm = NewVm();
+        _db.UnreadableWantedOffs.Add(Month + 1);
+
+        vm.StepMonthCommand.Execute(1);
+
+        AssertUnread(vm, Month + 1);
+        Assert.Empty(vm.ValidationWarnings);
+    }
+
+    [UiFact]
+    public void StepMonth_IntoAnEmptyMonthWhoseWantedOffsCannotBeRead_DoesNotShowAWrongWantedOffCount()
+    {
+        var vm = NewVm();
+        _db.UnreadableWantedOffs.Add(Month + 1);
+
+        vm.StepMonthCommand.Execute(1);
+
+        AssertUnread(vm, Month + 1); // 희망 휴무 건수를 0건으로 보이지 않는다.
+    }
+
+    [UiFact]
+    public void Reload_WhenTheStaffCannotBeRead_DoesNotThrowAndLeavesTheUnreadState()
+    {
+        SaveRoster(Month);
+        var vm = NewVm();
+        _db.StaffUnreadable = true;
+
+        vm.LoadStaffAndSetupMonth(); // 다른 화면에서 돌아올 때 다시 불러오는 것과 같다.
+
+        AssertUnread(vm, Month);
+        Assert.True(vm.HasError);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못했습니다.", vm.StatusMessage);
+    }
+
+    [UiFact]
+    public async Task Regenerate_WhenTheSavedRosterCannotBeRead_ReportsItWithoutOpeningTheDialog()
+    {
+        SaveRoster(Month);
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        _db.UnreadableRosters.Add(Month);
+
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못해 생성하기를 시작하지 않았습니다. 아무것도 바꾸지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+
+        Assert.Equal(0, gen.Calls);
+        AssertUnread(vm, Month); // 저장된 근무표가 있을 수 있으니 근무표가 없는 달로 보이지 않는다.
+        Assert.False(vm.IsBusy);
+        Assert.NotEqual(0, _db.GetRosterRevision(Year, Month).Count); // 저장된 근무표는 그대로다.
+    }
+
+    [UiFact]
+    public async Task Regenerate_WhenTheWantedOffsCannotBeRead_ReportsItWithoutOpeningTheDialog()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen); // 근무표가 없는 달이다.
+        _db.UnreadableWantedOffs.Add(Month);
+
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못해 생성하기를 시작하지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+
+        Assert.Equal(0, gen.Calls);
+        Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
+    public async Task Start_WhenTheWantedOffsCannotBeReadAnyMore_ReportsItWithoutSolving()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        _db.UnreadableWantedOffs.Add(Month); // 대화상자를 연 뒤로 희망 휴무를 읽지 못한다.
+
+        setup.NightGroups[0].Members[0].IsSelected = !setup.NightGroups[0].Members[0].IsSelected; // 고를 때마다 하는 사전 점검은 저장소를 읽지 않는다.
+        setup.NightGroups[0].Members[0].IsSelected = !setup.NightGroups[0].Members[0].IsSelected;
+        setup.Start();
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못해 생성하기를 시작하지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+
+        Assert.Equal(0, gen.Calls);
+        Assert.False(vm.IsGenerating);
+        Assert.False(vm.IsBusy);
+    }
+}

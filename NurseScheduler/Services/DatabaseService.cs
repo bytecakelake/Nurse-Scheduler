@@ -128,7 +128,7 @@ public class DatabaseService : IDisposable
             new SQLiteParameter { Name = "@name", Value = name });
 
     /// <summary>퇴사한 직원까지 모든 직원을 팀 번호, 역할, 직원 번호 순으로 돌려주며 소속 팀의 이름을 채운다.</summary>
-    public List<StaffMemberEntity> GetAllStaff()
+    public virtual List<StaffMemberEntity> GetAllStaff()
     {
         var teams = GetTeams();
         var byId = teams.ToDictionary(t => t.Id);

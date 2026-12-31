@@ -12,6 +12,9 @@ public static class StorageErrorTexts
             $"근무표를 저장하지 못했습니다. 저장 공간과 파일 권한을 확인한 뒤 다시 시도해 주세요.{Shown((StorageErrors.ShownAfterSaveFailure)error.Screen["shown"])} (원인: {error.Cause?.Message})",
         StorageErrors.RosterChangedCode =>
             $"다른 곳에서 {error.Screen["year"]}년 {error.Screen["month"]}월 근무표가 바뀌어 저장하지 않았습니다. 현재 근무표를 확인한 뒤 다시 시도해 주세요.",
+        StorageErrors.ReadRosterFailedCode => (bool)error.Screen["generating"]
+            ? $"{error.Screen["year"]}년 {error.Screen["month"]}월 근무표를 읽지 못해 생성하기를 시작하지 않았습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 시도해 주세요. (원인: {error.Cause?.Message})"
+            : $"{error.Screen["year"]}년 {error.Screen["month"]}월 근무표를 읽지 못했습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다른 달로 갔다가 다시 열어 주세요. (원인: {error.Cause?.Message})",
         StorageErrors.DeleteStaffFailedCode =>
             $"'{error.Screen["staffName"]}'을(를) 삭제하지 못했습니다. 아무것도 지우지 않았습니다. (원인: {error.Cause?.Message})",
         StorageErrors.SaveWantedOffFailedCode =>

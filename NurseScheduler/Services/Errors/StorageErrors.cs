@@ -11,6 +11,18 @@ public static class StorageErrors
     public static AppError RosterChanged(int year, int month) => new(RosterChangedCode,
         screen: AppError.Values(("year", year), ("month", month)), log: AppError.Values(("year", year), ("month", month)));
 
+    public const string ReadRosterFailedCode = "storage.read-roster-failed";
+
+    /// <summary>
+    /// 그 달의 근무표(직원, 희망 휴무 포함)를 저장소에서 읽지 못했다. 아무것도 쓰지 않았다.
+    /// <paramref name="generating"/>이면 생성하기를 시작하지 않았고, 아니면 화면을 '읽지 못함'으로 두었다.
+    /// </summary>
+    public static AppError ReadRosterFailed(int year, int month, bool generating, Exception cause) =>
+        new(ReadRosterFailedCode,
+            screen: AppError.Values(("year", year), ("month", month), ("generating", generating)),
+            log: AppError.Values(("year", year), ("month", month), ("generating", generating)),
+            cause: cause);
+
     public const string DeleteStaffFailedCode = "storage.delete-staff-failed";
     public const string SaveWantedOffFailedCode = "storage.save-wanted-off-failed";
 

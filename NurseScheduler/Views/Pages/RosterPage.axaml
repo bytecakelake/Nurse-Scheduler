@@ -69,6 +69,11 @@
             <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsSavedNotShown}">
                 <TextBlock Classes="title" Text="{Binding SavedNotShownText}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
+
+            <!-- 저장소를 읽지 못한 달. 저장된 근무표가 있는지 모르므로 근무표가 없다고 하지 않고, 희망 휴무 건수나 불러오기 버튼도 보이지 않는다(위쪽 생성하기는 그 달을 다시 읽고 시작한다). -->
+            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsUnread}">
+                <TextBlock Classes="title" Text="{Binding UnreadText}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
         </Grid>
 
         <v:PageFrame.SidePanel>

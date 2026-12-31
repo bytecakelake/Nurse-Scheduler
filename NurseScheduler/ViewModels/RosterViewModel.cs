@@ -12,6 +12,7 @@ using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
 
@@ -211,22 +212,36 @@ public partial class RosterViewModel : ViewModelBase
 
     partial void OnIsSavedNotShownChanged(bool value) => RaiseStateChanged();
 
+    /// <summary>
+    /// 이 달을 저장소에서 읽지 못해 화면의 근무표를 비웠다(달 이동, 다시 불러오기, 재생성의 읽기 실패). 저장된 근무표가 있는지 모르므로
+    /// '근무표가 아직 없다'고 하지 않는다. 근무표를 새로 채우는 모든 경로가 이 상태를 지운다.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isUnread;
+
+    partial void OnIsUnreadChanged(bool value) => RaiseStateChanged();
+
     /// <summary>근무표가 없다는 안내(희망 휴무 건수, 만들기·불러오기 버튼)를 보이는 달.</summary>
-    public bool ShowsEmptyMonth => RosterRows.Count == 0 && !IsSavedNotShown;
+    public bool ShowsEmptyMonth => RosterRows.Count == 0 && !IsSavedNotShown && !IsUnread;
 
     /// <summary>저장했지만 보이지 못했다는 안내를 보이는 달.</summary>
     public bool ShowsSavedNotShown => RosterRows.Count == 0 && IsSavedNotShown;
 
-    /// <summary>위쪽의 희망 휴무·재생성 버튼. 근무표가 보이거나 저장되어 있을 때 보인다.</summary>
-    public bool ShowsRosterActions => RosterRows.Count > 0 || IsSavedNotShown;
+    /// <summary>읽지 못했다는 안내를 보이는 달.</summary>
+    public bool ShowsUnread => RosterRows.Count == 0 && IsUnread;
+
+    /// <summary>위쪽의 희망 휴무·재생성 버튼. 근무표가 보이거나 저장되어 있거나, 읽지 못해 있는지 모를 때 보인다.</summary>
+    public bool ShowsRosterActions => RosterRows.Count > 0 || IsSavedNotShown || IsUnread;
 
     public string SavedNotShownText => $"{ShownMonth}월 근무표는 저장했지만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.";
+
+    public string UnreadText => $"{ShownMonth}월 근무표를 읽지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.";
 
     /// <summary>그 달에 일하는 직원이 한 명도 없다. 이때 근무표 없는 달 화면은 직원 화면으로 안내한다.</summary>
     public bool HasNoStaff => WorkingStaff(SelectedYear, SelectedMonth).Count == 0;
 
     public string StateText => RosterRows.Count == 0
-        ? IsSavedNotShown ? "저장됨 · 표시 못 함" : HasFailureShown ? "⚠ 만들지 못함" : "근무표 없음"
+        ? IsSavedNotShown ? "저장됨 · 표시 못 함" : IsUnread ? "읽지 못함" : HasFailureShown ? "⚠ 만들지 못함" : "근무표 없음"
         : HasWarnings ? $"⚠ 확인 필요 {Panel.Count}건" : "✓ 규칙 모두 지킴";
 
     public string GenerateLabel => RosterRows.Count > 0 || IsSavedNotShown ? "재생성하기" : "생성하기";
@@ -243,8 +258,10 @@ public partial class RosterViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasNoRoster));
         OnPropertyChanged(nameof(ShowsEmptyMonth));
         OnPropertyChanged(nameof(ShowsSavedNotShown));
+        OnPropertyChanged(nameof(ShowsUnread));
         OnPropertyChanged(nameof(ShowsRosterActions));
         OnPropertyChanged(nameof(SavedNotShownText));
+        OnPropertyChanged(nameof(UnreadText));
         OnPropertyChanged(nameof(HasNoStaff));
         OnPropertyChanged(nameof(StateText));
         ToggleStatePanelCommand.NotifyCanExecuteChanged();
@@ -254,10 +271,11 @@ public partial class RosterViewModel : ViewModelBase
         }
     }
 
-    // 근무표를 새로 채우면 '저장했지만 보이지 못함' 상태는 끝난다. 실패 처리는 비운 뒤에 상태를 켠다.
+    // 근무표를 새로 채우면 '저장했지만 보이지 못함'과 '읽지 못함' 상태는 끝난다. 실패 처리는 비운 뒤에 상태를 켠다.
     partial void OnRosterRowsChanged(ObservableCollection<RosterRowViewModel> value)
     {
         IsSavedNotShown = false;
+        IsUnread = false;
         RaiseStateChanged();
     }
 
@@ -408,8 +426,22 @@ public partial class RosterViewModel : ViewModelBase
 
         _reloadPending = false;
 
-        StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetAllStaff());
-        Teams = _databaseService.GetTeams();
+        List<StaffMemberEntity> staff;
+        List<TeamEntity> teams;
+        try
+        {
+            staff = _databaseService.GetAllStaff();
+            teams = _databaseService.GetTeams();
+        }
+        catch (SQLiteException e)
+        {
+            ShowUnread(SelectedYear, SelectedMonth);
+            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, generating: false, e));
+            return;
+        }
+
+        StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+        Teams = teams;
 
         LoadSavedSchedule();
     }
@@ -448,7 +480,17 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams() && IsShowingCurrentWantedOffs())
+        bool unchanged;
+        try
+        {
+            unchanged = IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams() && IsShowingCurrentWantedOffs();
+        }
+        catch (SQLiteException)
+        {
+            unchanged = false; // 견주지 못했다. 다시 불러오기가 읽지 못한 것을 알린다.
+        }
+
+        if (unchanged)
         {
             _reloadPending = false;
             return;
@@ -463,7 +505,45 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     // 선택한 달의 저장된 근무표를 화면에 보인다. 직원이나 희망 휴무가 바뀌어 더는 맞지 않으면 옆 창이 알린다.
+    // 저장소를 읽지 못하면 던지지 않고 화면을 '읽지 못함'으로 두고 이유를 알린다.
     public void LoadSavedSchedule()
+    {
+        if (TryLoadSavedSchedule() is { } failure)
+        {
+            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, generating: false, failure));
+        }
+    }
+
+    // LoadSavedSchedule과 같되 알리지 않는다. 읽지 못하면 화면을 '읽지 못함'으로 두고 원인을 돌려준다. 읽었으면 null이다.
+    private SQLiteException? TryLoadSavedSchedule()
+    {
+        try
+        {
+            ReadSavedSchedule();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            ShowUnread(SelectedYear, SelectedMonth);
+            return e;
+        }
+    }
+
+    // 그 달을 읽지 못했다. 저장된 근무표가 있는지 모르므로 근무표가 없는 달로 보이지 않게, 화면을 비우고 '읽지 못함'으로 둔다.
+    // 저장소를 더 읽지 않는다(옆 창은 근무표가 없을 때 저장소를 읽지 않는다).
+    private void ShowUnread(int year, int month)
+    {
+        ShowMonth(year, month);
+        ShownRelaxation = RosterRelaxation.None;
+        RosterRows = [];
+        ValidationWarnings.Clear();
+        _shownWantedOffs = [];
+        WantedOffCount = 0;
+        IsUnread = true;
+        RefreshPanel();
+    }
+
+    private void ReadSavedSchedule()
     {
         Grid.ClearSpot();
         var saved = _databaseService.GetSavedSchedule(SelectedYear, SelectedMonth);
