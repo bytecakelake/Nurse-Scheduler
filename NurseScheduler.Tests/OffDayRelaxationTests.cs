@@ -482,10 +482,14 @@ public class OffDayRelaxationTests
 
         Assert.Empty(Hard(Validate(request, result, relaxation: null, saved: true)));
 
-        // 한 사람의 휴무 하루를 낮 근무로 바꿔 휴무가 기준 11일 아래(10일)가 되면 기록이 없으므로 위반이다.
+        // 한 사람의 휴무를 낮 근무로 바꿔 휴무가 기준 11일 아래(10일)가 되면 기록이 없으므로 위반이다.
+        // 솔버가 플랫폼마다 다른 근무표를 내므로, 그 사람의 휴무가 몇 일이든 정확히 10일이 될 때까지 바꾼다.
         uint person = request.WorkingStaff.First(s => s.Role == NurseRole.General).Id;
-        int offDay = result.Assignments[person].First(pair => pair.Value == ShiftCodes.Off).Key;
-        result.Assignments[person][offDay] = ShiftCodes.Day;
+        while (result.Assignments[person].Count(pair => ShiftCodes.IsOff(pair.Value)) > 10)
+        {
+            int offDay = result.Assignments[person].First(pair => pair.Value == ShiftCodes.Off).Key;
+            result.Assignments[person][offDay] = ShiftCodes.Day;
+        }
         var warnings = Validate(request, result, null, saved: true);
 
         var violation = Assert.Single(warnings, w => w.RuleName == RosterValidator.OffDayBasisRule && w.StaffMemberId == person);
