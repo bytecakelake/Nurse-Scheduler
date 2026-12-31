@@ -171,6 +171,61 @@ public class ReadFailureTests : IDisposable
         Assert.NotEqual(0, _db.GetRosterRevision(Year, Month).Count); // 저장된 근무표는 그대로다.
     }
 
+    // 생성하기를 누르고, 대화상자가 뜨거나 흐름이 끝나거나 알림이 뜰 때까지 기다린다.
+    private static async Task<Task> StartGenerateAsync(RosterViewModel vm)
+    {
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel, vm.Dialog);
+        return flow;
+    }
+
+    [UiFact]
+    public async Task Regenerate_WhenTheStaffCannotBeRead_DoesNotOpenTheDialogWithTheStaffOnScreen()
+    {
+        SaveRoster(Month);
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        Assert.NotEmpty(vm.RosterRows);
+        _db.StaffUnreadable = true;
+
+        var flow = await StartGenerateAsync(vm);
+
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current); // 화면에 불러 둔 직원으로 대화상자를 열지 않는다.
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못해 생성하기를 시작하지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+        Assert.Equal(0, gen.Calls);
+        Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
+    public async Task Regenerate_AfterTheStaffBecameReadableAgain_OpensTheDialogWithTheSavedStaffAndAsReplacing()
+    {
+        SaveRoster(Month);
+        _db.StaffUnreadable = true;
+        var vm = NewVm(); // 처음부터 직원을 읽지 못해 화면의 직원 목록이 비었다.
+        for (int i = 0; i < 3 && vm.Dialog.Current is NoticeDialogViewModel; i++)
+        {
+            TestRosters.CloseNotice(vm); // 만들 때 한 번, 미룬 다시 불러오기에서 한 번 알린다.
+            await TestRosters.SettleAsync();
+        }
+
+        Assert.False(vm.Dialog.IsOpen);
+        AssertUnread(vm, Month);
+        Assert.Empty(vm.StaffList);
+        _db.StaffUnreadable = false;
+
+        var flow = await StartGenerateAsync(vm);
+
+        var setup = Assert.IsType<GenerateDialogViewModel>(vm.Dialog.Current);
+        Assert.DoesNotContain(setup.Checks, c => c.Title == "직원이 모자랍니다"); // 저장된 직원으로 연다.
+        Assert.True(setup.Replaces); // 저장된 근무표를 바꾼다는 것은 저장소가 정한다.
+        Assert.False(vm.IsUnread);
+        Assert.NotEmpty(vm.RosterRows);
+        setup.Cancel();
+        await TestRosters.Within(flow, vm);
+    }
+
     [UiFact]
     public async Task Regenerate_WhenTheWantedOffsCannotBeRead_ReportsItWithoutOpeningTheDialog()
     {

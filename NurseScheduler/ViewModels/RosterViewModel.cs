@@ -615,8 +615,11 @@ public partial class RosterViewModel : ViewModelBase
         (ShownYear, ShownMonth) == (SelectedYear, SelectedMonth) && IsSameWantedOffs(_shownWantedOffs, _databaseService.GetWantedOffs(ShownYear, ShownMonth));
 
     // 화면의 팀 이름이 저장된 이름과 같은지 본다.
-    private bool IsShowingCurrentTeams() =>
-        Teams.Select(t => (t.Id, t.Name, t.IsDeleted)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name, t.IsDeleted)));
+    private bool IsShowingCurrentTeams() => IsSameTeamNames(Teams, _databaseService.GetTeams());
+
+    // 팀의 번호, 이름, 지웠는지가 모두 같은지 본다.
+    private static bool IsSameTeamNames(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>
+        before.Select(t => (t.Id, t.Name, t.IsDeleted)).SequenceEqual(after.Select(t => (t.Id, t.Name, t.IsDeleted)));
 
     // 근무표를 화면에 채우고 규칙을 검사한다. nightWorkers는 방금 만든 근무표에 쓴 추가 밤 근무자 선택이다.
     // rules는 저장하기 전에 보이는 근무표(불러온 파일)의 규칙 모음이다. 저장된 근무표는 저장된 정보가 정한다.

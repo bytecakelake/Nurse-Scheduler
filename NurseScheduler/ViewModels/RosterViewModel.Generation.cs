@@ -67,15 +67,18 @@ public partial class RosterViewModel
         }
 
         // 먼저 내보내기도 지금 저장된 근무표를 써야 한다. 저장했지만 보이지 못했거나 읽지 못한 달은 저장소가 지금 어떤지(지워졌을 수도 있다)
-        // 다시 읽어 평소대로 화면을 채우거나 비워야 그 상태가 끝난다. 그래도 읽지 못하면 대화상자를 열지 않는다.
-        if ((expected.Count != 0 || IsSavedNotShown || IsUnread) && TryLoadSavedSchedule() is { } unread)
-        {
-            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, unread));
-            return;
-        }
-
+        // 다시 읽어 평소대로 화면을 채우거나 비워야 그 상태가 끝난다. 대화상자를 바꿀 근무표가 있는지는 화면이 아니라 저장소(expected)로 정한다.
+        bool reloadRoster = expected.Count != 0 || IsSavedNotShown || IsUnread;
         while (true)
         {
+            // 대화상자는 지금 저장된 직원과 팀으로 연다. 화면에 불러 둔 목록은 읽지 못해 비었거나 오래되었을 수 있다. 읽지 못하면 열지 않는다.
+            if (RefreshSetupInputs(reloadRoster) is { } unread)
+            {
+                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, unread));
+                return;
+            }
+
+            reloadRoster = false;
             var staff = WorkingStaff(year, month);
             var teams = MonthTeams(year, month);
             GenerateDialogViewModel setup;
@@ -149,6 +152,32 @@ public partial class RosterViewModel
                 return;
             }
         }
+    }
+
+    // 직원과 팀을 저장소에서 새로 읽는다. 화면의 목록과 다르거나 reloadRoster면 화면의 근무표도 다시 채운다.
+    // 읽지 못하면 원인을 돌려준다(근무표를 다시 채우다 읽지 못했으면 화면은 '읽지 못함'이다). 읽었으면 null이다.
+    private SQLiteException? RefreshSetupInputs(bool reloadRoster)
+    {
+        List<StaffMemberEntity> staff;
+        List<TeamEntity> teams;
+        try
+        {
+            staff = _databaseService.GetAllStaff();
+            teams = _databaseService.GetTeams();
+        }
+        catch (SQLiteException e)
+        {
+            return e;
+        }
+
+        if (!IsSameStaff(StaffList, staff) || !IsSameTeamNames(Teams, teams))
+        {
+            StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+            Teams = teams;
+            reloadRoster = true;
+        }
+
+        return reloadRoster ? TryLoadSavedSchedule() : null;
     }
 
     // 확인할 내용은 사전 점검이 정한다. 직원 수가 모자라거나 팀에 사람이 없는 것은 막는 항목, 전월 근무표가 없는 것은 알리기만 하는 항목이다.
