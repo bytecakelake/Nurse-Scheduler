@@ -838,7 +838,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Contains(" queue=0 write=1", recovered);
     }
 
-    [WindowsFact]
+    [Fact]
     public void ASharingViolationDuringRollingNeverAppendsToTheFullFile()
     {
         Directory.CreateDirectory(_folder);
@@ -859,15 +859,6 @@ public sealed class DiagnosticLogTests : IDisposable
         finally
         {
             held?.Dispose();
-        }
-    }
-
-    private sealed class WindowsFactAttribute : FactAttribute
-    {
-        public WindowsFactAttribute()
-        {
-            if (!OperatingSystem.IsWindows())
-                Skip = "Windows file sharing violations only.";
         }
     }
 
