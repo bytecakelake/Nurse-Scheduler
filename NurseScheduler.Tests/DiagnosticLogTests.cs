@@ -808,6 +808,39 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Equal(500, new FileInfo(active).Length);
     }
 
+    [WindowsFact]
+    public void ASharingViolationDuringRollingNeverAppendsToTheFullFile()
+    {
+        Directory.CreateDirectory(_folder);
+        string active = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        string next = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        var store = new DiagnosticFileStore(_folder, 500, 1_000_000, () => 0, delete: null);
+        FileStream? held = null;
+        try
+        {
+            // 같은 묶음에서 첫 줄이 한도를 채운 직후 다음 번호의 파일을 잡습니다.
+            Assert.Throws<IOException>(() => store.Write([new string('x', 499) + "\n", "must not append\n"],
+                () => held = new FileStream(next, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None),
+                (_, _, _) => throw new InvalidOperationException(), 0, 0, () => { }, Moment));
+            Assert.NotNull(held);
+            Assert.Equal(0, held.Length);
+            Assert.Equal(500, new FileInfo(active).Length);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+    }
+
+    private sealed class WindowsFactAttribute : FactAttribute
+    {
+        public WindowsFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows())
+                Skip = "Windows file sharing violations only.";
+        }
+    }
+
     [Fact]
     public void FloodKeepsFirstRecordAndSummarizesTheSameCodeWithoutDetails()
     {
