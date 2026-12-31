@@ -436,7 +436,7 @@ public partial class RosterViewModel : ViewModelBase
         catch (SQLiteException e)
         {
             ShowUnread(SelectedYear, SelectedMonth);
-            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, generating: false, e));
+            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, StorageErrors.ReadFailedWhile.Showing, e));
             return;
         }
 
@@ -510,7 +510,7 @@ public partial class RosterViewModel : ViewModelBase
     {
         if (TryLoadSavedSchedule() is { } failure)
         {
-            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, generating: false, failure));
+            ShowError(StorageErrors.ReadRosterFailed(SelectedYear, SelectedMonth, StorageErrors.ReadFailedWhile.Showing, failure));
         }
     }
 
@@ -545,6 +545,26 @@ public partial class RosterViewModel : ViewModelBase
 
     // 희망 휴무는 한 번만 읽어 칸(W), 규칙 검사, 옆 창, 희망 휴무 건수, 미룬 다시 불러오기의 비교에 모두 쓴다.
     // 따로 읽으면 그사이 다른 곳에서 바뀐 신청이 건수에만 들어가고 칸에는 없으며, 미룬 다시 불러오기도 바뀌지 않았다고 본다.
+    // 그 달의 근무표를 저장했지만 화면을 채우지 못했다. 저장소를 다시 읽지 않고 화면만 비운다. 더 읽다가 근무표가 보이면
+    // '보이지 못했다'는 안내와 어긋난다. 비운 화면은 달을 옮기거나 다시 불러오면 평소대로 채워진다.
+    private void ShowSavedNotShown(int year, int month)
+    {
+        ShowMonth(year, month);
+        ShownRelaxation = RosterRelaxation.None;
+        RosterRows = [];
+        IsSavedNotShown = true; // '근무표가 아직 없다'가 아니라 저장했지만 보이지 못했다고 보인다.
+        ValidationWarnings.Clear();
+        _shownWantedOffs = [];
+        try
+        {
+            RefreshPanel();
+        }
+        catch (Exception)
+        {
+            // 옆 창을 다시 읽지 못해도 저장한 근무표는 그대로다.
+        }
+    }
+
     private void ReadSavedSchedule()
     {
         Grid.ClearSpot();

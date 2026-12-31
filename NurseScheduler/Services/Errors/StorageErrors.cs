@@ -13,14 +13,36 @@ public static class StorageErrors
 
     public const string ReadRosterFailedCode = "storage.read-roster-failed";
 
-    /// <summary>
-    /// 그 달의 근무표(직원, 희망 휴무 포함)를 저장소에서 읽지 못했다. 아무것도 쓰지 않았다.
-    /// <paramref name="generating"/>이면 생성하기를 시작하지 않았고, 아니면 화면을 '읽지 못함'으로 두었다.
-    /// </summary>
-    public static AppError ReadRosterFailed(int year, int month, bool generating, Exception cause) =>
+    /// <summary>저장소를 읽지 못한 때. 어느 때든 아무것도 쓰지 않았다.</summary>
+    public enum ReadFailedWhile
+    {
+        /// <summary>달을 보이거나 다시 불러올 때. 화면은 '읽지 못함'이다.</summary>
+        Showing,
+
+        /// <summary>생성하기를 시작할 때. 대화상자를 열거나 계산하지 않았다.</summary>
+        StartingGeneration,
+
+        /// <summary>만든 근무표를 확인하거나 보일 때. 만든 근무표를 저장하지 않았다.</summary>
+        CheckingResult,
+
+        /// <summary>파일을 불러올 때. 불러온 근무표를 저장하지 않았다.</summary>
+        Importing,
+    }
+
+    /// <summary>그 달의 근무표나 그것을 확인할 입력(직원, 팀, 희망 휴무, 이월)을 저장소에서 읽지 못했다. 아무것도 쓰지 않았다.</summary>
+    public static AppError ReadRosterFailed(int year, int month, ReadFailedWhile during, Exception cause) =>
         new(ReadRosterFailedCode,
-            screen: AppError.Values(("year", year), ("month", month), ("generating", generating)),
-            log: AppError.Values(("year", year), ("month", month), ("generating", generating)),
+            screen: AppError.Values(("year", year), ("month", month), ("during", during)),
+            log: AppError.Values(("year", year), ("month", month), ("during", during.ToString())),
+            cause: cause);
+
+    public const string SavedButNotShownCode = "storage.saved-but-not-shown";
+
+    /// <summary>근무표를 저장했지만 화면을 채우지 못했다. <paramref name="saved"/>는 저장했다는 안내 그대로다(완화 안내 포함).</summary>
+    public static AppError SavedButNotShown(int year, int month, string saved, Exception cause) =>
+        new(SavedButNotShownCode,
+            screen: AppError.Values(("saved", saved)),
+            log: AppError.Values(("year", year), ("month", month)),
             cause: cause);
 
     public const string DeleteStaffFailedCode = "storage.delete-staff-failed";

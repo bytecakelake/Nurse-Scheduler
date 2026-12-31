@@ -117,7 +117,7 @@ native/ortools-sat/        CP-SAT 전용 OR-Tools native 빌드 스크립트
 - 예상한 실패만 오류 객체로 바꿉니다. 파일이 잠겼거나 저장소가 거부한 것처럼 일어날 수 있는 실패가 대상이고, 예상하지 못한 예외는 바꾸지 않고 원본 그대로 둡니다. 어쩔 수 없이 모든 예외를 잡는 곳(근무표 저장, 직원 삭제, 솔버 호출)은 앱이 멈추지 않게 하려는 것이므로, 오류의 `Cause`에 원본 예외를 담습니다.
 - 근무표를 만들 수 없다는 결과와 규칙 위반 경고는 오류가 아니라 결과입니다. 오류 객체에 담지 않습니다. 모든 규칙을 지키는 근무표가 없음, 사전 점검 실패, 부딪히는 조건 목록, 사용자가 멈춤, 규칙 경고, 가져오기 안내가 여기에 듭니다. 이런 결과는 `ScheduleResult.ErrorMessage`와 `DiagnosticBottlenecks`에 문장으로 담고, 설정 오류, 솔버 모델 결함, 규칙 검사기의 위반처럼 프로그램이나 설정의 잘못일 때만 `ScheduleResult.Error`에 오류 객체를 담습니다. 화면은 `Error`가 있으면 그 문구를, 없으면 `ErrorMessage`를 보여 줍니다. 원인 목록(`DiagnosticBottlenecks`)은 오류 객체에 넣지 않습니다.
 - 규칙 검사에서 나온 위반을 담는 오류는 로그용 값에 건수, 위반한 직원의 ID, 규칙 이름만 남기고 이름과 메시지는 남기지 않습니다.
-- 저장소 읽기의 실패(`SQLiteException`)는 근무표 화면의 달 이동, 다시 불러오기, 생성하기 시작에서 `StorageErrors.ReadRosterFailed`로 알리고, 화면은 '읽지 못함'(`RosterViewModel.IsUnread`)으로 둡니다. 다른 예외는 예상하지 못한 것이므로 잡지 않습니다. 시험은 `ReadFailureTests`처럼 읽기를 계속 실패시키는 저장소로 합니다.
+- 저장소 읽기의 실패(`SQLiteException`)는 작업의 경계(달 이동, 다시 불러오기, 생성하기 시작, 계산 뒤 결과 처리, 파일 불러오기)에서 `StorageErrors.ReadRosterFailed`로 알립니다. 그 작업이 띄운 대화상자를 닫고 아무것도 저장하지 않으며, 근무표를 읽지 못한 화면은 '읽지 못함'(`RosterViewModel.IsUnread`)으로 둡니다. 저장한 뒤의 읽기 실패는 '저장됨 · 표시 못 함'(`IsSavedNotShown`)입니다. 다른 예외는 예상하지 못한 것이므로 잡지 않습니다. 시험은 `ReadFailureTests`처럼 읽기를 계속 실패시키는 저장소로 합니다.
 - 상태 줄에는 `RosterViewModel.ShowError`로 보여 줍니다. 이때 원인 목록은 이 오류를 위해 비우므로, 이전 실패의 원인이 새 오류 밑에 남지 않습니다. 직원 관리 화면은 `ErrorTexts.Describe`의 결과를 상태 줄에 씁니다.
 - 입력칸 옆의 짧은 안내는 오류 객체로 다루지 않습니다.
 

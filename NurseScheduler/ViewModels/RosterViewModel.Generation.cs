@@ -62,7 +62,7 @@ public partial class RosterViewModel
         }
         catch (SQLiteException e)
         {
-            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+            ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.StartingGeneration, e));
             return;
         }
 
@@ -72,9 +72,9 @@ public partial class RosterViewModel
         while (true)
         {
             // 대화상자는 지금 저장된 직원과 팀으로 연다. 화면에 불러 둔 목록은 읽지 못해 비었거나 오래되었을 수 있다. 읽지 못하면 열지 않는다.
-            if (RefreshSetupInputs(reloadRoster) is { } unread)
+            if (RefreshStaffAndTeams(reloadRoster) is { } unread)
             {
-                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, unread));
+                ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.StartingGeneration, unread));
                 return;
             }
 
@@ -88,7 +88,7 @@ public partial class RosterViewModel
             }
             catch (SQLiteException e)
             {
-                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+                ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.StartingGeneration, e));
                 return;
             }
 
@@ -142,7 +142,7 @@ public partial class RosterViewModel
             catch (SQLiteException e)
             {
                 Dialog.Close(setup);
-                ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+                ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.StartingGeneration, e));
                 return;
             }
 
@@ -156,7 +156,7 @@ public partial class RosterViewModel
 
     // 직원과 팀을 저장소에서 새로 읽는다. 화면의 목록과 다르거나 reloadRoster면 화면의 근무표도 다시 채운다.
     // 읽지 못하면 원인을 돌려준다(근무표를 다시 채우다 읽지 못했으면 화면은 '읽지 못함'이다). 읽었으면 null이다.
-    private SQLiteException? RefreshSetupInputs(bool reloadRoster)
+    private SQLiteException? RefreshStaffAndTeams(bool reloadRoster)
     {
         List<StaffMemberEntity> staff;
         List<TeamEntity> teams;
@@ -293,6 +293,8 @@ public partial class RosterViewModel
 
     // 계산하고 결과를 처리한다. 생성하기 대화상자를 다시 열어야 하면 true(추가 밤 근무자를 고치러 돌아옴).
     // relaxThisTime은 대화상자에서 이번 만들기에만 켠 휴무 기준 완화다. 대화상자를 열 때마다 꺼진 채로 시작하므로 다음 만들기에 남지 않는다.
+    // 결과를 확인하거나 보이려고 저장소를 읽다 실패하면(SQLiteException) 결과를 저장하지 않고, 계산하는 중 대화상자를 닫고,
+    // 화면을 저장된 근무표로 되돌린 뒤 알린다. 저장한 뒤의 읽기 실패는 저장한 쪽(SaveKeptAsync)이 '저장됨 · 표시 못 함'으로 알린다.
     private async Task<bool> RunSolverFlowAsync(int year, int month, List<StaffMemberEntity> staff, DatabaseService.RosterRevision expected, bool relaxThisTime)
     {
         _lastFailure = null;
@@ -300,6 +302,21 @@ public partial class RosterViewModel
         _runningChoice = RunningChoice.None;
         var running = new RunningDialogViewModel(ChooseWhileRunning);
         Dialog.Show(running);
+        try
+        {
+            return await SolveAndKeepAsync(year, month, staff, expected, relaxThisTime, running);
+        }
+        catch (SQLiteException e)
+        {
+            Dialog.Close(running);
+            TryLoadSavedSchedule(); // 저장하지 않은 결과가 저장본처럼 남지 않게 한다. 이것도 읽지 못하면 화면은 '읽지 못함'이다.
+            ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.CheckingResult, e));
+            return false;
+        }
+    }
+
+    private async Task<bool> SolveAndKeepAsync(int year, int month, List<StaffMemberEntity> staff, DatabaseService.RosterRevision expected, bool relaxThisTime, RunningDialogViewModel running)
+    {
         RandomSeed = CreateSeed();
 
         // 이번 만들기의 설정은 지금 값이다. 계산하는 동안 바뀐 설정은 다음 만들기에 쓴다.
@@ -313,7 +330,7 @@ public partial class RosterViewModel
         catch (SQLiteException e)
         {
             Dialog.Close(running);
-            ShowError(StorageErrors.ReadRosterFailed(year, month, generating: true, e));
+            ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.StartingGeneration, e));
             return false;
         }
 
@@ -645,10 +662,29 @@ public partial class RosterViewModel
                 error = SaveGenerated(kept);
                 if (error is null)
                 {
-                    DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.Request.LeaderNightDelegates, relaxation: kept.Relaxation);
-                    RefreshPanel();
+                    // 저장은 끝났다. 화면을 채우려고 읽다 실패해도 저장하지 못했다고 하지 않고 '저장됨 · 표시 못 함'으로 둔다.
+                    SQLiteException? notShown = null;
+                    try
+                    {
+                        DisplaySchedule(kept.Assignments, kept.Request.Year, kept.Request.Month, kept.Request.LeaderNightDelegates, relaxation: kept.Relaxation);
+                        RefreshPanel();
+                    }
+                    catch (SQLiteException e)
+                    {
+                        ShowSavedNotShown(kept.Request.Year, kept.Request.Month);
+                        notShown = e;
+                    }
+
                     Dialog.Close(dialog);
-                    Announce(successMessage);
+                    if (notShown is null)
+                    {
+                        Announce(successMessage);
+                    }
+                    else
+                    {
+                        ShowError(StorageErrors.SavedButNotShown(kept.Request.Year, kept.Request.Month, successMessage, notShown));
+                    }
+
                     Saved?.Invoke(); // 처음 저장했을 때와 같이 알려, 희망 휴무 화면에서 만들었다면 근무표 화면으로 옮긴다.
                     return true;
                 }

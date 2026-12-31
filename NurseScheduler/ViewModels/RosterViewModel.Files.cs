@@ -10,6 +10,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.ViewModels;
 
@@ -250,7 +251,33 @@ public partial class RosterViewModel
     }
 
     // 파일을 읽어 무엇을 읽고 무엇을 건너뛰는지 보인 뒤, 불러와서 저장을 누르면 저장한다.
+    // 확인하려고 저장소를 읽다 실패하면(SQLiteException) 저장하지 않고 띄운 대화상자를 닫은 뒤 알린다. 저장한 뒤의 읽기 실패는
+    // 저장한 쪽(SaveImported)이 '저장됨 · 표시 못 함'으로 알린다.
     private async Task RunImportAsync(string filePath, int year, int month)
+    {
+        try
+        {
+            // 직원과 팀은 저장소에서 새로 읽는다. 화면에 불러 둔 목록은 읽지 못해 비었거나 오래되었을 수 있다.
+            if (RefreshStaffAndTeams(reloadRoster: false) is { } unread)
+            {
+                ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.Importing, unread));
+                return;
+            }
+
+            await ReadAndImportAsync(filePath, year, month);
+        }
+        catch (SQLiteException e)
+        {
+            if (Dialog.Current is ImportDialogViewModel shown)
+            {
+                Dialog.Close(shown);
+            }
+
+            ShowError(StorageErrors.ReadRosterFailed(year, month, StorageErrors.ReadFailedWhile.Importing, e));
+        }
+    }
+
+    private async Task ReadAndImportAsync(string filePath, int year, int month)
     {
         // 읽는 동안 고른 달이나 직원이 바뀌면 읽은 내용이 지금 화면과 맞지 않는다.
         int selectedYear = SelectedYear;
@@ -468,20 +495,7 @@ public partial class RosterViewModel
             }
             catch (Exception e)
             {
-                // 저장소를 다시 읽지 않고 화면만 비운다. 더 읽다가 근무표가 보이면 '보이지 못했다'는 안내와 어긋난다.
-                // 비운 화면은 달을 옮기거나 다시 불러오면 평소대로 채워진다.
-                RosterRows = [];
-                IsSavedNotShown = true; // '근무표가 아직 없다'가 아니라 저장했지만 보이지 못했다고 보인다.
-                ValidationWarnings.Clear();
-                try
-                {
-                    RefreshPanel();
-                }
-                catch (Exception)
-                {
-                    // 옆 창을 다시 읽지 못해도 저장한 근무표는 그대로다.
-                }
-
+                ShowSavedNotShown(year, month);
                 ShowError(FileErrors.ImportSavedButNotShown(year, month, e, warning));
                 return;
             }

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Errors;
+using NurseScheduler.Services.Excel;
 using NurseScheduler.ViewModels;
 using SQLite.Framework.Enums;
 using SQLite.Framework.Exceptions;
@@ -49,6 +51,27 @@ public class ReadFailureTests : IDisposable
         public HashSet<int> UnreadableWantedOffs { get; } = [];
 
         public bool StaffUnreadable { get; set; }
+
+        /// <summary>있으면 저장이 이 예외로 실패한다.</summary>
+        public Exception? SaveFailure { get; set; }
+
+        /// <summary>저장이 끝난 직후에 한 번 하는 일. 저장한 뒤의 읽기 실패를 흉내 낸다.</summary>
+        public Action? AfterSave { get; set; }
+
+        public override AppError? TryReplaceSavedSchedule(int year, int month, Dictionary<uint, Dictionary<int, string>> assignments,
+            SavedRosterInfoEntity info, RosterRevision expected, Func<AppError?>? validate = null)
+        {
+            if (SaveFailure is not null)
+            {
+                throw SaveFailure;
+            }
+
+            var error = base.TryReplaceSavedSchedule(year, month, assignments, info, expected, validate);
+            var after = AfterSave;
+            AfterSave = null;
+            after?.Invoke();
+            return error;
+        }
 
         public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>
             UnreadableRosters.Contains(month) ? throw Locked() : base.GetSavedSchedule(year, month);
@@ -224,6 +247,113 @@ public class ReadFailureTests : IDisposable
         Assert.NotEmpty(vm.RosterRows);
         setup.Cancel();
         await TestRosters.Within(flow, vm);
+    }
+
+    [UiFact]
+    public async Task Result_WhenTheInputsCannotBeReadAfterSolving_IsNotSavedAndTheRunningDialogCloses()
+    {
+        SaveRoster(Month);
+        var before = _db.GetRosterRevision(Year, Month);
+        var gen = new ControlledGenerator();
+        var vm = new RosterViewModel(_db, (request, progress, token) =>
+        {
+            var result = gen.Generate(request, progress, token);
+            _db.UnreadableWantedOffs.Add(Month); // 계산이 끝난 뒤로 희망 휴무를 읽지 못한다.
+            return result;
+        }) { SelectedYear = Year, SelectedMonth = Month };
+        vm.LoadStaffAndSetupMonth();
+
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current); // 계산하는 중 대화상자는 닫혔다.
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 확인할 내용을 읽지 못해 만든 근무표를 저장하지 않았습니다. 아무것도 바꾸지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+        Assert.False(vm.IsBusy);
+        Assert.Equal(before, _db.GetRosterRevision(Year, Month)); // 저장된 근무표는 그대로다.
+        AssertUnread(vm, Month); // 만든 결과를 저장본처럼 보이지 않는다. 저장본도 읽지 못한다.
+    }
+
+    [UiFact]
+    public async Task RetriedSave_WhenTheScreenCannotBeRefilledAfterTheCommit_IsSavedButNotShown()
+    {
+        var gen = new ControlledGenerator();
+        var vm = NewVm(gen);
+        int saved = 0;
+        vm.Saved += () => saved++;
+        _db.SaveFailure = new SQLiteException(SQLiteResult.Full, "database or disk is full", "INSERT");
+
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is SaveFailedDialogViewModel, vm.Dialog);
+        var failed = (SaveFailedDialogViewModel)vm.Dialog.Current!;
+        _db.SaveFailure = null;
+        _db.AfterSave = () => _db.UnreadableWantedOffs.Add(Month); // 다시 저장은 되지만 그 뒤로 화면을 채우지 못한다.
+        failed.Buttons.Single(b => b.Text == "다시 저장").Invoke();
+        await TestRosters.WaitUntil(() => flow.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Month}월 근무표를 만들어 저장했습니다", notice.Message);
+        Assert.Contains("다만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(flow, vm);
+        Assert.NotEqual(0, _db.GetRosterRevision(Year, Month).Count);
+        Assert.Equal(1, saved);
+        Assert.True(vm.ShowsSavedNotShown);
+        Assert.False(vm.ShowsUnread);
+        Assert.Equal("저장됨 · 표시 못 함", vm.StateText);
+        Assert.False(vm.IsBusy);
+    }
+
+    private string WriteRosterFile()
+    {
+        string path = Path.ChangeExtension(_path, ".xlsx");
+        new RosterExcelService().ExportScheduleToExcel(path, Year, Month, _db.GetAllStaff(), TestRosters.Solved(Month).Assignments);
+        return path;
+    }
+
+    [UiFact]
+    public async Task Import_WhenTheWantedOffsCannotBeReadBeforeReading_ReportsItAndSavesNothing()
+    {
+        SaveRoster(Month);
+        var before = _db.GetRosterRevision(Year, Month);
+        var vm = NewVm();
+        string file = WriteRosterFile();
+        _db.UnreadableWantedOffs.Add(Month);
+
+        await TestRosters.Within(vm.ImportFromExcelCommand.ExecuteAsync(file), vm);
+
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 확인할 내용을 읽지 못해 파일을 불러오지 않았습니다. 아무것도 바꾸지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.SettleAsync();
+        Assert.Equal(before, _db.GetRosterRevision(Year, Month));
+        Assert.NotEmpty(vm.RosterRows); // 화면의 근무표는 그대로다.
+        Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
+    public async Task Import_WhenTheInputsCannotBeReadAfterTheAnswer_ReportsItAndKeepsTheSavedRoster()
+    {
+        SaveRoster(Month);
+        var before = _db.GetRosterRevision(Year, Month);
+        var vm = NewVm();
+        string file = WriteRosterFile();
+
+        var import = vm.ImportFromExcelCommand.ExecuteAsync(file);
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        _db.UnreadableWantedOffs.Add(Month);
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await TestRosters.WaitUntil(() => import.IsCompleted || vm.Dialog.Current is NoticeDialogViewModel, vm.Dialog);
+
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current);
+        Assert.StartsWith($"{Year}년 {Month}월 근무표를 확인할 내용을 읽지 못해 파일을 불러오지 않았습니다.", notice.Message);
+        notice.Cancel();
+        await TestRosters.Within(import, vm);
+        Assert.Equal(before, _db.GetRosterRevision(Year, Month));
+        Assert.False(vm.IsBusy);
     }
 
     [UiFact]
