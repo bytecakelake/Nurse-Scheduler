@@ -1158,7 +1158,10 @@ public class AutoSaveTests : IDisposable
     public async Task ConcurrentMonth_OnlyTheOffOnlyCarryoverFlagChanging_StillDiscardsTheResult()
     {
         using var other = new DatabaseService(_dbPath);
-        uint worker = _db.GetAllStaff().First().Id;
+        // 만들어 주는 근무표(Solved)는 솔버가 플랫폼마다 다르게 풀 수 있다. 밤 근무 뒤 휴무만 이어진 직원이 5월에 낮·저녁·M 없이 N으로 시작하면
+        // 처음 만들기부터 하드 제약 위반으로 저장되지 않으므로, 5월 첫 근무가 N이 아닌 직원을 골라 어느 근무표로도 처음 만들기가 저장되게 한다.
+        uint worker = TestRosters.Solved(Month).Assignments.OrderBy(a => a.Key)
+            .First(a => a.Value.OrderBy(d => d.Key).Select(d => d.Value).FirstOrDefault(code => !ShiftCodes.IsOff(code)) != ShiftCodes.Night).Key;
         // 4월 20·21일 밤 근무 뒤 월말까지 휴무만 이어졌다.
         other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [20] = ShiftCodes.Night, [21] = ShiftCodes.Night } });
         var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
