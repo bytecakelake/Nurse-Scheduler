@@ -11,7 +11,7 @@ namespace NurseScheduler.Cli.Tests;
 internal sealed class FakeTerminal : Terminal
 {
     private readonly StringWriter _out;
-    private readonly StringWriter _err;
+    private readonly TextWriter _err;
     private Action? _first;
     private Action? _second;
 
@@ -24,6 +24,14 @@ internal sealed class FakeTerminal : Terminal
         : base(output, error, input, interactive)
     {
         _out = output;
+        _err = error;
+    }
+
+    /// <summary>오류 출력을 직접 바꾼 터미널. 쓰기가 막히는 출력을 흉내 낼 때 쓴다.</summary>
+    internal FakeTerminal(TextWriter error)
+        : base(new StringWriter(), error, new StringReader(string.Empty), interactive: false)
+    {
+        _out = (StringWriter)Out;
         _err = error;
     }
 
@@ -40,7 +48,7 @@ internal sealed class FakeTerminal : Terminal
 
     public string Output => _out.ToString();
 
-    public string Errors => _err.ToString();
+    public string Errors => _err.ToString() ?? string.Empty;
 
     public int InterruptHandlers { get; private set; }
 
@@ -94,6 +102,71 @@ internal sealed class FakeTerminal : Terminal
     private sealed class Release(FakeTerminal terminal) : IDisposable
     {
         public void Dispose() => terminal._first = terminal._second = null;
+    }
+}
+
+/// <summary>정해 신호 뒤에 쓰기를 멈추 두는 문자 쓰기. 소비자가 읽지 않는 파이프에 쓰기가 막힌 것을 흉내 낸다.</summary>
+internal sealed class GatedErrWriter : StringWriter
+{
+    private readonly SemaphoreSlim _resume = new(0, 1);
+    private volatile bool _hold;
+
+    /// <summary>첫 막힌 쓰기가 시작됐다는 신호.</summary>
+    public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Hold() => _hold = true;
+
+    public void Release()
+    {
+        _hold = false;
+        _resume.Release();
+    }
+
+    public override void Write(string? value)
+    {
+        Gate();
+        base.Write(value);
+    }
+
+    public override void WriteLine(string? value)
+    {
+        Gate();
+        base.WriteLine(value);
+    }
+
+    private void Gate()
+    {
+        if (!_hold)
+        {
+            return;
+        }
+
+        Blocked.TrySetResult();
+        _resume.Wait(TimeSpan.FromSeconds(30));
+    }
+}
+
+/// <summary>진행 줄(두 칸 들여쓴 줄, 안내 스레드만 쓴다)을 쓸 때 예외를 던지는 문자 쓰기. 출력이 망가진 것을 흉내 낸다.</summary>
+internal sealed class ThrowingErrWriter : StringWriter
+{
+    private static void ThrowIfProgress(string? value)
+    {
+        if (value is not null && value.StartsWith("  ", StringComparison.Ordinal))
+        {
+            throw new IOException("오류 출력을 쓸 수 없습니다.");
+        }
+    }
+
+    public override void Write(string? value)
+    {
+        ThrowIfProgress(value);
+        base.Write(value);
+    }
+
+    public override void WriteLine(string? value)
+    {
+        ThrowIfProgress(value);
+        base.WriteLine(value);
     }
 }
 
@@ -666,6 +739,85 @@ public class CliCommandTests
 
         Assert.Equal(130, forced);
         Assert.False(term.HandlerInstalled); // 끝난 뒤에는 원래 Ctrl+C 동작으로 돌아간다.
+    }
+
+    [Fact]
+    public async Task Generate_Interrupt_WhileErrorOutputBlocked_StillCancels()
+    {
+        using var cli = new CliHarness();
+        var err = new GatedErrWriter();
+        var term = new FakeTerminal(err);
+        var engineStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cli.Engine = (request, progress, token) =>
+        {
+            engineStarted.SetResult();
+            using var reg = token.Register(() => cancelled.TrySetResult());
+            var result = CliTestRosters.Generate(request, progress, CancellationToken.None);
+            // 소비자가 읽지 않는 파이프처럼, 진행 줄을 쓰다가 막힌다.
+            err.Hold();
+            progress(new ScheduleProgress { Assignments = result.Assignments, SolutionCount = 1 });
+            Assert.True(cancelled.Task.Wait(TimeSpan.FromSeconds(10)), "첫 Ctrl+C가 계산 취소를 전달해야 한다.");
+            err.Release();
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true };
+        };
+
+        var run = Task.Run(() => CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine }));
+        await engineStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await err.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 진행 줄이 쓰기에서 막혔다.
+        term.PressInterrupt();
+
+        Assert.Equal(ExitCode.Declined, await run.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("생성을 취소했습니다", term.Errors);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public async Task Generate_ErrorOutputThrows_RunStillFinishes()
+    {
+        // 출력이 망가져 쓰기마다 예외를 던져도, 안내 스레드가 예외를 밖으로 던지면 과정 전체가 함께 끝난다.
+        // 끝나지 않고 명령이 제 결과 코드까지 가는지 확인한다.
+        using var cli = new CliHarness();
+        var term = new FakeTerminal(new ThrowingErrWriter());
+        cli.Engine = (request, progress, _) =>
+        {
+            var result = CliTestRosters.Generate(request, progress, CancellationToken.None);
+            progress(new ScheduleProgress { Assignments = result.Assignments, SolutionCount = 1 });
+            return new ScheduleResult { IsFeasible = true, Assignments = result.Assignments, Seed = result.Seed };
+        };
+
+        var run = Task.Run(() => CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine }));
+
+        int code = await run.WaitAsync(TimeSpan.FromSeconds(15)); // 끝나지 않으면 TimeoutException으로 끝난다.
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.NotEmpty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public async Task Generate_ErrorOutputThrows_DuringInterrupt_StillCancels()
+    {
+        // 출력이 예외를 던지는 가운데 Ctrl+C를 눌러도 취소는 그대로 전달되고 저장하지 않는다.
+        using var cli = new CliHarness();
+        var term = new FakeTerminal(new ThrowingErrWriter());
+        var engineStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cli.Engine = (request, progress, token) =>
+        {
+            engineStarted.SetResult();
+            using var reg = token.Register(() => cancelled.TrySetResult());
+            var result = CliTestRosters.Generate(request, progress, CancellationToken.None);
+            term.PressInterrupt();
+            progress(new ScheduleProgress { Assignments = result.Assignments, SolutionCount = 1 });
+            Assert.True(cancelled.Task.Wait(TimeSpan.FromSeconds(10)), "첫 Ctrl+C가 계산 취소를 전달해야 한다.");
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true };
+        };
+
+        var run = Task.Run(() => CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine }));
+        await engineStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        int code = await run.WaitAsync(TimeSpan.FromSeconds(15)); // 끝나지 않으면 TimeoutException으로 끝난다.
+        Assert.Equal(ExitCode.Declined, code);
+        Assert.Empty(cli.Saved(2026, 5));
     }
 
     [Fact]

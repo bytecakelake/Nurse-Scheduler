@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
@@ -261,6 +262,10 @@ internal static class GenerateCommand
         long lastShown = -1;
 
         c.Term.Notice($"{RosterIo.MonthText(request.Year, request.Month)} 근무표를 만드는 중입니다. 멈추려면 Ctrl+C를 누르세요.");
+        // 진행 줄은 계산과 무관한 전용 스레드에서만 쓴다. 표준 오류가 파이프 등에서 막히면 쓰기가 풀릴 때까지
+        // 기다리게 되는데, 계산 콜백과 Ctrl+C 처리가 그 쓰기를 함께 기다리면 취소가 전달되지 않는다.
+        using var progressOut = new BackgroundNotice(c.Term);
+
         void OnProgress(ScheduleProgress p)
         {
             if (cts.IsCancellationRequested || p.Assignments.Count == 0)
@@ -276,15 +281,15 @@ internal static class GenerateCommand
 
             lastShown = second;
             int spread = RosterIssueFinder.MaxSpread(request.Year, request.Month, request.WorkingStaff, request.MonthTeams, p.Assignments, request.LeaderNightDelegates);
-            c.Term.Notice($"  {second}초: 규칙을 지키는 근무표를 찾았습니다(근무 횟수 차이 최대 {spread}회). 더 공정한 근무표를 찾는 중...");
+            progressOut.Post($"  {second}초: 규칙을 지키는 근무표를 찾았습니다(근무 횟수 차이 최대 {spread}회). 더 공정한 근무표를 찾는 중...");
         }
 
         using (c.Term.OnInterrupt(
             first: () =>
             {
                 stopped = true;
-                c.Term.Notice("멈추는 중입니다. 한 번 더 누르면 바로 끝냅니다...");
-                cts.Cancel();
+                cts.Cancel(); // 막힌 출력 뒤에 놓이지 않게 취소를 먼저 전달한다.
+                progressOut.Post("멈추는 중입니다. 한 번 더 누르면 바로 끝냅니다...");
             },
             second: () => c.ForceExit(130)))
         {
@@ -342,5 +347,62 @@ internal static class GenerateCommand
         int next = new DateTime(year, month, 1).AddMonths(1).Month;
         return $"다만 {next}월 1~{CpSatSolverSettings.LookaheadDays}일까지 규칙을 지키며 이어지는 근무표는 찾지 못했습니다. " +
                $"이대로면 {next}월 근무표를 만들지 못할 수 있으니, {next}월 희망 휴무와 추가 밤 근무자를 확인하고 다시 만들어 보세요.";
+    }
+
+    /// <summary>안내 줄을 백그라운드 스레드에서만 쓰게 바꾼다. 출력이 막혀 쓰기가 끝나지 않아도
+    /// 부른 쪽(계산 콜백, Ctrl+C 처리)은 멈추지 않는다. 막힌 동안 쌓인 줄은 차례로 남기되, 개수는 제한한다.</summary>
+    private sealed class BackgroundNotice : IDisposable
+    {
+        private const int BoundedCapacity = 256;
+        private readonly Terminal _term;
+        private readonly BlockingCollection<string> _lines;
+        private readonly Thread _writer;
+
+        public BackgroundNotice(Terminal term)
+        {
+            _term = term;
+            // 계산이 오래 걸려 출력이 계속 막혀도 메모리를 무한히 쓰지 않게 줄을 제한한다. 가득 차면 가장 오래된
+            // 진행 줄을 버리고 최신 줄을 남긴다. 진행 줄은 1초에 한 번이므로 이 크기면 실제로는 버려지지 않는다.
+            _lines = new BlockingCollection<string>(BoundedCapacity);
+            _writer = new Thread(() =>
+            {
+                try
+                {
+                    foreach (string line in _lines.GetConsumingEnumerable())
+                    {
+                        _term.Notice(line);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 출력이 망가져 쓰기에 실패하면 이 스레드에서 예외를 밖으로 던지지 않는다. 처리되지 않은
+                    // 스레드 예외는 과정 전체를 끝내므로, 조용히 비우고 이 스레드만 끝낸다.
+                    while (_lines.TryTake(out _) && !_lines.IsAddingCompleted)
+                    {
+                    }
+                }
+            })
+            { IsBackground = true, Name = "nurse-scheduler-cli-notice" };
+            _writer.Start();
+        }
+
+        public void Post(string line)
+        {
+            // 가득 차면 가장 오래된 줄을 버려 최신 진행 상황이 남는다. 이미 끝났으면 버린다.
+            while (!_lines.TryAdd(line))
+            {
+                if (_lines.IsAddingCompleted || !_lines.TryTake(out _))
+                {
+                    return;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _lines.CompleteAdding();
+            // 출력이 아직 막혀 있으면 기다리지 않는다. 바로 끝내려는 두 번째 Ctrl+C가 남은 길이다.
+            _writer.Join(TimeSpan.FromSeconds(1));
+        }
     }
 }
