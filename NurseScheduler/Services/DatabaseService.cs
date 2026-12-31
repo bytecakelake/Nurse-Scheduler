@@ -56,6 +56,12 @@ public class DatabaseService : IDisposable
     // 다른 연결이 쓰는 동안 기다리는 시간. 쓰기 하나는 밀리초 단위라 넉넉하다. 연결에 남아 연 뒤의 읽기와 쓰기에도 적용된다.
     private const int BusyTimeoutMilliseconds = 10_000;
 
+    // BeginTransaction은 지연 SAVEPOINT라, 트랜잭션 안에서 먼저 읽고 나중에 쓰면 쓰기 잠금으로 승격하는 순간
+    // busy handler를 기다리지 않고 바로 "database is locked"로 실패한다(#54). 그래서 트랜잭션을 열자마자
+    // 노옵 쓰기로 쓰기 잠금을 먼저 잡아, 다른 연결의 잠금이 풀릴 때까지 BusyTimeout만큼 기다리게 한다.
+    // 트랜잭션 안에서 읽기와 쓰기를 함께 하는 메서드는 BeginTransaction 직후에 반드시 부른다.
+    private void AcquireWriteLock() => _db.Execute("DELETE FROM ConfirmedScheduleEntity WHERE 0");
+
     private const string FirstTeamName = "1팀";
     private const string SecondTeamName = "2팀";
 
@@ -177,35 +183,43 @@ public class DatabaseService : IDisposable
     /// </summary>
     public AppError? UpdateStaff(StaffMemberEntity staff)
     {
-        using var transaction = _db.BeginTransaction();
-
-        var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
-        bool keepsTeam = stored is { IsRetired: true } && stored.TeamId == staff.TeamId;
-        if (!_db.Table<TeamEntity>().Any(t => t.Id == staff.TeamId && (keepsTeam || !t.IsDeleted)))
+        try
         {
-            return TeamErrors.NotFound(staff.TeamId);
-        }
+            using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
-        if (stored is null)
+            var stored = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == staff.Id);
+            bool keepsTeam = stored is { IsRetired: true } && stored.TeamId == staff.TeamId;
+            if (!_db.Table<TeamEntity>().Any(t => t.Id == staff.TeamId && (keepsTeam || !t.IsDeleted)))
+            {
+                return TeamErrors.NotFound(staff.TeamId);
+            }
+
+            if (stored is null)
+            {
+                return StaffErrors.NotFound(staff.Id);
+            }
+
+            if (IsInvalidTenure(staff.TenureMonths))
+            {
+                return StaffErrors.TenureInvalid(staff.Id, staff.TenureMonths!.Value);
+            }
+
+            int previousTeamId = stored.TeamId;
+            stored.Name = staff.Name;
+            stored.Role = staff.Role;
+            stored.TeamId = staff.TeamId;
+            stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
+            stored.TenureMonths = staff.TenureMonths;
+            _db.Table<StaffMemberEntity>().Update(stored);
+            RemoveDeletedTeamIfUnused(previousTeamId);
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
         {
-            return StaffErrors.NotFound(staff.Id);
+            return StaffErrors.SaveFailed(e);
         }
-
-        if (IsInvalidTenure(staff.TenureMonths))
-        {
-            return StaffErrors.TenureInvalid(staff.Id, staff.TenureMonths!.Value);
-        }
-
-        int previousTeamId = stored.TeamId;
-        stored.Name = staff.Name;
-        stored.Role = staff.Role;
-        stored.TeamId = staff.TeamId;
-        stored.MaxConsecutiveDays = staff.MaxConsecutiveDays;
-        stored.TenureMonths = staff.TenureMonths;
-        _db.Table<StaffMemberEntity>().Update(stored);
-        RemoveDeletedTeamIfUnused(previousTeamId);
-        transaction.Commit();
-        return null;
     }
 
     /// <summary>
@@ -230,30 +244,38 @@ public class DatabaseService : IDisposable
 
     private AppError? ChangeLastWorkMonth(uint id, int? lastWorkMonth)
     {
-        using var transaction = _db.BeginTransaction();
-
-        var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
-        if (staff is null)
+        try
         {
-            return StaffErrors.NotFound(id);
-        }
+            using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
-        if (lastWorkMonth is null && _db.Table<TeamEntity>().FirstOrDefault(t => t.Id == staff.TeamId && t.IsDeleted) is { } team)
-        {
-            var same = FindSameName(GetSelectableTeams(), team.Name, exceptTeamId: null);
-            if (same is not null)
+            var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
+            if (staff is null)
             {
-                return TeamErrors.RestoreNameTaken(team.Id, team.Name, same.Id, staff.Id, staff.Name);
+                return StaffErrors.NotFound(id);
             }
 
-            team.IsDeleted = false;
-            _db.Table<TeamEntity>().Update(team);
-        }
+            if (lastWorkMonth is null && _db.Table<TeamEntity>().FirstOrDefault(t => t.Id == staff.TeamId && t.IsDeleted) is { } team)
+            {
+                var same = FindSameName(GetSelectableTeams(), team.Name, exceptTeamId: null);
+                if (same is not null)
+                {
+                    return TeamErrors.RestoreNameTaken(team.Id, team.Name, same.Id, staff.Id, staff.Name);
+                }
 
-        staff.LastWorkMonth = lastWorkMonth;
-        _db.Table<StaffMemberEntity>().Update(staff);
-        transaction.Commit();
-        return null;
+                team.IsDeleted = false;
+                _db.Table<TeamEntity>().Update(team);
+            }
+
+            staff.LastWorkMonth = lastWorkMonth;
+            _db.Table<StaffMemberEntity>().Update(staff);
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return StaffErrors.SaveFailed(e);
+        }
     }
 
     private bool IsSelectableTeam(int teamId) => _db.Table<TeamEntity>().Any(t => t.Id == teamId && !t.IsDeleted);
@@ -286,39 +308,55 @@ public class DatabaseService : IDisposable
     /// <summary>새 팀을 만든다. 이름이 올바르지 않거나 지우지 않은 팀과 겹치면 만들지 않고 오류를 돌려준다.</summary>
     public AppError? AddTeam(string name)
     {
-        using var transaction = _db.BeginTransaction();
-
-        if (ValidateTeamName(name, GetSelectableTeams(), exceptTeamId: null) is { } error)
+        try
         {
-            return error;
-        }
+            using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
-        _db.Table<TeamEntity>().Add(new TeamEntity { Name = name.Trim() });
-        transaction.Commit();
-        return null;
+            if (ValidateTeamName(name, GetSelectableTeams(), exceptTeamId: null) is { } error)
+            {
+                return error;
+            }
+
+            _db.Table<TeamEntity>().Add(new TeamEntity { Name = name.Trim() });
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return TeamErrors.SaveFailed(e);
+        }
     }
 
     /// <summary>팀 이름을 바꾼다. 직원은 팀 번호로 팀을 가리키므로 따라서 바뀐다. 지운 팀은 바꿀 수 없다.</summary>
     public AppError? RenameTeam(int teamId, string name)
     {
-        using var transaction = _db.BeginTransaction();
-
-        var teams = GetSelectableTeams();
-        var team = teams.FirstOrDefault(t => t.Id == teamId);
-        if (team is null)
+        try
         {
-            return TeamErrors.NotFound(teamId);
-        }
+            using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
-        if (ValidateTeamName(name, teams, exceptTeamId: teamId) is { } error)
+            var teams = GetSelectableTeams();
+            var team = teams.FirstOrDefault(t => t.Id == teamId);
+            if (team is null)
+            {
+                return TeamErrors.NotFound(teamId);
+            }
+
+            if (ValidateTeamName(name, teams, exceptTeamId: teamId) is { } error)
+            {
+                return error;
+            }
+
+            team.Name = name.Trim();
+            _db.Table<TeamEntity>().Update(team);
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
         {
-            return error;
+            return TeamErrors.SaveFailed(e);
         }
-
-        team.Name = name.Trim();
-        _db.Table<TeamEntity>().Update(team);
-        transaction.Commit();
-        return null;
     }
 
     /// <summary>
@@ -328,38 +366,46 @@ public class DatabaseService : IDisposable
     /// </summary>
     public AppError? DeleteTeam(int teamId)
     {
-        using var transaction = _db.BeginTransaction();
-
-        var teams = GetSelectableTeams();
-        var team = teams.FirstOrDefault(t => t.Id == teamId);
-        if (team is null)
+        try
         {
-            return TeamErrors.NotFound(teamId);
-        }
+            using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
-        if (teams.Count == 1)
-        {
-            return TeamErrors.LastTeam(teamId, team.Name);
-        }
+            var teams = GetSelectableTeams();
+            var team = teams.FirstOrDefault(t => t.Id == teamId);
+            if (team is null)
+            {
+                return TeamErrors.NotFound(teamId);
+            }
 
-        int activeCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == teamId && s.LastWorkMonth == null);
-        if (activeCount > 0)
-        {
-            return TeamErrors.HasStaff(teamId, team.Name, activeCount);
-        }
+            if (teams.Count == 1)
+            {
+                return TeamErrors.LastTeam(teamId, team.Name);
+            }
 
-        if (IsKeptWhenDeleted(teamId))
-        {
-            team.IsDeleted = true;
-            _db.Table<TeamEntity>().Update(team);
-        }
-        else
-        {
-            _db.Table<TeamEntity>().Where(t => t.Id == teamId).ExecuteDelete();
-        }
+            int activeCount = _db.Table<StaffMemberEntity>().Count(s => s.TeamId == teamId && s.LastWorkMonth == null);
+            if (activeCount > 0)
+            {
+                return TeamErrors.HasStaff(teamId, team.Name, activeCount);
+            }
 
-        transaction.Commit();
-        return null;
+            if (IsKeptWhenDeleted(teamId))
+            {
+                team.IsDeleted = true;
+                _db.Table<TeamEntity>().Update(team);
+            }
+            else
+            {
+                _db.Table<TeamEntity>().Where(t => t.Id == teamId).ExecuteDelete();
+            }
+
+            transaction.Commit();
+            return null;
+        }
+        catch (SQLiteException e)
+        {
+            return TeamErrors.SaveFailed(e);
+        }
     }
 
     /// <summary>
@@ -373,6 +419,7 @@ public class DatabaseService : IDisposable
         try
         {
             using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
 
             var teams = GetSelectableTeams();
             var names = edits.Select(e => e.Name.Trim()).ToList();
@@ -503,6 +550,7 @@ public class DatabaseService : IDisposable
     public AppError? DeleteStaff(uint id)
     {
         using var transaction = _db.BeginTransaction();
+        AcquireWriteLock();
 
         var staff = _db.Table<StaffMemberEntity>().FirstOrDefault(s => s.Id == id);
         if (staff is { IsRetired: false })
@@ -630,10 +678,10 @@ public class DatabaseService : IDisposable
         SavedRosterInfoEntity? info, RosterRevision? expected, Func<AppError?>? validate)
     {
         using var transaction = _db.BeginTransaction();
+        AcquireWriteLock();
         if (expected.HasValue)
         {
-            // BeginTransaction은 SAVEPOINT다. 읽기 전에 쓰기 잠금을 잡아 확인과 교체 사이에 다른 연결이 쓸 수 없게 한다.
-            _db.Execute("DELETE FROM ConfirmedScheduleEntity WHERE 0");
+            // 쓰기 잠금으로 확인과 교체 사이에 다른 연결이 쓸 수 없게 한다.
             if (GetRosterRevision(year, month) != expected.Value) return StorageErrors.RosterChanged(year, month);
             if (validate?.Invoke() is { } error) return error;
         }
@@ -718,6 +766,7 @@ public class DatabaseService : IDisposable
         try
         {
             using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
             WriteSetting(name, value);
             transaction.Commit();
             return null;
@@ -737,6 +786,7 @@ public class DatabaseService : IDisposable
         try
         {
             using var transaction = _db.BeginTransaction();
+            AcquireWriteLock();
             foreach (string name in names)
             {
                 WriteSetting(name, null);
