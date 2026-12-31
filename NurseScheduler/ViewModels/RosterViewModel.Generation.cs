@@ -135,6 +135,11 @@ public partial class RosterViewModel
 
             var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), Settings.Current.ToGenerationOptions(relaxThisTime: relax), RandomSeed);
             found.AddRange(InfeasibilityDiagnostics.PreValidate(probe).Issues.Select(PreCheckIssue.Describe));
+            if (RelaxationTexts.Preview(probe) is { Length: > 0 } relaxing)
+            {
+                found.Add(new GenerationCheck(GenerationCheckKind.Warning, "휴무 기준 완화", relaxing, null, null));
+            }
+
             if (!hasPrevious)
             {
                 found.Add(new GenerationCheck(GenerationCheckKind.Warning, "전월 근무표 없음", $"{previous.Month}월 말 근무를 이어받지 못합니다", GenerateChoice.ImportPrevious, "파일에서 불러오기"));

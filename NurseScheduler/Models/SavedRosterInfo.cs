@@ -52,9 +52,10 @@ public class SavedRosterInfoEntity
 
     /// <summary>
     /// 휴무 기준 완화를 쓴 근무표의 완화 기록(<see cref="RosterRelaxation.Encode"/>). 없으면 빈 글이다.
-    /// 완화 종류가 늘어도 열을 더하지 않고 이 글의 항목만 더한다. 이전 버전의 파일에는 기본값이 빈 글인 추가 열로 더한다.
+    /// 완화 종류가 늘어도 열을 더하지 않고 이 글의 항목만 더한다. 새 파일의 열과 이전 버전의 파일에 더하는 열은 같은 모양(`TEXT NOT NULL DEFAULT ''`)이다.
     /// </summary>
     [Required]
+    [System.ComponentModel.DefaultValue("")]
     public string Relaxations { get; set; } = string.Empty;
 
     /// <summary>저장된 완화 기록을 읽은 값. 기록이 없으면 완화 없음이다.</summary>

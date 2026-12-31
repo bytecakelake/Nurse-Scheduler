@@ -1,5 +1,6 @@
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels;
 using Xunit;
 
@@ -188,5 +189,94 @@ public class RelaxationFlowTests : IDisposable
 
         Assert.False(vm.ShownRelaxation.MidRemoved);
         Assert.True(vm.Grid.FooterLow(1)); // 금요일은 4명이 필요하다.
+    }
+
+    private static string ExportRoster(string folder, DatabaseService db, Dictionary<uint, Dictionary<int, string>> assignments)
+    {
+        string path = Path.Combine(folder, $"{Guid.NewGuid():N}.xlsx");
+        new NurseScheduler.Services.Excel.RosterExcelService().ExportScheduleToExcel(path, Year, Month, db.GetAllStaff(), assignments);
+        return path;
+    }
+
+    [UiFact]
+    public async Task TheDialogTellsBeforehandThatThisMonthWillBeRelaxed_InAutomaticModeAndAfterTicking()
+    {
+        // 대화상자에서 켤 때만: 켜기 전에는 막는 점검만, 켠 뒤에는 모자란 일수와 시도 순서를 알린다.
+        var vm = NewVm();
+        var first = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.DoesNotContain(setup.Checks, check => check.Title == "휴무 기준 완화");
+        setup.Relax = true;
+        var preview = Assert.Single(setup.Checks, check => check.Title == "휴무 기준 완화");
+        Assert.False(preview.IsBlocking);
+        Assert.Contains("5월은 휴무가 2일 모자라", preview.Detail);
+        Assert.Contains("휴무 줄이기(한 사람당 최대 1일) → M 없애기", preview.Detail);
+        Assert.True(setup.CanStart);
+        setup.Relax = false;
+        Assert.DoesNotContain(setup.Checks, check => check.Title == "휴무 기준 완화");
+        setup.Cancel();
+        await first;
+
+        // 자동: 열자마자 알린다. 먼저 쓸 완화 설정이 순서에 반영된다.
+        Assert.True(_settings.SetRelaxationMode(RelaxationMode.Auto));
+        Assert.True(_settings.SetRelaxFirst(RelaxationKind.MidRemoval));
+        var second = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var auto = await TestRosters.SetupDialogAsync(vm);
+        var autoPreview = Assert.Single(auto.Checks, check => check.Title == "휴무 기준 완화");
+        Assert.Contains("M 없애기(월·금 M 9회) → 휴무 줄이기", autoPreview.Detail);
+        auto.Cancel();
+        await second;
+    }
+
+    [UiFact]
+    public async Task ImportingAShortMonthRosterThatFitsTheRelaxation_RecordsAndAnnouncesIt_InsteadOfWarning()
+    {
+        var staff = _db.GetAllStaff();
+        var request = new ScheduleRequest
+        {
+            Year = Year, Month = Month, StaffMembers = staff, Teams = _db.GetTeams(),
+            LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            Options = new GenerationOptions { Workers = 1, FixedSeed = 5, FairnessBudget = 0.05, Relaxation = new RelaxationOptions { Allowed = true } },
+        };
+        var relaxed = TestRosters.SolveOnce(request);
+        Assert.False(relaxed.Relaxation!.IsNone);
+
+        var vm = NewVm();
+        await TestRosters.ImportAsync(vm, ExportRoster(_directory, _db, relaxed.Assignments));
+
+        var info = _db.GetSavedRosterInfo(Year, Month)!;
+        Assert.Equal(RosterOrigin.Imported, info.Origin);
+        Assert.Equal(relaxed.Relaxation.Encode(), info.Relaxations);
+        Assert.Contains("완화한 근무표로 보고 기록했습니다", vm.StatusMessage);
+        Assert.Contains("휴무 1일 줄임", vm.StatusMessage);
+        Assert.DoesNotContain("확인할 내용", vm.StatusMessage);
+        Assert.DoesNotContain(vm.ValidationWarnings, warning => warning.IsHardViolation);
+        Assert.True(vm.Panel.HasRelaxation);
+    }
+
+    [UiFact]
+    public async Task ImportingAShortMonthRosterBeyondTheLimit_KeepsTheWarning()
+    {
+        var staff = _db.GetAllStaff();
+        var request = new ScheduleRequest
+        {
+            Year = Year, Month = Month, StaffMembers = staff, Teams = _db.GetTeams(),
+            LeaderNightDelegates = staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet(),
+            Options = new GenerationOptions { Workers = 1, FixedSeed = 5, FairnessBudget = 0.05, Relaxation = new RelaxationOptions { Allowed = true } },
+        };
+        var roster = TestRosters.Copy(TestRosters.SolveOnce(request));
+        uint person = staff.First(s => s.Role == NurseRole.General).Id;
+        foreach (int day in roster.Assignments[person].Where(pair => pair.Value == ShiftCodes.Off).Select(pair => pair.Key).Take(6).ToList())
+        {
+            roster.Assignments[person][day] = ShiftCodes.Day; // 휴무가 기준보다 3일을 넘게 모자라게
+        }
+
+        var vm = NewVm();
+        await TestRosters.ImportAsync(vm, ExportRoster(_directory, _db, roster.Assignments));
+
+        var info = _db.GetSavedRosterInfo(Year, Month)!;
+        Assert.DoesNotContain($"{person}:", info.Relaxations);
+        Assert.Contains(vm.ValidationWarnings, warning => warning.RuleName == RosterValidator.OffDayBasisRule && warning.StaffMemberId == person);
+        Assert.Contains("확인할 내용", vm.StatusMessage);
     }
 }

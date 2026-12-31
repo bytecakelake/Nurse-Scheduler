@@ -1,5 +1,6 @@
 using NurseScheduler.Models;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
 
 namespace NurseScheduler.Cli;
 
@@ -32,6 +33,13 @@ internal static class CheckCommand
         var teams = TeamRoster.ResolveSaved(c.Db.GetTeams(), c.Db.GetAllStaff(), year, month, saved.Keys);
         c.Term.Line($"{text} 근무표 (직원 {rows.Count}명{origin})");
         c.Term.Line($"근무 횟수 차이 최대 {RosterIssueFinder.MaxSpread(year, month, rows, teams, grid)}회");
+        if (info is { Relaxation.IsNone: false })
+        {
+            // 완화한 근무표는 무엇을 완화했는지 알린다(앱의 옆 창 '이 달의 상태'와 같은 내용).
+            var staffNames = c.Db.GetAllStaff().ToDictionary(s => s.Id, s => s.Name);
+            c.Term.Line($"휴무 기준 완화: {RelaxationTexts.Summary(month, info.Relaxation, id => staffNames.GetValueOrDefault(id, $"직원 {id}"))}");
+        }
+
         Print(c, "규칙 위반", hard);
         Print(c, "확인할 내용", soft);
 

@@ -2,6 +2,7 @@ using NurseScheduler.Models;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
 
 namespace NurseScheduler.Cli;
 
@@ -86,12 +87,15 @@ internal static class ImportCommand
         // (만든 근무표와 달리 하드 제약 검사로 거절하지 않는다. 앱과 같다). 묻는 동안 직원, 팀, 희망 휴무가 바뀌었으면
         // 저장하지 않는다. W를 정리할 때 희망 휴무를 읽었으므로, 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다.
         var (rows, grid) = RosterIo.Fill(allStaff, wantedDays, year, month, result.Assignments);
+        // 휴무가 모자란 달의 근무표가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다(앱과 같다). 나머지는 경고로 남는다.
+        var relaxation = RelaxationPlanner.Infer(year, month, rows, grid, c.Db.GetTeams());
         var info = new SavedRosterInfoEntity
         {
             MadeOn = c.Today().ToString("yyyy-MM-dd"),
             Origin = RosterOrigin.Imported,
             StopReason = ScheduleStopReason.None,
             Fingerprint = RosterFingerprint.Compute(year, month, staff, monthTeams),
+            Relaxations = relaxation.Encode(),
         };
         var error = RosterIo.Save(c.Db, year, month, grid, info, expected, () =>
         {
@@ -123,6 +127,10 @@ internal static class ImportCommand
             ("skippedRows", result.UnmatchedRows.Count + result.ConflictRows.Count + result.AmbiguousRows.Count + result.DuplicateRows.Count));
 
         c.Term.Line($"{RosterIo.MonthText(year, month)} 근무표를 불러와 저장했습니다.");
+        if (!relaxation.IsNone)
+        {
+            c.Term.Line("  " + RelaxationTexts.ImportNote(year, month, relaxation, id => rows.FirstOrDefault(s => s.Id == id)?.Name ?? $"직원 {id}") + ".");
+        }
 
         // 희망 휴무인 날에 근무가 있는 칸은 가져오기를 막지 않고 경고로 알린다. 근무표를 채울 때 쓴 희망 휴무로 견주므로,
         // 저장한 뒤에 바뀐 희망 휴무와 상관없이 저장한 근무표 그대로를 알린다.

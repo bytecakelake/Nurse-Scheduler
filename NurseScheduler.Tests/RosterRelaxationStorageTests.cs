@@ -62,6 +62,24 @@ public class RosterRelaxationStorageTests : IDisposable
         Assert.Null(db.GetSavedRosterInfo(2026, 5));
     }
 
+    // 열이 NOT NULL인지와 기본값(없으면 null). 새 파일과 이전 파일에 더한 열이 같은 모양이어야 한다.
+    private (int NotNull, string? Default) RelaxationsColumn() =>
+        (Query<int>("SELECT \"notnull\" FROM pragma_table_info('SavedRosterInfoEntity') WHERE name = 'Relaxations'").Single(),
+         Query<string?>("SELECT dflt_value FROM pragma_table_info('SavedRosterInfoEntity') WHERE name = 'Relaxations'").Single());
+
+    [Fact]
+    public void ANewDatabase_HasTheSameColumnAsTheMigration()
+    {
+        using (new DatabaseService(_path)) { }
+        var fresh = RelaxationsColumn();
+        Assert.Equal((1, "''"), fresh);
+
+        File.Delete(_path);
+        CreateVersion200File();
+        using (new DatabaseService(_path)) { }
+        Assert.Equal(fresh, RelaxationsColumn());
+    }
+
     // 2.0.0이 만든 근무표 정보 표(완화 기록 열이 없다)와 그 위의 기록 한 줄.
     private void CreateVersion200File()
     {

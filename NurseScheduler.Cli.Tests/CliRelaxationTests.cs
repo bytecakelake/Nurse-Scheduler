@@ -74,7 +74,8 @@ public class CliRelaxationTests
 
         var (checkCode, check) = cli.Run("check", Month);
         Assert.Equal(ExitCode.Ok, checkCode);
-        Assert.DoesNotContain("휴무 기준", check.Output + check.Errors);
+        Assert.DoesNotContain("규칙 위반", check.Output + check.Errors);
+        Assert.Contains("휴무 기준 완화: ", check.Output);
     }
 
     [Fact]
@@ -123,5 +124,47 @@ public class CliRelaxationTests
         Assert.Equal(ExitCode.Usage, cli.Run("check", Month, "--relax").Code);
         Assert.Equal(ExitCode.Usage, cli.Run("export", Month, "--relax").Code);
         Assert.Contains("--relax", cli.Run("help", "generate").Term.Output);
+    }
+
+    [Fact]
+    public void Import_AShortMonthRosterThatFitsTheRelaxation_RecordsAndAnnouncesIt_AndCheckPrintsWhatWasRelaxed()
+    {
+        using var cli = ShortMonthHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month, "--relax").Code);
+        string recorded = Relaxations(cli);
+        string file = Path.Combine(cli.Folder, "relaxed.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+
+        // 완화 기록이 없는 상태에서 같은 달로 불러오면 기록을 추정해 다시 적는다.
+        var (code, import) = cli.Run("import", Month, file, "--replace");
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Equal(recorded, Relaxations(cli));
+        Assert.Contains("완화한 근무표로 보고 기록했습니다", import.Output);
+        Assert.DoesNotContain("확인할 내용", import.Output);
+        using (var db = cli.Open())
+        {
+            Assert.Equal(RosterOrigin.Imported, db.GetSavedRosterInfo(2026, 5)!.Origin);
+        }
+
+        var (checkCode, check) = cli.Run("check", Month);
+        Assert.Equal(ExitCode.Ok, checkCode);
+        Assert.Contains("휴무 기준 완화: ", check.Output);
+        Assert.Contains("휴무 1일 줄임", check.Output);
+    }
+
+    [Fact]
+    public void Check_PrintsTheMidRemovalToo()
+    {
+        using var cli = ShortMonthHarness();
+        using (var db = cli.Open())
+        {
+            Assert.Null(db.SetSetting(AppSettings.RelaxationModeName, "auto"));
+            Assert.Null(db.SetSetting(AppSettings.RelaxFirstName, "mid"));
+        }
+
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+
+        Assert.Contains("휴무 기준 완화: 5월 M 근무 없앰", cli.Run("check", Month).Term.Output);
     }
 }

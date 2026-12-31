@@ -9,6 +9,7 @@ using NurseScheduler.Services;
 using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Scheduler;
+using NurseScheduler.ViewModels.Errors;
 
 namespace NurseScheduler.ViewModels;
 
@@ -371,9 +372,12 @@ public partial class RosterViewModel
         // 저장한 근무표에 있던 어긋남을 놓칠 수 있고, 읽기에 실패하면 저장한 근무표를 실패로 알리게 된다.
         int issueCount;
         var clashes = new List<string>();
+        RosterRelaxation relaxation;
         try
         {
-            issueCount = CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments);
+            // 휴무가 모자란 달의 근무표가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다. 나머지는 경고로 남는다.
+            relaxation = RelaxationPlanner.Infer(year, month, staff, assignments, Teams);
+            issueCount = CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments, relaxation);
             var wantedDays = wantedOffs.Select(item => (item.StaffMemberId, item.Day)).ToHashSet();
             foreach (var member in StaffRoster.InRoster(staff, year, month, assignments.Keys))
             {
@@ -398,6 +402,7 @@ public partial class RosterViewModel
             Origin = RosterOrigin.Imported,
             StopReason = ScheduleStopReason.None,
             Fingerprint = RosterFingerprint.Compute(year, month, staff, teams),
+            Relaxations = relaxation.Encode(),
         };
         var error = SaveRoster(year, month, assignments, info, expected, () =>
         {
@@ -468,6 +473,11 @@ public partial class RosterViewModel
         }
 
         string message = $"{month}월 근무표를 불러와 저장했습니다";
+        if (!relaxation.IsNone)
+        {
+            message += ". " + RelaxationTexts.ImportNote(year, month, relaxation, id => staff.FirstOrDefault(s => s.Id == id)?.Name ?? $"직원 {id}");
+        }
+
         if (warning.Length > 0)
         {
             message += $". {warning}";
@@ -515,7 +525,7 @@ public partial class RosterViewModel
     // 화면에 보이지 않는 달에 저장한 근무표의 확인할 내용 건수. 옆 창이 보이는 달에 세는 것과 같은 규칙(규칙 위반, 희망 휴무와 어긋난 근무)을
     // 근무표를 채울 때 쓴 직원과 희망 휴무로 센다. 화면과 옆 창은 건드리지 않는다.
     private int CountImportedIssues(int year, int month, List<StaffMemberEntity> allStaff, List<StaffMemberEntity> staff, List<TeamEntity> teams,
-        List<WantedOffEntity> wantedOffs, Dictionary<uint, Dictionary<int, string>> assignments)
+        List<WantedOffEntity> wantedOffs, Dictionary<uint, Dictionary<int, string>> assignments, RosterRelaxation relaxation)
     {
         var rows = StaffRoster.InRoster(staff, year, month, assignments.Keys);
         var warnings = RosterValidator.ValidateRoster(
@@ -528,7 +538,8 @@ public partial class RosterViewModel
             rows.Where(member => member.Role != NurseRole.Leader).Select(member => member.Id).ToHashSet(),
             _databaseService.GetCarryover(year, month, rows),
             Teams,
-            savedRoster: true); // 저장된 근무표처럼 추가 밤 근무자 선택을 모르므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견준다.
+            savedRoster: true, // 저장된 근무표처럼 추가 밤 근무자 선택을 모르므로 근속 순서는 밤 근무가 1회 이상인 사람끼리만 견준다.
+            relaxation: relaxation);
         return RosterIssueFinder.Find(year, month, allStaff, teams, assignments, wantedOffs, warnings, null).Count;
     }
 
