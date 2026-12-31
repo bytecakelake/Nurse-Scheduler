@@ -995,6 +995,24 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void SizePruningKeepsTheActiveFileEvenWhenItsTimestampIsOldest()
+    {
+        Directory.CreateDirectory(_folder);
+        string active = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        string newer = Path.Combine(_folder, "diagnostic-20261202T000000000-1-0000.log");
+        File.WriteAllText(active, new string('x', 900));
+        File.WriteAllText(newer, new string('y', 400));
+        File.SetLastWriteTimeUtc(active, Moment.UtcDateTime.AddDays(-2));
+        File.SetLastWriteTimeUtc(newer, Moment.UtcDateTime.AddDays(-1));
+        var store = new DiagnosticFileStore(_folder, 1000, 1000, () => 0, delete: null);
+
+        store.Write([], () => { }, (_, _, _) => throw new InvalidOperationException(), 0, 0, () => { }, Moment);
+
+        Assert.Equal(900, new FileInfo(active).Length);
+        Assert.False(File.Exists(newer));
+    }
+
+    [Fact]
     public void UndeletableFileOverBudgetDoesNotEraseNewerLogs()
     {
         Directory.CreateDirectory(_folder);
@@ -1039,7 +1057,7 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.True(log.Flush());
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref attempts) >= 5, TimeSpan.FromSeconds(5)));
         Assert.True(log.Flush());
-        Assert.Single(Lines().Where(line => line.Contains(" WARN log.prune-failed ")));
+        Assert.Single(Lines(), line => line.Contains(" WARN log.prune-failed "));
         Assert.True(File.Exists(archive));
     }
 
