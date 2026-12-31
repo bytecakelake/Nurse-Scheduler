@@ -187,6 +187,56 @@ public class ExportSafetyTests : IDisposable
         Assert.DoesNotContain(".tmp", string.Concat(Directory.GetFiles(_directory)));
     }
 
+    // 공유 호스트의 PropertyChanged 구독자 수. 닫힌 질문 객체를 호스트가 붙들고 있는지 본다.
+    private static int Subscribers(DialogHostViewModel host)
+    {
+        var field = typeof(CommunityToolkit.Mvvm.ComponentModel.ObservableObject).GetField(nameof(host.PropertyChanged), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return ((Delegate?)field!.GetValue(host))?.GetInvocationList().Length ?? 0;
+    }
+
+    [UiFact]
+    public async Task Export_RefusedOverwriteRepeatedly_LeavesNoSubscriptionOnTheSharedHost()
+    {
+        var (vm, _) = await WithRosterAsync();
+        File.WriteAllBytes(DefaultPath, Precious);
+        int before = Subscribers(vm.Dialog);
+        var busyChanges = new List<string?>();
+        vm.PropertyChanged += (_, e) => busyChanges.Add(e.PropertyName);
+
+        for (int i = 0; i < 5; i++)
+        {
+            var run = await PressExportAsync(vm);
+            var prompt = await PromptAsync(vm, run);
+            Assert.True(prompt.IsOpen);
+            prompt.Cancel();
+            await TestRosters.Within(run, vm);
+            Assert.False(prompt.IsOpen);
+        }
+
+        Assert.Equal(before, Subscribers(vm.Dialog));
+        Assert.False(vm.IsBusy);
+        Assert.Contains(nameof(RosterViewModel.IsBusy), busyChanges); // 바쁨 알림은 그대로 온다.
+    }
+
+    [UiFact]
+    public async Task Prompt_ReportsIsOpenWhileAsking_AndReleasesTheHostAfterwards()
+    {
+        var host = new DialogHostViewModel();
+        var prompt = new PromptViewModel(host);
+        int before = Subscribers(host);
+        var changes = new List<string?>();
+        prompt.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        var ask = prompt.AskAsync("질문", "묻습니다", "예");
+        Assert.True(prompt.IsOpen);
+        prompt.Cancel();
+        Assert.False(await ask);
+
+        Assert.False(prompt.IsOpen);
+        Assert.Equal(2, changes.Count(name => name == nameof(PromptViewModel.IsOpen)));
+        Assert.Equal(before, Subscribers(host));
+    }
+
     [UiFact]
     public async Task Export_OverAnExistingFile_ExplicitAcceptReplacesItWithAReadableWorkbook()
     {

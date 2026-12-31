@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,14 +18,6 @@ public partial class PromptViewModel : DialogContent
     public PromptViewModel(DialogHostViewModel? host = null)
     {
         _host = host ?? new DialogHostViewModel();
-        _host.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(DialogHostViewModel.Current))
-            {
-                OnPropertyChanged(nameof(IsOpen));
-            }
-        };
-
         AcceptCommand = new RelayCommand(Accept);
         CancelCommand = new RelayCommand(Cancel);
         var cancel = new DialogButton("취소", DialogButtonKind.Normal, Cancel);
@@ -66,6 +59,7 @@ public partial class PromptViewModel : DialogContent
         Title = title;
         Message = message;
         AcceptLabel = acceptLabel;
+        _host.PropertyChanged += HostChanged;
         _host.Show(this);
         try
         {
@@ -74,6 +68,7 @@ public partial class PromptViewModel : DialogContent
         finally
         {
             _host.Close(this);
+            _host.PropertyChanged -= HostChanged;
             _answer = null;
         }
     }
@@ -81,6 +76,15 @@ public partial class PromptViewModel : DialogContent
     public IRelayCommand AcceptCommand { get; }
 
     public IRelayCommand CancelCommand { get; }
+
+    // 호스트는 여럿이 함께 쓰므로 묻는 동안에만 구독한다. 질문 객체가 매번 새로 만들어져도 호스트가 완료된 질문을 붙들지 않는다.
+    private void HostChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DialogHostViewModel.Current))
+        {
+            OnPropertyChanged(nameof(IsOpen));
+        }
+    }
 
     private void Accept() => _answer?.TrySetResult(true);
 
