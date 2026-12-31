@@ -65,7 +65,7 @@ public class SavedRosterInfoEntity
 /// <summary>저장된 근무표를 검사할 때 쓰는 규칙 모음. 새 하드 제약은 그 규칙을 아는 버전이 만든 근무표에만 적용한다.</summary>
 public enum RosterRuleSet
 {
-    /// <summary>2.0.0의 규칙. 밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 추가 밤 근무자의 근속 순서가 없다.</summary>
+    /// <summary>2.0.0의 규칙. 밤 근무 묶음 사이 근무일, 밤 근무 월 7회 제한, 추가 밤 근무자의 근속 순서, 휴무 기준(토요일과 일요일 수 + 1일)이 없다.</summary>
     Legacy = 0,
 
     /// <summary>2.1.0 이후의 규칙(Legacy에 위 세 가지와 휴무 기준(토요일과 일요일 수 + 1일)을 더한 것).</summary>

@@ -51,8 +51,7 @@ public static class RelaxationPlanner
                 continue;
             }
 
-            // M만 없애도 합계가 메워지면 휴무를 줄이는 단계는 같은 달에 필요 없는 완화이므로 M 없애기를 쓴 단계만 그대로 둔다.
-            // 둘 다 쓰는 단계는 M만 없애는 단계로 이미 메워졌으면 같은 일이라 건너뛴다.
+            // 둘 다 쓰는 단계는 M만 없애는 단계로 합계가 이미 메워지면 같은 일이라(휴무를 줄일 필요가 없다) 건너뛴다.
             if (stage is { RemoveMid: true, OffDayDeviation: > 0 } && stages.Any(s => s is { RemoveMid: true, OffDayDeviation: 0 }))
             {
                 continue;

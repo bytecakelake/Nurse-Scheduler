@@ -27,8 +27,8 @@ public static class InfeasibilityDiagnostics
         HashSet<int> WantedOf(uint id) => wantedByStaff.TryGetValue(id, out var set) ? set : [];
 
         // 0. 휴무 기준: 휴무 합계가 휴무 기준(토요일과 일요일 수 + 1일)의 합보다 모자란데 완화를 허락하지 않았거나 허락한 완화로도 메우지 못한다.
-        // 팀에 사람이 모자라면 아래 팀 점검이 먼저 알리므로 겹쳐 알리지 않는다.
-        if (staff.Count >= 3 * teams.Count && RelaxationPlanner.FeasibleStages(request).Count == 0)
+        // 팀에 사람이 3명보다 적으면 아래 팀 점검이 먼저 알리므로 겹쳐 알리지 않는다.
+        if (teams.All(team => staff.Count(s => s.TeamId == team.Id) >= 3) && RelaxationPlanner.FeasibleStages(request).Count == 0)
         {
             issues.Add(OffDayBasisIssue(request, staff.Count, teams.Count));
         }

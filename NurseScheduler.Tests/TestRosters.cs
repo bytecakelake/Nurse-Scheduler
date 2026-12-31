@@ -205,6 +205,7 @@ internal static class TestRosters
         StopReason = source.StopReason,
         NextMonthNotGuaranteed = source.NextMonthNotGuaranteed,
         Seed = source.Seed,
+        Relaxation = source.Relaxation,
     };
 
     /// <summary>

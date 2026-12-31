@@ -49,6 +49,7 @@ internal static class CliTestRosters
             request.WantedRequests,
             request.LeaderNightDelegates,
             request.Carryover,
+            request.Options.Relaxation,
         });
         var solved = Solved.GetOrAdd(key, _ => new Lazy<ScheduleResult>(() => new CpSatSchedulerEngine().GenerateSchedule(
             new ScheduleRequest
@@ -61,7 +62,7 @@ internal static class CliTestRosters
                 LeaderNightDelegates = request.LeaderNightDelegates,
                 Carryover = request.Carryover,
                 RandomSeed = 42,
-                Options = new GenerationOptions { Workers = 1, FairnessBudget = 1 },
+                Options = new GenerationOptions { Workers = 1, FairnessBudget = 1, Relaxation = request.Options.Relaxation },
             })));
         var result = solved.Value;
         Assert.True(result.IsFeasible, result.ErrorMessage);
@@ -74,6 +75,7 @@ internal static class CliTestRosters
             StopReason = result.StopReason,
             IsOptimal = result.IsOptimal,
             NextMonthNotGuaranteed = result.NextMonthNotGuaranteed,
+            Relaxation = result.Relaxation,
             Assignments = result.Assignments.ToDictionary(p => p.Key, p => new Dictionary<int, string>(p.Value)),
         };
     }

@@ -1,0 +1,192 @@
+using NurseScheduler.Models;
+using NurseScheduler.Services;
+using NurseScheduler.ViewModels;
+using Xunit;
+
+namespace NurseScheduler.Tests;
+
+/// <summary>
+/// 생성하기 대화상자의 휴무 기준 완화 흐름: 대화상자에서 켤 때만과 자동, 이번에만 쓰는 선택, 쓴 완화를 알리는 문장과 옆 창, 일별 인원 경고.
+/// 한 팀 5명의 2026년 5월은 휴무 합계가 모자라 완화 없이는 만들 수 없다. 진짜 솔버로 풀되 같은 입력은 한 번만 푼다.
+/// </summary>
+public class RelaxationFlowTests : IDisposable
+{
+    private const int Year = 2026;
+    private const int Month = 5;
+
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"relax_flow_{Guid.NewGuid():N}");
+    private readonly DatabaseService _db;
+    private readonly SettingsViewModel _settings;
+
+    public RelaxationFlowTests()
+    {
+        Directory.CreateDirectory(_directory);
+        _db = new DatabaseService(Path.Combine(_directory, "relax.db"));
+        (string Name, NurseRole Role)[] people =
+        [
+            ("김수간", NurseRole.Leader), ("정신규", NurseRole.Newbie), ("이간호", NurseRole.General), ("박간호", NurseRole.General), ("최간호", NurseRole.General),
+        ];
+        foreach (var (name, role) in people)
+        {
+            Assert.Null(_db.AddStaff(new StaffMemberEntity { Name = name, Role = role, TeamId = 1, MaxConsecutiveDays = 4, TenureMonths = 24 }));
+        }
+
+        Assert.Null(_db.DeleteTeam(2)); // 한 팀만 둔다.
+        _settings = new SettingsViewModel(_db);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try { Directory.Delete(_directory, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // 실제 솔버. 작업 하나와 아주 작은 계산량, 고정 시드로 풀고 완화 설정만 요청에서 받는다.
+    private static ScheduleResult Generate(ScheduleRequest request, Action<ScheduleProgress> onProgress, CancellationToken cancellationToken) =>
+        TestRosters.SolveOnce(new ScheduleRequest
+        {
+            Year = request.Year,
+            Month = request.Month,
+            StaffMembers = request.StaffMembers,
+            Teams = request.Teams,
+            WantedRequests = request.WantedRequests,
+            LeaderNightDelegates = request.LeaderNightDelegates,
+            Carryover = request.Carryover,
+            RandomSeed = 42,
+            Options = new GenerationOptions { Workers = 1, FixedSeed = 5, FairnessBudget = 0.05, Relaxation = request.Options.Relaxation },
+        });
+
+    private RosterViewModel NewVm() => new(_db, Generate, settings: _settings) { SelectedYear = Year, SelectedMonth = Month };
+
+    [UiFact]
+    public async Task DialogOnly_ShortMonth_BlocksUntilTheChoiceIsTurnedOn_ThenSavesAndSaysWhatWasRelaxed()
+    {
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        Assert.True(setup.ShowsRelaxChoice);
+        Assert.False(setup.IsRelaxAutomatic);
+        Assert.False(setup.Relax);
+        var blocking = Assert.Single(setup.Checks, check => check.IsBlocking);
+        Assert.Equal("휴무 기준 미달", blocking.Title);
+        Assert.False(setup.CanStart);
+
+        setup.Relax = true;
+        Assert.DoesNotContain(setup.Checks, check => check.IsBlocking);
+        Assert.True(setup.CanStart);
+        setup.Start();
+        await TestRosters.FinishAsync(vm, running);
+
+        var info = _db.GetSavedRosterInfo(Year, Month)!;
+        Assert.False(info.Relaxation.IsNone);
+        Assert.Equal(2, info.Relaxation.OffDayReductions.Count);
+        Assert.Contains("휴무 기준(토·일 10일 + 1일 = 11일)을 완화했습니다", vm.StatusMessage);
+        Assert.Contains("휴무 1일 줄임", vm.StatusMessage);
+        foreach (uint id in info.Relaxation.OffDayReductions.Keys)
+        {
+            Assert.Contains($"'{_db.GetAllStaff().Single(s => s.Id == id).Name}' 휴무 1일 줄임", vm.StatusMessage);
+        }
+
+        // 저장된 완화 기록을 읽는 검사기가 완화한 근무표를 위반으로 보지 않는다. 옆 창은 쓴 완화를 보인다.
+        Assert.DoesNotContain(vm.ValidationWarnings, warning => warning.IsHardViolation);
+        Assert.True(vm.Panel.HasRelaxation);
+        Assert.Contains("휴무 1일 줄임", vm.Panel.RelaxationText);
+
+        // 선택은 이번 한 번뿐이고 저장된 설정은 그대로다. 다시 열면 꺼진 채로 시작한다.
+        Assert.Equal(RelaxationMode.DialogOnly, _settings.RelaxationMode);
+        Assert.Empty(_db.GetSettings());
+        var again = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var second = await TestRosters.SetupDialogAsync(vm);
+        Assert.False(second.Relax);
+        Assert.False(second.CanStart);
+        second.Cancel();
+        await again;
+    }
+
+    [UiFact]
+    public async Task ACancelledDialog_DoesNotLeaveTheChoiceOnForTheNextGeneration()
+    {
+        var vm = NewVm();
+        var first = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.Relax = true;
+        setup.Cancel();
+        await first;
+        Assert.Null(_db.GetSavedRosterInfo(Year, Month));
+
+        var next = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var reopened = await TestRosters.SetupDialogAsync(vm);
+        Assert.False(reopened.Relax);
+        Assert.False(reopened.CanStart);
+        reopened.Cancel();
+        await next;
+    }
+
+    [UiFact]
+    public async Task AutomaticMode_NeedsNoChoice_RelaxesOnItsOwn_AndStillTellsWhatWasRelaxed()
+    {
+        Assert.True(_settings.SetRelaxationMode(RelaxationMode.Auto));
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        Assert.False(setup.ShowsRelaxChoice);
+        Assert.True(setup.IsRelaxAutomatic);
+        Assert.DoesNotContain(setup.Checks, check => check.IsBlocking);
+        Assert.True(setup.CanStart);
+        setup.Start();
+        await TestRosters.FinishAsync(vm, running);
+
+        Assert.False(_db.GetSavedRosterInfo(Year, Month)!.Relaxation.IsNone);
+        Assert.Contains("을 완화했습니다", vm.StatusMessage);
+        Assert.Equal(RelaxationMode.Auto, _settings.RelaxationMode);
+    }
+
+    [UiFact]
+    public async Task MidRemovalFirst_SavesWithoutMid_AndTheDailyHeadcountWarningNoLongerAsksForTheExtraPersonOnMondaysAndFridays()
+    {
+        Assert.True(_settings.SetRelaxationMode(RelaxationMode.Auto));
+        Assert.True(_settings.SetRelaxFirst(RelaxationKind.MidRemoval));
+        var vm = NewVm();
+        await TestRosters.GenerateAsync(vm);
+
+        var info = _db.GetSavedRosterInfo(Year, Month)!;
+        Assert.True(info.Relaxation.MidRemoved);
+        Assert.Empty(info.Relaxation.OffDayReductions);
+        Assert.DoesNotContain(_db.GetSavedSchedule(Year, Month), cell => cell.ShiftCode == ShiftCodes.Mid);
+        Assert.Contains("5월 M 근무 없앰", vm.StatusMessage);
+        Assert.DoesNotContain(vm.ValidationWarnings, warning => warning.IsHardViolation);
+
+        // 월요일과 금요일도 팀 수 × 3명이면 충분하다(M을 없앴으니 더 일할 사람이 없다).
+        Assert.True(vm.ShownRelaxation.MidRemoved);
+        foreach (int day in Enumerable.Range(1, 31))
+        {
+            Assert.False(vm.Grid.FooterLow(day), $"{day}일 인원 {vm.Grid.Footer(day)}명");
+        }
+
+        // 다시 불러와도(저장된 기록을 읽는다) 같다.
+        var reloaded = NewVm();
+        reloaded.LoadSavedSchedule();
+        Assert.True(reloaded.ShownRelaxation.MidRemoved);
+        Assert.False(reloaded.Grid.FooterLow(1)); // 금요일
+        Assert.False(reloaded.Grid.FooterLow(4)); // 월요일
+        Assert.DoesNotContain(reloaded.ValidationWarnings, warning => warning.IsHardViolation);
+        Assert.Contains("5월 M 근무 없앰", reloaded.Panel.RelaxationText);
+    }
+
+    [UiFact]
+    public async Task AMonthWithoutRelaxation_StillWarnsWhenMondaysAndFridaysLackTheMidPerson()
+    {
+        // 비교: 완화 없이 만든 달은 월·금에 M까지 팀 수 × 3 + 1명이 일해야 한다. 저장된 근무표에서 M을 빼면 붉게 알린다.
+        var staff = _db.GetAllStaff();
+        _db.ReplaceSavedSchedule(Year, Month, staff.Select((s, i) => (s, i)).ToDictionary(
+            pair => pair.s.Id, pair => Enumerable.Range(1, 31).ToDictionary(d => d, _ => pair.i < 3 ? ShiftCodes.Day : ShiftCodes.Off)));
+        var vm = NewVm();
+        vm.LoadSavedSchedule();
+
+        Assert.False(vm.ShownRelaxation.MidRemoved);
+        Assert.True(vm.Grid.FooterLow(1)); // 금요일은 4명이 필요하다.
+    }
+}
