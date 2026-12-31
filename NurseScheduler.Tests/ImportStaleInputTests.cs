@@ -327,6 +327,61 @@ public class ImportStaleInputTests : IDisposable
         Assert.Contains($"희망 휴무인데 근무가 있는 칸: {first.Name} 20일 D", vm.StatusMessage); // 저장한 근무표에 있던 어긋남이다.
     }
 
+    // 생성하기 대화상자의 전월 불러오기(화면에 보이지 않는 4월)로 W가 있는 파일을 읽고, 미리보기가 떠 있는 동안 다른 인스턴스가
+    // 4월 20일의 희망 휴무를 <paramref name="add"/>에 따라 넣거나 지운 뒤 저장을 누른다. 다시 열린 생성하기 대화상자는 취소한다.
+    private async Task<RosterViewModel> ImportPreviousMonthChangingWantedOffAsync(uint staffId, string name, bool add)
+    {
+        var vm = NewVm(_db);
+        vm.PickImportFile = () => Task.FromResult<string?>(WriteRosterFile(30, staffId, name, ShiftCodes.WantedOff));
+        var flow = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        setup.FixCommand.Execute(setup.Checks.Single(c => c.Fix == GenerateChoice.ImportPrevious));
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        using (var other = OpenAgain())
+        {
+            if (add)
+            {
+                other.SetWantedOff(staffId, 2026, 4, 20);
+            }
+            else
+            {
+                other.RemoveWantedOff(staffId, 2026, 4, 20);
+            }
+        }
+
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is NoticeDialogViewModel or GenerateDialogViewModel, vm.Dialog);
+        var notice = Assert.IsType<NoticeDialogViewModel>(vm.Dialog.Current); // 저장하지 않은 이유를 생성하기 대화상자보다 먼저 보인다.
+        Assert.StartsWith("불러오는 동안 희망 휴무가 바뀌어 저장하지 않았습니다.", notice.Message);
+        notice.Cancel();
+        (await TestRosters.SetupDialogAsync(vm)).Cancel();
+        await TestRosters.Within(flow, vm);
+        return vm;
+    }
+
+    [UiFact]
+    public async Task ImportPreviousMonth_WantedOffCancelledWhilePreviewIsOpen_IsNotSavedAsW()
+    {
+        var first = _db.GetAllStaff().First();
+        _db.SetWantedOff(first.Id, 2026, 4, 20);
+
+        var vm = await ImportPreviousMonthChangingWantedOffAsync(first.Id, first.Name, add: false);
+
+        Assert.False(_db.HasSavedSchedule(2026, 4)); // 신청이 없어진 날의 W를 그대로 저장하지 않았다.
+        Assert.Equal((2026, 5), (vm.SelectedYear, vm.SelectedMonth));
+    }
+
+    [UiFact]
+    public async Task ImportPreviousMonth_WantedOffAddedWhilePreviewIsOpen_IsNotSavedWithTheStaleOff()
+    {
+        var first = _db.GetAllStaff().First();
+
+        var vm = await ImportPreviousMonthChangingWantedOffAsync(first.Id, first.Name, add: true);
+
+        Assert.False(_db.HasSavedSchedule(2026, 4)); // 신청이 없을 때 휴무로 정리한 근무표를 저장하지 않았다.
+        Assert.Equal((2026, 5), (vm.SelectedYear, vm.SelectedMonth));
+    }
+
     // 5월에 이미 저장된 근무표: 모두 휴무인 가짜 근무표. 저장이 막히면 이 내용 그대로여야 한다.
     private List<(uint, int, string)> SeedExistingRoster()
     {
