@@ -59,8 +59,7 @@ internal sealed partial class DiagnosticFileStore(
         }
         finally
         {
-            if (Directory.Exists(_folder))
-                Prune(now, byAge: false, failures);
+            Prune(now, byAge: false, failures);
         }
 
         if (failures.Count > 0 && !_reportedPruneFailures.SetEquals(failures))

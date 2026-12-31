@@ -8,16 +8,22 @@ using NurseScheduler.Services.Errors;
 
 namespace NurseScheduler.Services.Logging;
 
-/// <summary>진단 로그의 개인정보 제거, 반복 요약, 쓰기 대기열을 맡습니다.</summary>
+/// <summary>
+/// 버그를 추적하려고 일정량만 보관하는 진단 로그. 직원 이름, 파일 경로, 예외 메시지, 화면 문구, 근무표 내용은 남기지 않는다.
+/// 쓰기는 별도 스레드가 맡고, 앱이 끝나거나 죽기 전에는 <see cref="Flush"/>로 기다린다. 로그 때문에 앱을 멈추지 않는다.
+/// </summary>
 public sealed class DiagnosticLog : IDisposable
 {
+    /// <summary>파일에 이 크기 이상 썼으면 다음 줄부터 새 파일로 넘어간다.</summary>
     public const int DefaultMaxFileBytes = 10 * 1024 * 1024;
+    /// <summary>로그 파일 전체의 용량 한도. 넘으면 오래된 파일부터 지운다.</summary>
     public const int DefaultMaxTotalBytes = 100 * 1024 * 1024;
     private const int MaxPendingLines = 2000;
     private const int RepeatWindowMs = 10_000;
     private const int MaxRepeatKeys = 256;
     private const int BatchSize = 64;
 
+    /// <summary>아무것도 쓰지 않는 로그. 테스트와 화면 미리 보기가 쓴다.</summary>
     public static DiagnosticLog Off { get; } = new();
 
     private readonly DiagnosticFileStore? _store;
@@ -56,6 +62,7 @@ public sealed class DiagnosticLog : IDisposable
         }
     }
 
+    /// <summary><see cref="DatabaseService"/>가 데이터베이스를 두는 폴더(<see cref="AppFolders.Data"/>) 아래 <c>logs</c>.</summary>
     public static string DefaultFolder() => Path.Combine(AppFolders.Data, "logs");
 
     internal DiagnosticLog(
