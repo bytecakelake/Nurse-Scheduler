@@ -422,6 +422,9 @@ public class TeamDeletionEngineTests
     {
         var staff = Staff(3, 5, lastWorkOfThird: 202612);
         var request = Request(2026, 12, staff, Team(1), Team(2), Team(3, deleted: true));
+        // 작업 하나로는 다음 달을 이어 가는 첫 근무표 찾기가 시드와 플랫폼에 따라 정한 계산량을 넘기기도 한다(시드 24개 중 8개). 그러면 그 조건 없이 다시 찾아
+        // 이 시험이 보려는 것(지운 팀이 다음 달 미리 보기를 막지 않는다)과 상관없이 NextMonthNotGuaranteed가 된다. 작업을 여럿 주면 시드와 상관없이 1~2초에 끝난다.
+        request.Options = new GenerationOptions { Workers = Math.Min(4, Environment.ProcessorCount), FixedSeed = 11, FairnessBudget = 0.05 };
 
         var result = new CpSatSchedulerEngine().GenerateSchedule(request);
 
