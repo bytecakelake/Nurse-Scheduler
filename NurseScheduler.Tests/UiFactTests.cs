@@ -51,23 +51,6 @@ public class UiFactTests
         Assert.Equal(System.Linq.Enumerable.Range(0, 100), seen);
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Thread> ThreadOfTest = new();
-
-    private static async Task RecordThread(string name)
-    {
-        var thread = Thread.CurrentThread;
-        await Task.Delay(50); // 두 시험이 겹쳐 실행되어도 서로 다른 스레드여야 한다.
-        Assert.Same(thread, Thread.CurrentThread);
-        ThreadOfTest[name] = thread; // 스레드 번호는 끝난 스레드의 것이 다시 쓰이므로 스레드 객체를 담는다.
-        Assert.NotNull(SynchronizationContext.Current);
-    }
-
-    [UiFact]
-    public Task EachTestHasItsOwnThread_First() => RecordThread(nameof(EachTestHasItsOwnThread_First));
-
-    [UiFact]
-    public Task EachTestHasItsOwnThread_Second() => RecordThread(nameof(EachTestHasItsOwnThread_Second));
-
     [UiFact]
     public async Task EachTestHasItsOwnThread_NotTheRunnerThread_AndNotReused()
     {
@@ -76,9 +59,26 @@ public class UiFactTests
         var runner = await Task.Run(() => Thread.CurrentThread);
         Assert.NotSame(mine, runner);
 
-        // 다른 두 시험이 이미 끝났으면 기록된 스레드가 서로, 그리고 이 시험과 달라야 한다(시험 하나에 스레드 하나).
-        var seen = ThreadOfTest.Values.ToList();
-        Assert.Equal(2, seen.Count); // 앞선 두 시험이 실제로 돌았어야 아래 확인이 뜻이 있다.
+        // 이 시험이 두 실행을 직접 시작하고 기다린다. 다른 시험의 실행 순서에 기대지 않는다.
+        var seen = new List<Thread>();
+        for (int i = 0; i < 2; i++)
+        {
+            Thread? recorded = null;
+            Thread? continued = null;
+            SynchronizationContext? synchronizationContext = null;
+            await UiThread.RunAsync(null!, null!, async () =>
+            {
+                recorded = Thread.CurrentThread;
+                await Task.Delay(10);
+                continued = Thread.CurrentThread;
+                synchronizationContext = SynchronizationContext.Current;
+                return new Xunit.Sdk.RunSummary { Total = 1 };
+            });
+            Assert.Same(recorded, continued);
+            Assert.NotNull(synchronizationContext);
+            seen.Add(recorded!); // 스레드 번호는 재사용되므로 객체를 비교한다.
+        }
+        Assert.Equal(2, seen.Count);
         Assert.Equal(seen.Count, seen.Distinct().Count());
         Assert.DoesNotContain(mine, seen);
         Assert.All(seen, t => Assert.Equal("UiFact", t.Name));
