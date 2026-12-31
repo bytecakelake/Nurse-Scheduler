@@ -264,7 +264,7 @@ internal static class GenerateCommand
         c.Term.Notice($"{RosterIo.MonthText(request.Year, request.Month)} 근무표를 만드는 중입니다. 멈추려면 Ctrl+C를 누르세요.");
         // 진행 줄은 계산과 무관한 전용 스레드에서만 쓴다. 표준 오류가 파이프 등에서 막히면 쓰기가 풀릴 때까지
         // 기다리게 되는데, 계산 콜백과 Ctrl+C 처리가 그 쓰기를 함께 기다리면 취소가 전달되지 않는다.
-        using var progressOut = new BackgroundNotice(c.Term);
+        var progressOut = new BackgroundNotice(c.Term);
 
         void OnProgress(ScheduleProgress p)
         {
@@ -284,17 +284,37 @@ internal static class GenerateCommand
             progressOut.Post($"  {second}초: 규칙을 지키는 근무표를 찾았습니다(근무 횟수 차이 최대 {spread}회). 더 공정한 근무표를 찾는 중...");
         }
 
+        // Ctrl+C 처리는 계산이 끝나고 진행 출력을 정리하는 동안에도 설치된 채로 있어야 한다. 정리가 출력이
+        // 막혀 길어지면 그때 첫 Ctrl+C는 취소를 전달하고(이미 끝난 계산이라 조용히 지나간다), 두 번째는 바로
+        // 끝내는 길이다. 처리를 먼저 닫으면 막힌 정리에서 벗어날 방법이 없어진다.
         using (c.Term.OnInterrupt(
             first: () =>
             {
                 stopped = true;
-                cts.Cancel(); // 막힌 출력 뒤에 놓이지 않게 취소를 먼저 전달한다.
+                try
+                {
+                    cts.Cancel(); // 막힌 출력 뒤에 놓이지 않게 취소를 먼저 전달한다.
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 끝난 뒤에 눌린 것이다. 취소할 계산이 남아 있지 않다.
+                }
+
                 progressOut.Post("멈추는 중입니다. 한 번 더 누르면 바로 끝냅니다...");
             },
             second: () => c.ForceExit(130)))
         {
-            var result = c.Generate(request, OnProgress, cts.Token);
-            return (result, stopped || result.StoppedByUser, clock.Elapsed);
+            try
+            {
+                var result = c.Generate(request, OnProgress, cts.Token);
+                return (result, stopped || result.StoppedByUser, clock.Elapsed);
+            }
+            finally
+            {
+                // 명령이 결과를 출력하기 전에 진행 줄 쓰기가 확실히 끝나야 하므로, 여기서(Ctrl+C 처리가 아직
+                // 설치된 가운데) 남은 줄을 버리고 쓰는 스레드를 기다린다. 이 기다림이 끝난 뒤에야 처리를 닫는다.
+                progressOut.Dispose();
+            }
         }
     }
 
@@ -350,13 +370,18 @@ internal static class GenerateCommand
     }
 
     /// <summary>안내 줄을 백그라운드 스레드에서만 쓰게 바꾼다. 출력이 막혀 쓰기가 끝나지 않아도
-    /// 부른 쪽(계산 콜백, Ctrl+C 처리)은 멈추지 않는다. 막힌 동안 쌓인 줄은 차례로 남기되, 개수는 제한한다.</summary>
-    private sealed class BackgroundNotice : IDisposable
+    /// 부른 쪽(계산 콜백, Ctrl+C 처리)은 멈추지 않는다. 막힌 동안 쌓인 줄은 차례로 남기되, 개수는 제한한다.
+    /// 명령 흐름이 끝내는 순서를 정확히 보려고 시험이 직접 다루므로 보이게 둔다(InternalsVisibleTo).</summary>
+    internal sealed class BackgroundNotice : IDisposable
     {
         private const int BoundedCapacity = 256;
         private readonly Terminal _term;
         private readonly BlockingCollection<string> _lines;
         private readonly Thread _writer;
+        // 쓰는 스레드가 줄을 꺼낸 뒤 끝내기인지 살피고 쓰기까지를 한 덩어리로 잠근다. 끝내기가 이 사이에
+        // 끼어들어 꺼낸 줄이 뒤늦게 남는 일을 막는다: 끝내기는 이 잠금을 얻을 때까지 기다린다.
+        private readonly object _writing = new();
+        private volatile bool _finished;
 
         public BackgroundNotice(Terminal term)
         {
@@ -370,7 +395,16 @@ internal static class GenerateCommand
                 {
                     foreach (string line in _lines.GetConsumingEnumerable())
                     {
-                        _term.Notice(line);
+                        lock (_writing)
+                        {
+                            if (_finished)
+                            {
+                                // 끝내기가 이 덩어리 앞에 이르렀으면 계산이 이미 끝난 뒤라 아무 줄도 더 쓰지 않는다.
+                                return;
+                            }
+
+                            _term.Notice(line);
+                        }
                     }
                 }
                 catch (Exception)
@@ -388,10 +422,27 @@ internal static class GenerateCommand
 
         public void Post(string line)
         {
-            // 가득 차면 가장 오래된 줄을 버려 최신 진행 상황이 남는다. 이미 끝났으면 버린다.
-            while (!_lines.TryAdd(line))
+            // 가득 차면 가장 오래된 줄을 버려 최신 진행 상황이 남는다. 이미 끝냈으면 버린다.
+            // CompleteAdding 뒤의 TryAdd는 예외를 던지므로 끝났는지를 먼저 살피고, 그래도 끝내기와 겨주다가
+            // 이기면 TryAdd가 던지는 예외를 조용히 넘겨 버린다. 어느 때 부르든 예외로는 끝나지 않는다.
+            while (!_finished && !_lines.IsAddingCompleted)
             {
-                if (_lines.IsAddingCompleted || !_lines.TryTake(out _))
+                bool added;
+                try
+                {
+                    added = _lines.TryAdd(line);
+                }
+                catch (InvalidOperationException)
+                {
+                    return;
+                }
+
+                if (added)
+                {
+                    return;
+                }
+
+                if (!_lines.TryTake(out _))
                 {
                     return;
                 }
@@ -400,9 +451,28 @@ internal static class GenerateCommand
 
         public void Dispose()
         {
+            if (_finished)
+            {
+                return;
+            }
+
+            // 계산이 끝났으면 아직 오류 출력에 남지 않은 진행 줄은 버린다. 결과나 질문 뒤에 오래된 진행 줄이
+            // 이어서 남으면 지금 계산의 진행 상황으로 오해할 수 있다.
+            _finished = true;
             _lines.CompleteAdding();
-            // 출력이 아직 막혀 있으면 기다리지 않는다. 바로 끝내려는 두 번째 Ctrl+C가 남은 길이다.
-            _writer.Join(TimeSpan.FromSeconds(1));
+            while (_lines.TryTake(out _))
+            {
+            }
+
+            // 쓰는 스레드가 지금 쓰기 중이면 그 쓰기가 끝나기를 기다린다. 이 잠금을 얻은 뒤로는 이 클래스가
+            // 오류 출력에 새로 쓰는 일은 없다. 그다음 쓰는 스레드가 완전히 끝나기를 시간 없이 기다린다.
+            // 기다림은 출력이 막혀도 포기하지 않는다: Ctrl+C 처리가 아직 설치되어 있어(이 기다림을
+            // Ctrl+C 처리 안에서 하므로) 기다리는 동안에도 첫 Ctrl+C는 조용히 지나가고, 두 번째는 바로 끝낸다.
+            lock (_writing)
+            {
+            }
+
+            _writer.Join();
         }
     }
 }

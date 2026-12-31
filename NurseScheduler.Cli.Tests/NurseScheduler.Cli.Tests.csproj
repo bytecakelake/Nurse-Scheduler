@@ -27,6 +27,8 @@
   <!-- 명령줄은 앱과 같은 소스를 자기 어셈블리에 컴파일하므로 앱 프로젝트와 함께 참조하면 같은 형식이 둘이 되어 모호하다. 앱 프로젝트는 참조하지 않는다. -->
   <ItemGroup>
     <ProjectReference Include="..\NurseScheduler.Cli\NurseScheduler.Cli.csproj" />
+    <!-- #55: 실제 하위 프로세스로 SIGINT와 막힌 표준 오류 파이프를 재현하는 탐침. 코드는 참조하지 않고 실행 파일만 쓴다. -->
+    <ProjectReference Include="..\tests\CliInterruptProbe\CliInterruptProbe.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

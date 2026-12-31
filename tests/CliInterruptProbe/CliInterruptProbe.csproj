@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>CliInterruptProbe</AssemblyName>
+    <RootNamespace>NurseScheduler.Cli.InterruptProbe</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!--
+    #55 탐침: 실제 하위 프로세스로 명령줄 만들기 흐름을 돌려 SIGINT와 소비자가 읽지 않는 표준 오류 파이프를 재현한다.
+    명령줄과 같은 소스를 링크한다(명령줄의 Program.cs는 제외). 계산 동작만 정해 둔 결과로 바꿔 끼운다(명령줄 시험과 같은 원칙).
+    화면이 없는 시험 도구이므로 NativeAOT로 게시하지 않는다.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\NurseScheduler.Cli\*.cs" Exclude="..\..\NurseScheduler.Cli\Program.cs" LinkBase="Cli" />
+    <Compile Include="..\..\NurseScheduler\Models\**\*.cs" LinkBase="App\Models" />
+    <Compile Include="..\..\NurseScheduler\Services\**\*.cs" Exclude="..\..\NurseScheduler\Services\Update\**;..\..\NurseScheduler\Services\FolderOpener.cs;..\..\NurseScheduler\Services\PathOpener.cs" LinkBase="App\Services" />
+    <Compile Include="..\..\NurseScheduler\ViewModels\Errors\**\*.cs" LinkBase="App\ViewModels\Errors" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.OrTools" Version="9.15.6755" />
+    <PackageReference Include="MiniExcel" Version="1.47.1" />
+    <PackageReference Include="NLog" Version="6.2.2" />
+    <PackageReference Include="SQLite.Framework" Version="7.2.0" />
+  </ItemGroup>
+
+  <!-- 명령줄 시험이 이 탐침을 참조하는 시험 프로젝트의 출력에서 `dotnet exec`로 실행하므로 실행에 필요한 파일을 함께 복사한다. -->
+  <ItemGroup>
+    <None Include="$(TargetPath)" CopyToOutputDirectory="PreserveNewest" Link="CliInterruptProbe.dll" Visible="false" />
+    <None Include="$(TargetDir)$(AssemblyName).deps.json" CopyToOutputDirectory="PreserveNewest" Link="CliInterruptProbe.deps.json" Visible="false" />
+    <None Include="$(TargetDir)$(AssemblyName).runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" Link="CliInterruptProbe.runtimeconfig.json" Visible="false" />
+  </ItemGroup>
+
+</Project>

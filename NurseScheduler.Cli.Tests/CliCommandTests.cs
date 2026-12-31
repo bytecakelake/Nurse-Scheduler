@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
@@ -109,7 +110,15 @@ internal sealed class FakeTerminal : Terminal
 internal sealed class GatedErrWriter : StringWriter
 {
     private readonly SemaphoreSlim _resume = new(0, 1);
+    private readonly TimeSpan _holdLimit;
     private volatile bool _hold;
+
+    public GatedErrWriter() : this(TimeSpan.FromSeconds(30))
+    {
+    }
+
+    /// <summary>막힌 쓰기가 스스로 풀리는 한도를 정해 둔다. 막힌 채로 명령이 끝나는 흉내에 쓴다.</summary>
+    public GatedErrWriter(TimeSpan holdLimit) => _holdLimit = holdLimit;
 
     /// <summary>첫 막힌 쓰기가 시작됐다는 신호.</summary>
     public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -142,7 +151,7 @@ internal sealed class GatedErrWriter : StringWriter
         }
 
         Blocked.TrySetResult();
-        _resume.Wait(TimeSpan.FromSeconds(30));
+        _resume.Wait(_holdLimit);
     }
 }
 
@@ -818,6 +827,218 @@ public class CliCommandTests
         int code = await run.WaitAsync(TimeSpan.FromSeconds(15)); // 끝나지 않으면 TimeoutException으로 끝난다.
         Assert.Equal(ExitCode.Declined, code);
         Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public async Task Generate_Interrupt_QueuedProgressIsDiscardedWhenFinished()
+    {
+        // 계산이 끝나면 아직 오류 출력에 쓰지 못한 진행 줄은 버린다. 결과 뒤에 오래된 진행 줄이 이어서 남으면
+        // 지금 계산의 진행 상황으로 오해한다. 막힌 쓰기를 풀 때까지 기다리지도 않는다(두 번째 Ctrl+C의 길).
+        using var cli = new CliHarness();
+        var err = new GatedErrWriter(TimeSpan.FromSeconds(0.3)); // 막힌 쓰기는 곧 스스로 풀린다(한 줄이 몇 번의 쓰기로 이루어져도 짧게 유지한다).
+        var term = new FakeTerminal(err);
+        var engineStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postProgress = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cli.Engine = (request, progress, token) =>
+        {
+            engineStarted.SetResult();
+            using var reg = token.Register(() => cancelled.TrySetResult());
+            err.Hold(); // 소비자가 읽지 않는 파이프처럼 진행 줄을 쓰다가 막아 둔다.
+            var assignments = request.WorkingStaff.ToDictionary(
+                s => s.Id, s => new Dictionary<int, string> { [1] = ShiftCodes.Day });
+            progress(new ScheduleProgress { Assignments = assignments, SolutionCount = 1 }); // 안내 스레드가 이 줄을 쓰다가 막힌다.
+            Assert.True(postProgress.Task.Wait(TimeSpan.FromSeconds(10)), "시험의 진행 신호를 기다리지 못했다.");
+            Assert.True(cancelled.Task.Wait(TimeSpan.FromSeconds(10)), "첫 Ctrl+C가 계산 취소를 전달해야 한다.");
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true }; // 쓰기가 막힌 채로 계산이 끝난다.
+        };
+
+        var run = Task.Run(() => CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine }));
+        await engineStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await err.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 진행 줄이 쓰기에서 막혔다.
+        term.PressInterrupt(); // 첫 Ctrl+C: 취소를 먼저 전달하고, 안내 줄은 막힌 쓰기 뒤에 쌓인다.
+        postProgress.SetResult();
+
+        int code = await run.WaitAsync(TimeSpan.FromSeconds(30)); // 막힌 쓰기가 스스로 풀리는 0.3초를 포함한다.
+        Assert.Equal(ExitCode.Declined, code);
+        // 명령은 진행 줄을 쓰는 스레드가 끝나기를 기다린 뒤에야 끝나므로, 이 시점의 오류 출력이 최종이다.
+        // 뒤늦게 쓰는 일은 없다.
+        string errors = term.Errors;
+        await Task.Delay(500);
+        Assert.Equal(errors, term.Errors);
+
+        // 막힌 동안 쓰던 진행 줄은 남고, 그 뒤에 쌓였던 줄(멈추는 중 안내)은 버려져 결과 뒤에 남지 않는다.
+        // 마지막 안내는 결과여야 한다(오래된 진행 줄이 결과 뒤에 이어서 남으면 안 된다).
+        Assert.Contains("더 공정한 근무표를 찾는 중", errors, StringComparison.Ordinal);
+        Assert.DoesNotContain("멈추는 중입니다", errors, StringComparison.Ordinal);
+        string[] lines = [.. errors.Split('\n').Where(line => line.Length > 0)];
+        Assert.Equal("생성을 취소했습니다. 바뀐 것은 없습니다.", lines[^1]);
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public async Task Generate_Interrupt_HandlerStaysInstalledWhileProgressWriterFinishes()
+    {
+        // 계산이 끝난 뒤에도 진행 출력 정리는 남아 있다: 쓰는 스레드가 막힌 쓰기 중이면 명령은 그 기다림에서
+        // 멈춘다. 그 기다림 동안 Ctrl+C 처리가 아직 설치되어 있어야 첫 Ctrl+C가 조용히 지나가고(취소할 계산도,
+        // 남을 안내도 없다), 두 번째가 바로 끝내는 길이 된다. 처리를 먼저 닫아 버리면 막힌 기다림에서 벗어날 길이 없다.
+        using var cli = new CliHarness();
+        var err = new GatedErrWriter(); // 스스로 풀리지 않는 막힌 쓰기. 시험이 풀어 준다.
+        var term = new FakeTerminal(err);
+        var engineStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engineCanReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int? forced = null;
+        cli.Engine = (request, progress, _) =>
+        {
+            engineStarted.SetResult();
+            var assignments = request.WorkingStaff.ToDictionary(
+                s => s.Id, s => new Dictionary<int, string> { [1] = ShiftCodes.Day });
+            err.Hold();
+            progress(new ScheduleProgress { Assignments = assignments, SolutionCount = 1 }); // 안내 스레드가 이 줄을 쓰다가 막힌다.
+            // 쓰는 스레드가 막힌 쓰기에 들어갔음을 시험이 확인한 뒤에만 돌아온다. 그래야 계산이 끝난 뒤의
+            // 정리(Dispose)가 쓰는 스레드를 기다리는 상태가 확실하다.
+            Assert.True(engineCanReturn.Task.Wait(TimeSpan.FromSeconds(10)), "시험의 통과 신호를 기다리지 못했다.");
+            return new ScheduleResult { IsFeasible = false, StoppedByUser = true }; // 쓰기가 막힌 채로 계산이 끝난다.
+        };
+
+        var run = Task.Run(() => CliApp.Run(["generate", Month], term, () => new CliContext(cli.Open(), term) { Generate = cli.Engine, ForceExit = code => forced = code }));
+        await engineStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await err.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 안내 스레드가 쓰기에서 막혔다.
+        engineCanReturn.SetResult();
+        await Task.Delay(1_000); // 계산은 곧 끝나고, 명령은 막힌 쓰기 뒤의 정리에서 기다린다.
+
+        Assert.False(run.IsCompleted, "쓰는 스레드가 막힌 쓰기 중인 동안에는 명령이 끝나지 않는다.");
+        Assert.True(term.HandlerInstalled, "정리를 기다리는 동안에도 Ctrl+C 처리가 설치되어 있어야 한다.");
+        term.PressInterrupt(); // 기다림 중의 첫 Ctrl+C: 예외도 멈춤도 없이 조용히 지나간다.
+        Assert.False(run.IsCompleted);
+        term.PressInterruptAgain(); // 두 번째 Ctrl+C: 바로 끝내는 길이다.
+        Assert.Equal(130, forced);
+
+        err.Release(); // 막힌 쓰기를 풀면 명령이 마저 진행된다.
+        int code = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(ExitCode.Declined, code);
+        Assert.Contains("생성을 취소했습니다", term.Errors, StringComparison.Ordinal);
+        Assert.DoesNotContain("멈추는 중입니다", term.Errors, StringComparison.Ordinal); // 기다림 중에 쌓으려던 안내는 버려진다.
+        Assert.Empty(cli.Saved(2026, 5));
+    }
+
+    [Fact]
+    public async Task BackgroundNotice_Dispose_DropsQueuedLinesAndWaitsForInFlightWrite()
+    {
+        // 끝내기는 큐에 남은 줄을 버리고, 지금 쓰기 중인 줄이 끝나기를 기다린 뒤에야 끝난다. 꺼낸 줄을 쓰기 직전에
+        // 두고 끝내기와 겨주던 창(꺼냄·살핌·쓰기 사이)이 있으면 오래된 줄이 결과 뒤에 남으므로, 그 세 동작을 한
+        // 덩어리로 잠근다. 그래서 기다림이 끝난 뒤에는 이 클래스가 오류 출력에 새로 쓰는 일이 없다.
+        var err = new GatedErrWriter(); // 스스로 풀리지 않는 막힌 쓰기. 시험이 풀어 준다.
+        var term = new FakeTerminal(err);
+        var notice = new GenerateCommand.BackgroundNotice(term);
+        err.Hold();
+        notice.Post("쓰다가 막은 줄"); // 안내 스레드가 이 줄을 쓰다가 막힌다.
+        await err.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        notice.Post("큐에 남은 줄");
+
+        var dispose = Task.Run(notice.Dispose);
+        await Task.Delay(500);
+        Assert.False(dispose.IsCompleted, "쓰는 스레드가 막힌 쓰기 중이면 기다려야 한다.");
+
+        err.Release();
+        await dispose.WaitAsync(TimeSpan.FromSeconds(10));
+        string errors = term.Errors;
+        Assert.Contains("쓰다가 막은 줄", errors, StringComparison.Ordinal); // 쓰기 중이던 줄은 남는다.
+        Assert.DoesNotContain("큐에 남은 줄", errors, StringComparison.Ordinal); // 큐에 남았던 줄은 버려진다.
+
+        // 기다림이 끝난 뒤에는 더는 쓰지 않는다.
+        notice.Post("끝난 뒤의 줄");
+        await Task.Delay(300);
+        Assert.DoesNotContain("끝난 뒤의 줄", term.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BackgroundNotice_PostAfterDispose_DropsQuietly()
+    {
+        // 끝낸 뒤에 쌓는 것(Ctrl+C 처리가 정리 뒤에도 살아 있는 동안 눌리는 경우)은 예외가 아니라 조용한 버림이다.
+        var term = FakeTerminal.Piped();
+        var notice = new GenerateCommand.BackgroundNotice(term);
+        notice.Dispose();
+        notice.Post("끝난 뒤의 줄");
+        Assert.DoesNotContain("끝난 뒤의 줄", term.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BackgroundNotice_PostWhileDisposing_NeverThrows()
+    {
+        // 끝내기(CompleteAdding)와 동시에 여러 스레드가 줄을 쌓아도 예외로 끝나지 않는다. TryAdd가 끝내기와
+        // 겨주다가 이겨 CompleteAdding 뒤의 TryAdd가 되어도 조용히 버려야 한다.
+        var notice = new GenerateCommand.BackgroundNotice(FakeTerminal.Piped());
+        var posters = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+        {
+            for (int i = 0; i < 2000; i++)
+            {
+                notice.Post($"줄 {i}");
+            }
+        })).ToArray();
+        var dispose = Task.Run(notice.Dispose);
+
+        await Task.WhenAll([.. posters, dispose]).WaitAsync(TimeSpan.FromSeconds(30));
+        notice.Post("끝난 뒤의 줄"); // 끝난 뒤에도 예외가 아니다.
+    }
+
+    [Fact]
+    public async Task Generate_Interrupt_RealProcess_BlockedErrorOutput_StillCancels()
+    {
+        // 실제 하위 프로세스에서 다시 본다(문제 #55의 재현과 같다). 표준 오류를 소비자가 읽지 않는 파이프에
+        // 연결해 가득 채운 뒤 실제 SIGINT를 보낸다. 계산만 정해 둔 동작으로 바꿔 끼우고 터미널, Ctrl+C 처리,
+        // 진행 줄 출력, 명령 흐름, 종료 코드는 실제 명령줄 코드다(tests/CliInterruptProbe 설명 참고).
+        // 실제 신호와 파이프(FIONREAD)가 필요하므로 Linux와 macOS에서만 동작한다.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string appHost = Path.Combine(AppContext.BaseDirectory, "CliInterruptProbe");
+        string dll = appHost + ".dll";
+        Assert.True(File.Exists(appHost) || File.Exists(dll), "탐침 실행 파일이 시험 출력에 함께 놓여 있어야 합니다.");
+
+        var launch = new ProcessStartInfo
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (File.Exists(appHost))
+        {
+            launch.FileName = appHost;
+        }
+        else
+        {
+            launch.FileName = "dotnet";
+            launch.ArgumentList.Add(dll);
+        }
+
+        using var probe = new Process { StartInfo = launch };
+        probe.Start();
+        string output;
+        string errors;
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+            output = await probe.StandardOutput.ReadToEndAsync().WaitAsync(limit.Token);
+            errors = await probe.StandardError.ReadToEndAsync().WaitAsync(limit.Token);
+            await probe.WaitForExitAsync(limit.Token);
+        }
+        finally
+        {
+            if (!probe.HasExited)
+            {
+                probe.Kill();
+                probe.WaitForExit();
+            }
+        }
+
+        Assert.True(
+            probe.ExitCode == 0,
+            $"탐침이 실패했습니다(종료 코드 {probe.ExitCode}).\n표준 출력:\n{output}\n표준 오류:\n{errors}");
+        Assert.Contains("PASS: 첫", output, StringComparison.Ordinal);
+        Assert.Contains("PASS: 두 번째", output, StringComparison.Ordinal);
     }
 
     [Fact]
