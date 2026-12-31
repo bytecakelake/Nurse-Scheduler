@@ -21,7 +21,7 @@ public class UpdateViewModelTests
         public int Checks { get; private set; }
         public int Downloads { get; private set; }
         public int Applies { get; private set; }
-        public Exception? DownloadError { get; init; }
+        public Exception? DownloadError { get; set; }
 
         public bool IsInstalled => installed;
 
@@ -498,6 +498,27 @@ public class UpdateViewModelTests
         Assert.True(vm.CanOfferInstall);
         Assert.Contains("v2.0.0", vm.Message);
         Assert.Contains("v1.2.0", vm.NextStartNotice);
+    }
+
+    [UiFact]
+    public async Task RefusedExit_ThenANewerDownloadFails_DropsTheStaleNextStartNotice()
+    {
+        // 새 내려받기가 실패하면 앞서 내려받아 둔 버전이 남아 있다고 장담할 수 없으므로, 그 버전을 다음 시작 때 설치한다는 안내를 남기지 않는다.
+        var updater = new FakeUpdater(installed: true, latest: "1.2.0");
+        var vm = new UpdateViewModel(updater, () => { }, canExit: () => false);
+        await vm.CheckAsync();
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+        updater.Latest = "2.0.0";
+        await vm.CheckNowAsync();
+        Assert.Contains("v1.2.0", vm.NextStartNotice);
+
+        updater.DownloadError = new InvalidOperationException("네트워크 끊김");
+        vm.RequestInstallCommand.Execute(null);
+        await vm.ConfirmInstallCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasNextStartNotice);
+        Assert.DoesNotContain("v1.2.0", vm.NextStartNotice);
     }
 
     private static async Task<(UpdateViewModel Vm, FakeUpdater Updater)> FailedDownloadAfterManualCheckAsync(string? manualFinds)

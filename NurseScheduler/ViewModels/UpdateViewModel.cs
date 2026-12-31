@@ -223,7 +223,7 @@ public partial class UpdateViewModel : ViewModelBase
     {
         // 내려받아 둔 버전을 알림 막대가 더는 가리키지 않을 때만 따로 알린다.
         NextStartNotice = _pendingVersion is not null && NewVersion != _pendingVersion
-            ? $"내려받아 둔 v{_pendingVersion}은 다음에 프로그램을 시작할 때 설치됩니다."
+            ? $"내려받아 둔 v{_pendingVersion} 업데이트는 다음에 프로그램을 시작할 때 설치됩니다."
             : string.Empty;
         OnPropertyChanged(nameof(CanOfferInstall));
         RequestInstallCommand.NotifyCanExecuteChanged();
@@ -323,6 +323,8 @@ public partial class UpdateViewModel : ViewModelBase
 
         IsConfirming = false;
         _pendingVersion = null;
+        // 새로 내려받기 시작하면 앞서 내려받아 둔 버전은 바뀔 수 있으므로, 다음 시작 때 설치한다는 안내를 지운다.
+        NextStartNotice = string.Empty;
         IsBusy = true;
         Progress = 0;
         Message = $"v{NewVersion}을 내려받는 중입니다...";
