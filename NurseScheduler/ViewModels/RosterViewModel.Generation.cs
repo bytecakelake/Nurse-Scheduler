@@ -254,6 +254,14 @@ public partial class RosterViewModel
         {
             result = await Task.Run(() => _generate(request, reporter.Report, cts.Token));
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // 사용자가 취소해 솔버가 취소 예외로 끝났다. 프로그램 오류가 아니므로 취소와 똑같이 아무것도 바꾸지 않는다.
+            Dialog.Close(running);
+            LoadSavedSchedule();
+            Announce("생성을 취소했습니다. 바뀐 것은 없습니다");
+            return false;
+        }
         catch (Exception e)
         {
             // 솔버를 부르다 던진 예외(예: 네이티브 라이브러리를 읽지 못함)는 앱을 멈추거나 진행 대화상자를 남기지 않는다. 저장된 근무표는 그대로다.

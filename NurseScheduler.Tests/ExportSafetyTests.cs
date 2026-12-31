@@ -222,8 +222,8 @@ public class ExportSafetyTests : IDisposable
     public async Task Prompt_ReportsIsOpenWhileAsking_AndReleasesTheHostAfterwards()
     {
         var host = new DialogHostViewModel();
+        int before = Subscribers(host); // 만들기 전에 센다. 생성자가 구독해 두면 잡힌다.
         var prompt = new PromptViewModel(host);
-        int before = Subscribers(host);
         var changes = new List<string?>();
         prompt.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
 

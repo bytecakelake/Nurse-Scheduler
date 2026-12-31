@@ -15,7 +15,7 @@ public static class GenerationErrorTexts
         GenerationErrors.ResultBreaksRulesCode =>
             $"만든 근무표가 근무 규칙을 {error.Screen["count"]}건 어겨 저장하지 않았습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} {error.Screen["firstMessage"]}",
         GenerationErrors.SolverFailedCode =>
-            $"근무표를 만드는 중 프로그램 오류가 나서 만들지 못했습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} 다시 만들어 보고, 같은 오류가 나면 개발자에게 알려 주세요.",
+            $"근무표를 만드는 중 프로그램 오류가 나서 만들지 못했습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} 다시 만들어 보고, 같은 오류가 나면 진단 로그를 개발자에게 보내 주세요. 설정의 프로그램 정보에서 '로그 폴더 열기'를 누르면 로그가 있는 폴더가 열립니다.",
         GenerationErrors.TooFewStaffCode => $"최소 {error.Screen["required"]}명 이상의 간호사가 필요합니다.",
         GenerationErrors.InputChangedWhileAskingCode =>
             (bool)error.Screen["teamsChanged"]

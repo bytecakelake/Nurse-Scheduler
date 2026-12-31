@@ -160,6 +160,33 @@ public class AutoSaveTests : IDisposable
     }
 
     [UiFact]
+    public async Task SolverThrowsCancellation_AfterTheUserCancelled_IsACancel_NotAProgramError()
+    {
+        var (_, _, old) = await WithSavedRosterAsync();
+        using var release = new System.Threading.ManualResetEventSlim();
+        var vm = new RosterViewModel(_db, (request, report, token) =>
+        {
+            release.Wait();
+            token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("취소가 요청되지 않았습니다.");
+        }) { SelectedYear = Year, SelectedMonth = Month };
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        var running = await TestRosters.RunningDialogAsync(vm);
+        running.Buttons[0].Invoke(); // 생성 취소
+        release.Set();
+        await Within(TestRosters.FinishAsync(vm, generation), vm);
+
+        Assert.False(vm.HasError);
+        Assert.DoesNotContain("프로그램 오류", vm.StatusMessage);
+        Assert.Equal(old, Saved());
+        Assert.Equal(old, Shown(vm));
+        Assert.False(vm.Dialog.IsOpen);
+        Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
     public async Task SolverThrows_FromTheWantedOffPage_ClosesTheDialog_AndLeavesTheWindowUsable()
     {
         var main = new MainViewModel(() => { }, _db, generate: (_, _, _) => throw new DllNotFoundException("ortools"));
