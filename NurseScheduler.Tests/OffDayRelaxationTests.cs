@@ -228,6 +228,31 @@ public class OffDayRelaxationTests
     }
 
     [Fact]
+    public void Engine_ARelaxedMonth_StillGuaranteesTheNextMonth_WhenThatIsPossible()
+    {
+        var result = Solve(Request(OneTeam(), allowed: true));
+
+        Assert.NotNull(result.Relaxation);
+        Assert.False(result.NextMonthNotGuaranteed);
+    }
+
+    [Fact]
+    public void Engine_WhenNoAttemptCanContinueIntoTheNextMonth_FallsBackInTheSameOrder_AndSaysSo()
+    {
+        // 6월 1일(월요일)에는 4명이 일해야 하는데 5명 중 2명이 그날 쉬기를 원하면 이어 갈 수 없다. 모든 시도가 미리 보기에서 막힌 뒤에만 미리 보기 없이 다시 풀고,
+        // 시도 순서는 그대로여서 첫 시도(두 사람이 1일씩 줄임)가 쓰인다.
+        var request = Request(OneTeam(), allowed: true);
+        request.WantedRequests = [.. new uint[] { 3, 4 }.Select(id => new WantedOffEntity { StaffMemberId = id, Year = Year, Month = 6, Day = 1 })];
+
+        var result = Solve(request);
+
+        Assert.True(result.NextMonthNotGuaranteed);
+        Assert.False(result.Relaxation!.MidRemoved);
+        Assert.Equal(2, result.Relaxation.OffDayReductions.Count);
+        Assert.All(result.Relaxation.OffDayReductions.Values, days => Assert.Equal(1, days));
+    }
+
+    [Fact]
     public void Engine_MidRemovalFirst_RemovesEveryMidShiftAndKeepsEveryoneAtTheBasisOrAbove()
     {
         var staff = OneTeam();
