@@ -246,6 +246,30 @@ public class ImportStaleInputTests : IDisposable
     }
 
     [UiFact]
+    public async Task SavedNotShown_RosterDeletedMeanwhile_RegenerateStartEndsTheStateEvenWhenCancelled()
+    {
+        var first = _db.GetAllStaff().First();
+        AfterCommitDatabase? guarded = null;
+        guarded = new AfterCommitDatabase(_dbPath, () => guarded!.FailNextReads = 2);
+        using var _ = guarded;
+        var vm = NewVm(guarded);
+        await ImportSavingAfterActionAsync(vm, WriteRosterFile(31, first.Id, first.Name, ShiftCodes.Day), () => { });
+        Assert.True(vm.IsSavedNotShown);
+        _db.ReplaceSavedSchedule(2026, 5, new()); // 다른 쪽에서 저장된 근무표를 지웠다.
+        Assert.Equal(0, _db.GetRosterRevision(2026, 5).Count);
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.False(setup.Replaces); // 저장소에는 근무표가 없다.
+        setup.Cancel();
+        await generation;
+
+        Assert.False(vm.IsSavedNotShown); // 저장소가 알려 준 대로 평소의 '근무표 없음'이다.
+        Assert.True(vm.ShowsEmptyMonth);
+        Assert.Empty(vm.RosterRows);
+    }
+
+    [UiFact]
     public async Task Import_TransientRefreshFailureAfterTheCommit_IsRetriedAndReportsNormalSuccessWithTheWarning()
     {
         var first = _db.GetAllStaff().First();
