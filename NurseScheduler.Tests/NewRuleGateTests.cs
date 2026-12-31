@@ -97,4 +97,30 @@ public class NewRuleGateTests : IDisposable
         Assert.True(vm.HasError);
         Assert.False(_db.HasSavedSchedule(Year, Month));
     }
+
+    [UiFact]
+    public async Task RunningDialog_SpreadUsesTheActualNightWorkerSelection_LikeTheEnginesStopCheck()
+    {
+        // 중간 결과: 같은 근속의 일반 직원 2번이 밤 7회, 3번은 0회. 선택한 추가 밤 근무자 기준으로 7회 차이다(저장된 근무표 기준이면 0회).
+        var intermediate = TestRosters.Solved(Month).Assignments.ToDictionary(p => p.Key, p => p.Value.ToDictionary(d => d.Key, _ => ShiftCodes.Off));
+        foreach (int d in new[] { 1, 2, 3, 6, 7, 8, 11 })
+        {
+            intermediate[2][d] = ShiftCodes.Night;
+        }
+
+        var gen = new ControlledGenerator { Result = TestRosters.Solved(Month), Intermediate = intermediate };
+        gen.HoldUntilStopped();
+        var vm = new RosterViewModel(_db, gen.Generate) { SelectedYear = Year, SelectedMonth = Month };
+
+        var generation = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(vm)).Start();
+        var running = await TestRosters.RunningDialogAsync(vm);
+        await TestRosters.WaitUntil(() => running.HasRoster, vm.Dialog);
+
+        Assert.Contains("근무 횟수 차이 최대 7회", running.Best);
+        Assert.Equal(0, RosterIssueFinder.MaxSpread(Year, Month, _db.GetAllStaff(), _db.GetTeams(), intermediate));
+
+        running.Buttons[1].Invoke();
+        await TestRosters.Within(TestRosters.FinishAsync(vm, generation), vm);
+    }
 }

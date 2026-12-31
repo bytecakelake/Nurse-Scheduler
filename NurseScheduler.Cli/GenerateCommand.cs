@@ -161,7 +161,7 @@ internal static class GenerateCommand
         if (stoppedByUser)
         {
             // 앱의 "지금 결과로 저장"에 해당한다. 그 시점까지 찾은 근무표가 규칙을 모두 지키고 있을 때만 묻는다.
-            int spread = RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, result.Assignments);
+            int spread = RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, result.Assignments, request.LeaderNightDelegates);
             if (!term.Confirm($"지금까지 찾은 근무표(근무 횟수 차이 최대 {spread}회)를 저장할까요?"))
             {
                 term.Notice("저장하지 않았습니다. 저장된 근무표는 그대로입니다.");
@@ -241,7 +241,7 @@ internal static class GenerateCommand
             }
 
             lastShown = second;
-            int spread = RosterIssueFinder.MaxSpread(request.Year, request.Month, request.WorkingStaff, request.MonthTeams, p.Assignments);
+            int spread = RosterIssueFinder.MaxSpread(request.Year, request.Month, request.WorkingStaff, request.MonthTeams, p.Assignments, request.LeaderNightDelegates);
             c.Term.Notice($"  {second}초: 규칙을 지키는 근무표를 찾았습니다(근무 횟수 차이 최대 {spread}회). 더 공정한 근무표를 찾는 중...");
         }
 

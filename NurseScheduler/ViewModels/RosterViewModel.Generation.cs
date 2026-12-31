@@ -225,7 +225,7 @@ public partial class RosterViewModel
                 return;
             }
 
-            running.Found(RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, p.Assignments));
+            running.Found(RosterIssueFinder.MaxSpread(year, month, request.WorkingStaff, request.MonthTeams, p.Assignments, request.LeaderNightDelegates));
         });
         IProgress<ScheduleProgress> reporter = progress;
 
