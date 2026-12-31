@@ -136,6 +136,34 @@ public class ReadFailureTests : IDisposable
     }
 
     [UiFact]
+    public async Task StepMonth_IntoAnUnreadMonthThatFailedBefore_HidesTheOldReasonButKeepsItForLater()
+    {
+        var gen = new ControlledGenerator { Result = new ScheduleResult { IsFeasible = false, ErrorMessage = "만들 수 없음", DiagnosticBottlenecks = ["[2팀 인력 부족]"] } };
+        var vm = NewVm(gen);
+        await TestRosters.GenerateAsync(vm);
+        Assert.True(vm.HasFailureShown);
+        vm.IsStatePanelOpen = true;
+        vm.StepMonthCommand.Execute(1);
+        _db.UnreadableRosters.Add(Month);
+
+        vm.StepMonthCommand.Execute(-1);
+        TestRosters.CloseNotice(vm);
+
+        AssertUnread(vm, Month);
+        Assert.False(vm.HasFailureShown); // 그사이 저장되었을 수 있으니 만들지 못했다는 이유를 보이지 않는다.
+        Assert.True(vm.IsStateNone);
+        Assert.False(vm.CanOpenPanel);
+        Assert.False(vm.IsStatePanelOpen);
+
+        _db.UnreadableRosters.Clear(); // 다시 읽으면 이유가 그대로 보인다.
+        await TestRosters.SettleAsync();
+        vm.StepMonthCommand.Execute(1);
+        vm.StepMonthCommand.Execute(-1);
+        Assert.True(vm.HasFailureShown);
+        Assert.Equal("⚠ 만들지 못함", vm.StateText);
+    }
+
+    [UiFact]
     public void StepMonth_IntoAMonthWhoseWantedOffsCannotBeRead_DoesNotThrowOrShowAnEmptyMonth()
     {
         SaveRoster(Month + 1);

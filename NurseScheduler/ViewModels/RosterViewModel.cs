@@ -540,6 +540,7 @@ public partial class RosterViewModel : ViewModelBase
         _shownWantedOffs = [];
         WantedOffCount = 0;
         IsUnread = true;
+        IsStatePanelOpen = false; // 옆 창에 보일 것이 없다.
         RefreshPanel();
     }
 
@@ -778,9 +779,10 @@ public partial class RosterViewModel : ViewModelBase
     }
 
     // 옆 창의 내용을 지금 화면의 근무표와 저장된 정보로 다시 만든다.
+    // 읽지 못한 달에는 만들지 못했던 이유를 보이지 않는다(그사이 저장되었을 수 있다). 이유는 남겨 두어 다시 읽으면 보인다.
     private void RefreshPanel()
     {
-        (string, IReadOnlyList<string>)? failure = _lastFailure is { } f && f.Year == ShownYear && f.Month == ShownMonth
+        (string, IReadOnlyList<string>)? failure = !IsUnread && _lastFailure is { } f && f.Year == ShownYear && f.Month == ShownMonth
             ? (f.Message, f.Causes)
             : null;
 
