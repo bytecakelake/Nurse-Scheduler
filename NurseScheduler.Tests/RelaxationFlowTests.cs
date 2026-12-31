@@ -106,6 +106,70 @@ public class RelaxationFlowTests : IDisposable
         await again;
     }
 
+    // 4월 말에 일반 직원 3명이 4일 연속 근무했고 5월 1일에 리더와 신규가 희망 휴무다: 1일에 일할 사람이 3명뿐이라(M을 없애면 3명이 필요하다) 한도 안에서는 어떤 완화로도 만들 수 없다.
+    private void ArrangeAFirstDayThatOnlyALongerRunCanCover()
+    {
+        var staff = _db.GetAllStaff();
+        var april = staff.ToDictionary(
+            member => member.Id,
+            member => Enumerable.Range(1, 30).ToDictionary(d => d, d => member.Role == NurseRole.General && d >= 27 ? ShiftCodes.Day : ShiftCodes.Off));
+        _db.ReplaceSavedSchedule(Year, 4, april, new SavedRosterInfoEntity { MadeOn = "2026-04-01", Fingerprint = "abc123" });
+        foreach (var member in staff.Where(member => member.Role != NurseRole.General))
+        {
+            Assert.Null(_db.SetWantedOff(member.Id, Year, Month, 1));
+        }
+    }
+
+    [UiFact]
+    public async Task DialogOnly_AProvenImpossibleMonth_SavesWithTheLongerRun_AndTellsWhoWorksHowManyDays()
+    {
+        ArrangeAFirstDayThatOnlyALongerRunCanCover();
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+
+        // 허락하지 않으면 시작은 막히고, 허락하면 연속 근무 한도 완화를 미리 알린다.
+        Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화");
+        setup.Relax = true;
+        Assert.Contains(setup.Checks, check => check.Title == "연속 근무 한도 완화" && check.Detail.Contains("30일"));
+        setup.Start();
+        await TestRosters.FinishAsync(vm, running);
+
+        var info = _db.GetSavedRosterInfo(Year, Month)!;
+        var runs = info.Relaxation.RunLengths;
+        Assert.Equal(3, runs.Count);
+        Assert.All(runs.Values, run => Assert.Equal(5, run));
+        Assert.True(info.Relaxation.MidRemoved);
+        Assert.Contains("연속 근무 한도(4일)를 늘렸습니다", vm.StatusMessage);
+        foreach (uint id in runs.Keys)
+        {
+            string name = _db.GetAllStaff().Single(s => s.Id == id).Name;
+            Assert.Contains($"'{name}' 5일 연속 근무", vm.StatusMessage);
+            Assert.Contains($"'{name}' 5일 연속 근무", vm.Panel.RelaxationText);
+        }
+
+        // 기록을 읽는 검사기가 위반으로 보지 않고, 저장된 근무표를 다시 열어도 같다.
+        Assert.DoesNotContain(vm.ValidationWarnings, warning => warning.IsHardViolation);
+        vm.SelectedMonth = 4;
+        vm.SelectedMonth = Month;
+        Assert.DoesNotContain(vm.ValidationWarnings, warning => warning.IsHardViolation);
+        Assert.True(vm.Panel.HasRelaxation);
+    }
+
+    [UiFact]
+    public async Task DialogOnly_AProvenImpossibleMonth_WithoutTheChoice_IsNotMadeAndNothingIsRelaxed()
+    {
+        ArrangeAFirstDayThatOnlyALongerRunCanCover();
+        _settings.SetRelaxFirst(RelaxationKind.OffDayDeviation);
+        var vm = NewVm();
+        var running = vm.GenerateScheduleCommand.ExecuteAsync(null);
+        var setup = await TestRosters.SetupDialogAsync(vm);
+        Assert.Contains(setup.Checks, check => check.IsBlocking); // 휴무 합계가 모자라 휴무 기준 미달이 먼저 막는다.
+        setup.Cancel();
+        await running;
+        Assert.Null(_db.GetSavedRosterInfo(Year, Month));
+    }
+
     [UiFact]
     public async Task ACancelledDialog_DoesNotLeaveTheChoiceOnForTheNextGeneration()
     {

@@ -379,9 +379,16 @@ public class CpSatSchedulerEngine
     /// </summary>
     internal static List<string>? FindConflictsPerStage(ScheduleRequest request, CancellationToken cancellationToken)
     {
+        // 단계가 합집합 모델과 같은 하나뿐이면(완화가 없는 달) 같은 탐색을 되풀이할 뿐이다.
+        var stages = RelaxationPlanner.DiagnosisStages(request);
+        if (stages.Count == 1 && stages[0].Stage == RelaxationPlanner.Loosest(request))
+        {
+            return null;
+        }
+
         var groups = new List<(List<string> Names, List<string> Core)>();
         var unproven = new List<string>();
-        foreach (var (name, stage) in RelaxationPlanner.DiagnosisStages(request))
+        foreach (var (name, stage) in stages)
         {
             var core = ConflictCore(request, stage, CpSatSolverSettings.StageConflictBudget, cancellationToken);
             if (cancellationToken.IsCancellationRequested)
