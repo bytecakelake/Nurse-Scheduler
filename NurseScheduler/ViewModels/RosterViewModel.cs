@@ -282,6 +282,22 @@ public partial class RosterViewModel : ViewModelBase
 
     private bool CanStepMonth => !IsBusy;
 
+    /// <summary>
+    /// 다른 화면(희망 휴무)에서 고른 달로 근무표의 달을 옮긴다. 달 이동 버튼과 같이 작업 중에는 옮기지 않고 false를 돌려준다.
+    /// 만들기나 불러오기가 저장할 달이 작업 도중에 바뀌지 않게 하려는 것이다. 근무표는 부른 쪽이 다시 불러온다.
+    /// </summary>
+    internal bool TrySelectMonth(int year, int month)
+    {
+        if (IsBusy)
+        {
+            return false;
+        }
+
+        SelectedYear = year;
+        SelectedMonth = month;
+        return true;
+    }
+
     // 달 이동 버튼으로 고른 연월. 만들기와 불러오기는 이 달에 적용한다.
     [ObservableProperty]
     private int _selectedYear;
@@ -419,8 +435,11 @@ public partial class RosterViewModel : ViewModelBase
     // 만들기가 실패한 이유. 다른 화면에서 고치고 돌아오거나 다른 달을 보고 돌아와도 보이도록, 다시 만들 때까지 남긴다.
     private (int Year, int Month, string Message, string[] Causes)? _lastFailure;
 
-    // 바쁜 동안 미뤄 둔 다시 불러오기. 직원이 그대로면 화면의 결과를 덮어쓰지 않도록 건너뛴다.
+    // 바쁜 동안 미뤄 둔 다시 불러오기. 직원, 팀, 보이는 달의 희망 휴무가 그대로면 화면의 결과를 덮어쓰지 않도록 건너뛴다.
     private bool _reloadPending;
+
+    // 화면의 근무표(없으면 그 달의 안내)를 채울 때 읽은 희망 휴무. 미룬 다시 불러오기가 희망 휴무만 바뀐 것도 알아차리게 남긴다.
+    private List<WantedOffEntity> _shownWantedOffs = [];
 
     private void ReloadDeferred()
     {
@@ -429,7 +448,7 @@ public partial class RosterViewModel : ViewModelBase
             return;
         }
 
-        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams())
+        if (IsSameStaff(StaffList, _databaseService.GetAllStaff()) && IsShowingCurrentTeams() && IsShowingCurrentWantedOffs())
         {
             _reloadPending = false;
             return;
@@ -466,7 +485,9 @@ public partial class RosterViewModel : ViewModelBase
             RefreshPanel();
         }
 
-        WantedOffCount = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth).Count;
+        var wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+        _shownWantedOffs = wanted;
+        WantedOffCount = wanted.Count;
     }
 
     // 묻거나 읽는 동안 달이나 직원, 팀이 바뀌지 않았는지 본다. 바뀌었으면 화면의 직원과 팀 목록도 지금 것으로 다시 불러온다.
@@ -507,6 +528,10 @@ public partial class RosterViewModel : ViewModelBase
     private static bool IsSameTeams(IEnumerable<TeamEntity> before, IEnumerable<TeamEntity> after) =>
         before.Select(t => t.Id).SequenceEqual(after.Select(t => t.Id));
 
+    // 화면이 고른 달을 보이고, 그 달의 희망 휴무가 화면을 채울 때 읽은 것과 같은지 본다.
+    private bool IsShowingCurrentWantedOffs() =>
+        (ShownYear, ShownMonth) == (SelectedYear, SelectedMonth) && IsSameWantedOffs(_shownWantedOffs, _databaseService.GetWantedOffs(ShownYear, ShownMonth));
+
     // 화면의 팀 이름이 저장된 이름과 같은지 본다.
     private bool IsShowingCurrentTeams() =>
         Teams.Select(t => (t.Id, t.Name, t.IsDeleted)).SequenceEqual(_databaseService.GetTeams().Select(t => (t.Id, t.Name, t.IsDeleted)));
@@ -520,6 +545,7 @@ public partial class RosterViewModel : ViewModelBase
         ShowMonth(year, month);
         int daysInMonth = DateTime.DaysInMonth(ShownYear, ShownMonth);
         var wanted = _databaseService.GetWantedOffs(ShownYear, ShownMonth);
+        _shownWantedOffs = wanted;
         var wantedDays = wanted
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();

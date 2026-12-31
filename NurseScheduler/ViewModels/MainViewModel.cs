@@ -5,7 +5,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
 using NurseScheduler.Services;
+using NurseScheduler.Services.Excel;
 using NurseScheduler.Services.Logging;
+using NurseScheduler.Services.Scheduler;
 using NurseScheduler.Services.Update;
 
 namespace NurseScheduler.ViewModels;
@@ -69,15 +71,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <param name="folderOpener">폴더를 여는 방법. 없으면 운영체제의 파일 관리 프로그램.</param>
     /// <param name="generate">근무표를 만드는 동작. 없으면 CP-SAT 엔진(앱이 쓰는 경로). 테스트는 같은 입력을 한 번만 푸는 진짜 솔버(<c>TestRosters.Generate</c>)나 정해 둔 결과를 돌려주는 동작을 넣어 만들기 시간을 줄인다.</param>
     /// <param name="updater">새 버전을 확인하고 설치하는 방법. 없으면 Velopack(앱이 쓰는 경로).</param>
-    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null, Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult>? generate = null, IAppUpdater? updater = null)
+    /// <param name="excelService">근무표 화면의 엑셀 입출력. 없으면 기본 서비스. 테스트가 파일을 읽는 중인 상태를 붙잡아 두려고 바꿔 끼운다.</param>
+    internal MainViewModel(Action exitApp, DatabaseService databaseService, DiagnosticLog? log = null, IFolderOpener? folderOpener = null, Func<ScheduleRequest, Action<ScheduleProgress>, CancellationToken, ScheduleResult>? generate = null,
+        IAppUpdater? updater = null, RosterExcelService? excelService = null)
     {
         _databaseService = databaseService;
         Prompt = new PromptViewModel(Dialog);
         StaffManagementVm = new StaffManagementViewModel(_databaseService, Prompt, log, Toast);
         SettingsVm = new SettingsViewModel(_databaseService, log);
-        RosterVm = generate is null
+        RosterVm = generate is null && excelService is null
             ? new RosterViewModel(_databaseService, Dialog, log, SettingsVm, Toast)
-            : new RosterViewModel(_databaseService, generate, dialog: Dialog, log: log, settings: SettingsVm, toast: Toast);
+            : new RosterViewModel(_databaseService, generate ?? new CpSatSchedulerEngine().GenerateSchedule, excelService, Dialog, log, SettingsVm, Toast);
         UpdateVm = new UpdateViewModel(updater ?? new VelopackAppUpdater(log), exitApp, log, canExit: () => RosterVm.TryCloseWindow());
         RosterVm.NavigationRequested += target =>
         {
@@ -100,11 +104,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ShowRoster()
     {
-        // 희망 휴무 화면에서 달을 바꿨으면 근무표도 그 달로 옮긴다.
+        // 희망 휴무 화면에서 달을 바꿨으면 근무표도 그 달로 옮긴다. 근무표 화면이 작업 중이면 그 달에 머문다.
         if (Page == AppPage.WantedOff)
         {
-            RosterVm.SelectedYear = WantedOffVm.SelectedYear;
-            RosterVm.SelectedMonth = WantedOffVm.SelectedMonth;
+            RosterVm.TrySelectMonth(WantedOffVm.SelectedYear, WantedOffVm.SelectedMonth);
         }
 
         Page = AppPage.Roster;
@@ -115,10 +118,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     // 희망 휴무 화면의 생성하기. 근무표 화면과 같은 생성하기 대화상자를 이 화면 위에 띄우고, 새 근무표를 저장하면 근무표 화면으로 간다.
     // 취소하거나 만들지 못하면 희망 휴무 화면에 머문다.
+    // 근무표 화면이 작업 중(계산, 파일 고르기·읽기, 대답 기다리기)이면 생성하기를 시작하지 않으므로 달도 옮기지 않는다.
     private async Task GenerateFromWantedOffAsync()
     {
-        RosterVm.SelectedYear = WantedOffVm.SelectedYear;
-        RosterVm.SelectedMonth = WantedOffVm.SelectedMonth;
+        if (!RosterVm.TrySelectMonth(WantedOffVm.SelectedYear, WantedOffVm.SelectedMonth))
+        {
+            return;
+        }
+
         RosterVm.LoadStaffAndSetupMonth();
 
         bool saved = false;
