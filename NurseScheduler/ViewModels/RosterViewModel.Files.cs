@@ -375,8 +375,8 @@ public partial class RosterViewModel
         RosterRelaxation relaxation;
         try
         {
-            // 휴무가 모자란 달의 근무표가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다. 나머지는 경고로 남는다.
-            relaxation = RelaxationPlanner.Infer(year, month, staff, assignments, Teams);
+            // 휴무가 모자란 달의 근무표나 한도가 4일인 직원의 5일 이상 연속 근무(30일 이하)가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다. 나머지는 경고로 남는다.
+            relaxation = RelaxationPlanner.Infer(year, month, staff, assignments, Teams, _databaseService.GetCarryover(year, month, staff));
             issueCount = CountImportedIssues(year, month, allStaff, staff, teams, wantedOffs, assignments, relaxation);
             var wantedDays = wantedOffs.Select(item => (item.StaffMemberId, item.Day)).ToHashSet();
             foreach (var member in StaffRoster.InRoster(staff, year, month, assignments.Keys))

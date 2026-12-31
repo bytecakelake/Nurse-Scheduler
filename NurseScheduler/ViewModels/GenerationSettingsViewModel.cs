@@ -124,15 +124,15 @@ public partial class GenerationSettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>먼저 쓸 완화의 선택(0 휴무 줄이기, 1 M 없애기).</summary>
+    /// <summary>먼저 쓸 완화의 선택(0 휴무 줄이기, 1 연속 근무일 늘리기, 2 M 없애기). 나머지는 이 순서로 뒤따른다.</summary>
     public int RelaxFirstIndex
     {
-        get => _settings.RelaxFirst == RelaxationKind.MidRemoval ? 1 : 0;
+        get => _settings.RelaxFirst switch { RelaxationKind.ConsecutiveDays => 1, RelaxationKind.MidRemoval => 2, _ => 0 };
         set
         {
-            if (value is 0 or 1)
+            if (value is >= 0 and <= 2)
             {
-                _settings.SetRelaxFirst(value == 1 ? RelaxationKind.MidRemoval : RelaxationKind.OffDayDeviation);
+                _settings.SetRelaxFirst(value switch { 1 => RelaxationKind.ConsecutiveDays, 2 => RelaxationKind.MidRemoval, _ => RelaxationKind.OffDayDeviation });
             }
 
             OnPropertyChanged();

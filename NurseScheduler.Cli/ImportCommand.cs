@@ -87,8 +87,8 @@ internal static class ImportCommand
         // (만든 근무표와 달리 하드 제약 검사로 거절하지 않는다. 앱과 같다). 묻는 동안 직원, 팀, 희망 휴무가 바뀌었으면
         // 저장하지 않는다. W를 정리할 때 희망 휴무를 읽었으므로, 바뀐 희망 휴무로는 읽은 근무표가 맞지 않다.
         var (rows, grid) = RosterIo.Fill(allStaff, wantedDays, year, month, result.Assignments);
-        // 휴무가 모자란 달의 근무표가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다(앱과 같다). 나머지는 경고로 남는다.
-        var relaxation = RelaxationPlanner.Infer(year, month, rows, grid, c.Db.GetTeams());
+        // 휴무가 모자란 달의 근무표나 한도가 4일인 직원의 5일 이상 연속 근무(30일 이하)가 허락된 완화 범위로 설명되면 완화한 것으로 보고 기록한다(앱과 같다). 나머지는 경고로 남는다.
+        var relaxation = RelaxationPlanner.Infer(year, month, rows, grid, c.Db.GetTeams(), c.Db.GetCarryover(year, month, rows));
         var info = new SavedRosterInfoEntity
         {
             MadeOn = c.Today().ToString("yyyy-MM-dd"),

@@ -140,6 +140,11 @@ public partial class RosterViewModel
                 found.Add(new GenerationCheck(GenerationCheckKind.Warning, "휴무 기준 완화", relaxing, null, null));
             }
 
+            if (RelaxationTexts.RunPreview(probe) is { Length: > 0 } relaxingRuns)
+            {
+                found.Add(new GenerationCheck(GenerationCheckKind.Warning, "연속 근무 한도 완화", relaxingRuns, null, null));
+            }
+
             if (!hasPrevious)
             {
                 found.Add(new GenerationCheck(GenerationCheckKind.Warning, "전월 근무표 없음", $"{previous.Month}월 말 근무를 이어받지 못합니다", GenerateChoice.ImportPrevious, "파일에서 불러오기"));

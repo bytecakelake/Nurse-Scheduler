@@ -275,7 +275,7 @@ public class RelaxationFlowTests : IDisposable
         await TestRosters.ImportAsync(vm, ExportRoster(_directory, _db, roster.Assignments));
 
         var info = _db.GetSavedRosterInfo(Year, Month)!;
-        Assert.DoesNotContain($"{person}:", info.Relaxations);
+        Assert.DoesNotContain(person, info.Relaxation.OffDayReductions.Keys); // 휴무 줄임은 한도(3일)를 넘어 추정하지 않는다(연속 근무 추정은 따로 있다).
         Assert.Contains(vm.ValidationWarnings, warning => warning.RuleName == RosterValidator.OffDayBasisRule && warning.StaffMemberId == person);
         Assert.Contains("확인할 내용", vm.StatusMessage);
 

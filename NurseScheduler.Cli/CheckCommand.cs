@@ -37,7 +37,16 @@ internal static class CheckCommand
         {
             // 완화한 근무표는 무엇을 완화했는지 알린다(앱의 옆 창 '이 달의 상태'와 같은 내용).
             var staffNames = c.Db.GetAllStaff().ToDictionary(s => s.Id, s => s.Name);
-            c.Term.Line($"휴무 기준 완화: {RelaxationTexts.Summary(month, info.Relaxation, id => staffNames.GetValueOrDefault(id, $"직원 {id}"))}");
+            string NameOf(uint id) => staffNames.GetValueOrDefault(id, $"직원 {id}");
+            if (info.Relaxation.HasOffDayRelaxation)
+            {
+                c.Term.Line($"휴무 기준 완화: {RelaxationTexts.OffDaySummary(month, info.Relaxation, NameOf)}");
+            }
+
+            if (info.Relaxation.RunLengths.Count > 0)
+            {
+                c.Term.Line($"연속 근무 한도 완화: {RelaxationTexts.RunSummary(info.Relaxation, NameOf)}");
+            }
         }
 
         Print(c, "규칙 위반", hard);

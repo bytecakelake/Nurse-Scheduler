@@ -90,8 +90,14 @@ public class CpSatSchedulerEngine
         var (feasibility, fairness, firstSolver, lookahead, stage) = (found.Feasibility, found.Fairness, found.Solver, found.Lookahead, found.Stage);
         result.NextMonthNotGuaranteed = lookahead == 0;
 
-        // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
         var first = feasibility.ExtractAssignments(v => firstSolver.BooleanValue(v));
+        if (stage.RelaxRun)
+        {
+            // 연속 근무일을 늘린 단계는 4일을 넘는 연속 근무를 가장 적게 한 근무표를 먼저 찾고, 공정성 단계는 그보다 나빠지지 않는 안에서만 다듬는다.
+            first = RefineRuns(request, seed, workers, found, first, cancellationToken);
+        }
+
+        // 지금 멈추면 이 근무표를 쓰므로 바로 알린다. 공정성은 아직 재지 않았다.
         onProgress?.Invoke(new ScheduleProgress
         {
             SolutionCount = 1,
@@ -169,6 +175,50 @@ public class CpSatSchedulerEngine
             plan.Min, plan.Max);
     }
 
+    /// <summary>
+    /// 연속 근무일을 늘린 단계의 첫 근무표를 4일을 넘는 연속 근무가 가장 적은 근무표로 바꾼다(<see cref="RosterModel.RunCost"/>가 가장 작은 것, 계산량 <see cref="CpSatSolverSettings.RunRefineBudget"/>).
+    /// 찾은 값(첫 근무표의 값보다 나쁘지 않다)은 공정성 모델의 상한으로 걸어, 공정성 단계가 4일을 넘는 연속 근무를 늘리지 못하게 한다.
+    /// 목적에 넣지 않으므로 공정성 허용치(<see cref="FairnessSafeGap"/>)는 그대로 맞는다. 멈추면 첫 근무표를 그대로 쓴다.
+    /// </summary>
+    private static Dictionary<uint, Dictionary<int, string>> RefineRuns(
+        ScheduleRequest request,
+        int seed,
+        int workers,
+        FirstRoster found,
+        Dictionary<uint, Dictionary<int, string>> first,
+        CancellationToken cancellationToken)
+    {
+        long best = RosterModel.RunCostOf(request, first);
+        var refine = RosterModel.Build(request, diagnosticMode: false, found.Lookahead, found.Stage);
+        var bestAssignments = first;
+        if (best > 0 && refine.RunCost() is { } cost)
+        {
+            refine.Model.Minimize(cost);
+            var solver = new CpSolver
+            {
+                StringParameters = CpSatSolverSettings.BuildLookahead(seed, workers, CpSatSolverSettings.RunRefineBudget)
+            };
+            var status = Solve(solver, refine.Model, callback: null, cancellationToken);
+            if (status is CpSolverStatus.Optimal or CpSolverStatus.Feasible)
+            {
+                var refined = refine.ExtractAssignments(v => solver.BooleanValue(v));
+                long refinedCost = RosterModel.RunCostOf(request, refined);
+                if (refinedCost < best)
+                {
+                    best = refinedCost;
+                    bestAssignments = refined;
+                }
+            }
+        }
+
+        if (found.Fairness.RunCost() is { } bound)
+        {
+            found.Fairness.Model.Add(bound <= best);
+        }
+
+        return bestAssignments;
+    }
+
     /// <summary>한 시도(완화 단계)의 첫 근무표 풀이 결과. 풀이가 멈췄으면 <see cref="Stopped"/>다.</summary>
     private sealed record FirstRoster(CpSolverStatus Status, bool Stopped, RosterModel Feasibility, RosterModel Fairness, CpSolver Solver, int Lookahead, RelaxationStage Stage);
 
@@ -177,7 +227,20 @@ public class CpSatSchedulerEngine
     // 멈췄거나 모델이 실패했으면 그 상태를 담은 결과를 돌려준다.
     private static FirstRoster? FindFirstRoster(ScheduleRequest request, int seed, int workers, CancellationToken cancellationToken)
     {
-        var attempts = RelaxationPlanner.Attempts(request).ToList();
+        // 연속 근무일 늘리기를 쓰는 시도는 그것을 쓰지 않는 앞의 시도가 모두 불가능으로 증명된 뒤에만 푼다(묶음마다 끝까지 풀어 본다).
+        foreach (var segment in RelaxationPlanner.Segments(RelaxationPlanner.Attempts(request)))
+        {
+            if (FindFirstRoster(request, segment, seed, workers, cancellationToken) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static FirstRoster? FindFirstRoster(ScheduleRequest request, List<RelaxationStage> attempts, int seed, int workers, CancellationToken cancellationToken)
+    {
         foreach (var attempt in attempts)
         {
             int lookahead = CpSatSolverSettings.LookaheadDays;
@@ -268,32 +331,101 @@ public class CpSatSchedulerEngine
         CancellationToken cancellationToken,
         double budget = CpSatSolverSettings.ConflictSearchBudget)
     {
-        var built = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: RelaxationPlanner.Loosest(request));
+        var core = ConflictCore(request, RelaxationPlanner.Loosest(request), budget, cancellationToken);
+        if (core is null)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return ["부딪히는 조건을 찾기 전에 멈췄습니다."];
+            }
+
+            // 허락한 완화를 모두 합친 모델에서 좁히지 못했다. 완화 단계마다 따로 찾으면 한 단계만으로도 부딪히는 조건(예: 휴무 상한보다 많은 희망 휴무)은 빨리 나온다.
+            return FindConflictsPerStage(request, cancellationToken)
+                ?? ["부딪히는 조건을 정해진 계산량 안에서 좁히지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."];
+        }
+
+        return core.Count == 0
+            ? ["근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요."]
+            : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. core];
+    }
+
+    // 한 완화 단계의 진단 모델이 불가능이라고 증명되면 부딪히는 조건의 이름들(정렬됨)을, 아니면(계산량을 넘겼거나 멈춤) null을 돌려준다.
+    private static List<string>? ConflictCore(ScheduleRequest request, RelaxationStage stage, double budget, CancellationToken cancellationToken)
+    {
+        var built = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: stage);
         built.Model.AddAssumptions(built.Groups.Keys.ToList());
 
         var solver = new CpSolver
         {
             StringParameters = CpSatSolverSettings.BuildConflictSearch(CpSatSolverSettings.ResolveSeed(request), budget)
         };
-        var status = Solve(solver, built.Model, callback: null, cancellationToken);
-
-        if (status != CpSolverStatus.Infeasible)
+        if (Solve(solver, built.Model, callback: null, cancellationToken) != CpSolverStatus.Infeasible)
         {
-            return cancellationToken.IsCancellationRequested
-                ? ["부딪히는 조건을 찾기 전에 멈췄습니다."]
-                : ["부딪히는 조건을 정해진 계산량 안에서 좁히지 못했습니다. 희망 휴무를 줄이거나 추가 밤 근무자를 늘린 뒤 다시 시도해 주세요."];
+            return null;
         }
 
         var core = solver.SufficientAssumptionsForInfeasibility().ToHashSet();
-        var labels = built.Groups
+        return built.Groups
             .Where(g => core.Contains(g.Key.GetIndex()))
             .Select(g => $"- {g.Value}")
             .Order(StringComparer.Ordinal)
             .ToList();
+    }
 
-        return labels.Count == 0
-            ? ["근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다. 팀별 인원과 역할을 확인해 주세요."]
-            : ["다음 조건을 모두 함께 지킬 수는 없습니다. 이 중 일부(희망 휴무 날짜, 추가 밤 근무자 선택 등)를 조정해 주세요.", .. labels];
+    /// <summary>
+    /// 합집합 모델에서 좁히지 못했을 때 완화 단계마다(<see cref="RelaxationPlanner.DiagnosisStages"/>의 고정된 순서) 짧은 계산량으로 따로 찾는다.
+    /// 같은 조건이 나온 단계는 한 묶음으로 어느 완화를 쓴 경우인지 밝힌다. 한 단계도 증명하지 못하면 null이다.
+    /// 어떤 단계가 부딪힌다고 해서 다른 완화를 쓴 경우도 그렇다는 뜻은 아니므로, 단계마다 이름을 붙이고 증명하지 못한 단계가 있으면 그것도 알린다.
+    /// </summary>
+    internal static List<string>? FindConflictsPerStage(ScheduleRequest request, CancellationToken cancellationToken)
+    {
+        var groups = new List<(List<string> Names, List<string> Core)>();
+        var unproven = new List<string>();
+        foreach (var (name, stage) in RelaxationPlanner.DiagnosisStages(request))
+        {
+            var core = ConflictCore(request, stage, CpSatSolverSettings.StageConflictBudget, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            if (core is null)
+            {
+                unproven.Add(name);
+                continue;
+            }
+
+            var same = groups.FirstOrDefault(g => g.Core.SequenceEqual(core));
+            if (same.Names is not null)
+            {
+                same.Names.Add(name);
+            }
+            else
+            {
+                groups.Add(([name], core));
+            }
+        }
+
+        if (groups.Count == 0)
+        {
+            return null;
+        }
+
+        var lines = new List<string> { "부딪히는 조건을 한 번에 좁히지 못해 완화마다 따로 찾았습니다. 아래 조건은 그 완화를 쓰더라도 함께 지킬 수 없습니다." };
+        foreach (var (names, core) in groups)
+        {
+            lines.Add(core.Count == 0
+                ? $"[{string.Join(", ", names)}] 근무 인원 규칙(매일 팀별 낮·저녁·밤 1명, 월·금 M 1명)만으로도 근무표를 만들 수 없습니다."
+                : $"[{string.Join(", ", names)}] 다음 조건을 모두 함께 지킬 수는 없습니다.");
+            lines.AddRange(core);
+        }
+
+        if (unproven.Count > 0)
+        {
+            lines.Add($"[{string.Join(", ", unproven)}]은(는) 정해진 계산량 안에서 좁히지 못했습니다.");
+        }
+
+        return lines;
     }
 
     /// <summary>보통 단계는 모든 비교 그룹의 차이가 1회 이하인 근무표를 찾으면 멈춘다. 다른 단계는 이 기준으로 멈추지 않는다.</summary>
@@ -445,6 +577,49 @@ internal sealed class RosterModel
 
     public required IReadOnlyList<StaffMemberEntity> StaffList { get; init; }
     public required HashSet<(uint StaffId, int Day)> WantedDays { get; init; }
+
+    /// <summary>연속 근무일을 늘린 모델에서, 직원마다 연속 근무가 4일을 넘는 날(5일째부터)을 세는 변수. 한도를 늘린 직원이 없거나 진단 모드이면 비어 있다.</summary>
+    public List<BoolVar> RunExcess { get; } = [];
+
+    /// <summary>연속 근무일을 늘린 모델에서, 연속 근무가 4일을 넘는 날이 하루라도 있는 직원을 세는 변수.</summary>
+    public List<BoolVar> RunPeople { get; } = [];
+
+    /// <summary>
+    /// 4일을 넘는 연속 근무의 비용: 그런 날의 수가 먼저, 그다음 그런 직원 수(날 수에 직원 수 + 1을 곱해 먼저 본다). 한도를 늘린 직원이 없으면 null이다.
+    /// 근무표로 세는 <see cref="RunCostOf"/>와 같은 값이다.
+    /// </summary>
+    public LinearExpr? RunCost() =>
+        RunPeople.Count == 0 ? null : LinearExpr.Sum(RunExcess) * (RunPeople.Count + 1) + LinearExpr.Sum(RunPeople);
+
+    /// <summary>
+    /// 근무표에서 센 <see cref="RunCost"/>. 한도가 4일인 직원마다 이번 달 날 가운데 그날까지 5일 이상 이어서 근무한 날(전월에서 이어진 일수 포함)의 수와,
+    /// 그런 날이 있는 직원 수를 센다.
+    /// </summary>
+    public static long RunCostOf(ScheduleRequest request, IReadOnlyDictionary<uint, Dictionary<int, string>> assignments)
+    {
+        int days = DateTime.DaysInMonth(request.Year, request.Month);
+        var eligible = request.WorkingStaff.Where(s => s.MaxConsecutiveDays == RelaxationOptions.StandardConsecutiveDays && assignments.ContainsKey(s.Id)).ToList();
+        long excess = 0;
+        long people = 0;
+        foreach (var staff in eligible)
+        {
+            int run = request.Carryover.TryGetValue(staff.Id, out var carry) ? carry.ConsecutiveWorkDaysAtMonthEnd : 0;
+            long mine = 0;
+            for (int day = 1; day <= days; day++)
+            {
+                run = ShiftCodes.IsWorking(assignments[staff.Id].GetValueOrDefault(day, ShiftCodes.Off)) ? run + 1 : 0;
+                if (run > RelaxationOptions.StandardConsecutiveDays)
+                {
+                    mine++;
+                }
+            }
+
+            excess += mine;
+            people += mine > 0 ? 1 : 0;
+        }
+
+        return excess * (eligible.Count + 1) + people;
+    }
 
     public Dictionary<uint, Dictionary<int, string>> ExtractAssignments(Func<BoolVar, bool> isAssigned)
     {
@@ -711,9 +886,10 @@ internal sealed class RosterModel
         var reducedFlags = new List<BoolVar>();
         foreach (var staff in staffList)
         {
-            string label = plan.Shortfall == 0
-                ? $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 이상, 전 직원 고르게)"
-                : $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 = {plan.Basis}일, 휴무 합계가 모자라 줄일 수 있는 한도 안)";
+            // 하한이 휴무 기준 이상이면 기준 이상을 고르게 나눈 범위이고, 기준보다 낮으면 완화로 줄일 수 있는 범위(합집합 모델이 섞인 하한을 가질 수 있다)다.
+            string label = plan.Min >= plan.Basis
+                ? $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 = {plan.Basis}일 이상, 전 직원 고르게)"
+                : $"'{staff.Name}'의 이번 달 휴무 {plan.Min}~{plan.Max}일(토·일 {RosterMath.WeekendDays(request.Year, request.Month)}일 + 1일 = {plan.Basis}일, 완화로 최대 {plan.Basis - plan.Min}일까지 줄일 수 있는 한도 안)";
             var g = Group($"off_range_{staff.Id}", label);
             var offCount = LinearExpr.Sum(Enumerable.Range(1, days).Select(d => x[(staff.Id, d, ShiftCodes.Off)]));
             if (plan.Shortfall > 0 && stage.MaxReducedPeople is not null && !diagnosticMode)
@@ -741,11 +917,32 @@ internal sealed class RosterModel
             request.Carryover.TryGetValue(staff.Id, out var carry);
 
             // 7. 연속 근무: 직원별 최대값까지(전월에서 이어진 날 포함). 길이 max+1인 모든 구간에 휴무가 하루 이상.
-            int maxRun = staff.MaxConsecutiveDays;
-            var gRun = Group($"max_run_{staff.Id}", $"'{staff.Name}'의 연속 근무 최대 {maxRun}일(전월에서 이어진 날 포함)");
+            // 연속 근무일을 늘린 단계는 한도가 4일인 직원의 한도만 늘린다(직원이 더 짧게 정한 한도는 사용자의 뜻이다).
+            int maxRun = RelaxationOptions.ConsecutiveLimit(staff, stage.RelaxRun);
+            bool relaxedRun = maxRun != staff.MaxConsecutiveDays;
+            var gRun = Group($"max_run_{staff.Id}", relaxedRun
+                ? $"'{staff.Name}'의 연속 근무 최대 {maxRun}일(연속 근무일 늘리기를 쓴 한도, 전월에서 이어진 날 포함)"
+                : $"'{staff.Name}'의 연속 근무 최대 {maxRun}일(전월에서 이어진 날 포함)");
             for (int d = 1; d + maxRun <= horizon; d++)
             {
                 Add(LinearExpr.Sum(Enumerable.Range(d, maxRun + 1).Select(day => Work(staff.Id, day))) <= maxRun, gRun);
+            }
+
+            if (relaxedRun)
+            {
+                int standard = RelaxationOptions.StandardConsecutiveDays;
+
+                // 미리 보는 날은 다음 달이고 다음 달에는 늘린 한도가 없다. 월말에 이어진 연속 근무까지 합쳐 4일 한도를 미리 보는 날에 적용한다
+                // (이번 달의 긴 연속 근무가 실제 일수로 다음 달 이월이 되어, 다음 달 첫날부터 휴무가 와야 하기 때문이다).
+                for (int end = days + 1; end <= horizon; end++)
+                {
+                    Add(LinearExpr.Sum(Enumerable.Range(end - standard, standard + 1).Select(day => Work(staff.Id, day))) <= standard, gRun);
+                }
+
+                if (!diagnosticMode)
+                {
+                    AddRunCost(built, model, staff.Id, days, carry?.ConsecutiveWorkDaysAtMonthEnd ?? 0, Work);
+                }
             }
 
             if (carry is { ConsecutiveWorkDaysAtMonthEnd: > 0 })
@@ -837,6 +1034,38 @@ internal sealed class RosterModel
         }
 
         return built;
+    }
+
+    /// <summary>
+    /// 한도를 늘린 직원의 4일을 넘는 연속 근무 비용 변수를 만든다. over[d]는 d일까지 5일 연속 근무(전월에서 이어진 날 포함)이면 켜지고
+    /// (아래로만 묶으므로 최소화하면 정확히 센다), person은 그런 날이 하루라도 있으면 켜진다. 규칙이 아니라 비용이므로 풀이가 목적으로 쓸 때만 영향이 있다.
+    /// </summary>
+    private static void AddRunCost(RosterModel built, CpModel model, uint staffId, int days, int carriedDays, Func<uint, int, LinearExpr> work)
+    {
+        int window = RelaxationOptions.StandardConsecutiveDays + 1;
+        var person = model.NewBoolVar($"run_person_{staffId}");
+        built.RunPeople.Add(person);
+        for (int d = 1; d <= days; d++)
+        {
+            var terms = new List<LinearExpr>();
+            int carried = 0;
+            for (int day = d - window + 1; day <= d; day++)
+            {
+                if (day >= 1)
+                {
+                    terms.Add(work(staffId, day));
+                }
+                else if (1 - day <= carriedDays)
+                {
+                    carried++;
+                }
+            }
+
+            var over = model.NewBoolVar($"run_over_{staffId}_{d}");
+            model.Add(over >= LinearExpr.Sum(terms) + carried - RelaxationOptions.StandardConsecutiveDays);
+            model.Add(person >= over);
+            built.RunExcess.Add(over);
+        }
     }
 
     /// <summary>

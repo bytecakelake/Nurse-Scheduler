@@ -488,7 +488,8 @@ public static class RosterValidator
                 AddNightGapWarnings(warnings, staff, dayMap, daysInMonth, staffCarry);
             }
 
-            // Rule: Max 4 consecutive working days (including carryover)
+            // Rule: Max 4 consecutive working days (including carryover). 연속 근무일 늘리기로 만든 근무표는 기록한 일수까지 허용한다.
+            int allowedRun = rules == RosterRuleSet.Current && relaxation is not null ? relaxation.AllowedRun(staff) : staff.MaxConsecutiveDays;
             int currentConsecutiveWork = staffCarry?.ConsecutiveWorkDaysAtMonthEnd ?? 0;
             for (int day = 1; day <= daysInMonth; day++)
             {
@@ -496,7 +497,7 @@ public static class RosterValidator
                 if (ShiftCodes.IsWorking(shift))
                 {
                     currentConsecutiveWork++;
-                    if (currentConsecutiveWork > staff.MaxConsecutiveDays)
+                    if (currentConsecutiveWork > allowedRun)
                     {
                         warnings.Add(new ValidationWarning
                         {
@@ -504,7 +505,7 @@ public static class RosterValidator
                             StaffName = staff.Name,
                             Day = day,
                             RuleName = "최대 연속 근무일",
-                            Message = $"'{staff.Name}'에게 {day}일까지 {currentConsecutiveWork}일 연속 근무가 배정되었습니다(최대 {staff.MaxConsecutiveDays}일).",
+                            Message = $"'{staff.Name}'에게 {day}일까지 {currentConsecutiveWork}일 연속 근무가 배정되었습니다(최대 {allowedRun}일).",
                             IsHardViolation = true
                         });
                     }

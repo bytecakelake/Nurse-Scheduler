@@ -39,7 +39,7 @@ public static class InfeasibilityDiagnostics
             var members = staff.Where(s => s.TeamId == team.Id).ToList();
 
             // 1~3. 팀 인원, 역할 구성, 근무 용량
-            foreach (var issue in StaffingIssues(team, teams, members, days, minOff, maxOff))
+            foreach (var issue in StaffingIssues(team, teams, members, days, minOff, maxOff, request.Options.Relaxation.Allowed))
             {
                 issues.Add(issue.Text);
             }
@@ -180,11 +180,12 @@ public static class InfeasibilityDiagnostics
         var staff = request.WorkingStaff;
         var teams = request.MonthTeams;
         var (minOff, maxOff) = RelaxationPlanner.OffDayBounds(request);
-        return [.. teams.SelectMany(team => StaffingIssues(team, teams, staff.Where(s => s.TeamId == team.Id).ToList(), days, minOff, maxOff))];
+        return [.. teams.SelectMany(team => StaffingIssues(team, teams, staff.Where(s => s.TeamId == team.Id).ToList(), days, minOff, maxOff, request.Options.Relaxation.Allowed))];
     }
 
     // 팀 인원이 3명 미만이면 다른 점검은 의미가 없으므로 그것 하나만 돌려준다.
-    private static List<TeamStaffingIssue> StaffingIssues(TeamEntity team, IReadOnlyList<TeamEntity> teams, List<StaffMemberEntity> members, int days, int minOff, int maxOff)
+    // relaxRun은 연속 근무일 늘리기를 허락했는지다: 허락했으면 한도가 4일인 직원은 30일로 세어 필요조건만 점검한다.
+    private static List<TeamStaffingIssue> StaffingIssues(TeamEntity team, IReadOnlyList<TeamEntity> teams, List<StaffMemberEntity> members, int days, int minOff, int maxOff, bool relaxRun)
     {
         string teamName = TeamRoster.Label(team, teams);
         var found = new List<TeamStaffingIssue>();
@@ -208,7 +209,7 @@ public static class InfeasibilityDiagnostics
 
         // 3. 팀 근무 용량: 휴무를 전 직원에게 고르게 나누면 1인당 근무 상한이 정해진다.
         int needed = 3 * days;
-        int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, s.MaxConsecutiveDays)));
+        int capacity = members.Sum(s => Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, RelaxationOptions.ConsecutiveLimit(s, relaxRun))));
         if (capacity < needed)
         {
             found.Add(new TeamStaffingIssue(team.Id, "근무 인원 부족",

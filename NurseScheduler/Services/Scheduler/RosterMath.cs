@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NurseScheduler.Models;
 
@@ -63,6 +64,22 @@ public static class RosterMath
         bool achievable = deviation > 0 && shortfall <= n * deviation;
         int minPeople = deviation > 0 ? (shortfall + deviation - 1) / deviation : int.MaxValue;
         return new OffDayPlan(basis, basis - deviation, basis, shortfall, achievable, minPeople);
+    }
+
+    /// <summary>
+    /// 한 달 근무표에서 가장 긴 연속 근무일 수. 첫 연속 근무는 전월 말에서 이어진 <paramref name="carriedDays"/>일을 합쳐 센다. 빠진 날은 휴무로 본다.
+    /// </summary>
+    public static int LongestWorkRun(IReadOnlyDictionary<int, string> days, int daysInMonth, int carriedDays = 0)
+    {
+        int longest = 0;
+        int run = carriedDays;
+        for (int day = 1; day <= daysInMonth; day++)
+        {
+            run = ShiftCodes.IsWorking(days.GetValueOrDefault(day, ShiftCodes.Off)) ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        return longest;
     }
 
     /// <summary>모든 직원이 한 달에 할 수 있는 밤 근무(N)의 상한(이번 달 날짜만 센다).</summary>

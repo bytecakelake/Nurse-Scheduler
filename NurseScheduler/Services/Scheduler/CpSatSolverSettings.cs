@@ -42,6 +42,14 @@ public static class CpSatSolverSettings
     public const double LookaheadBudget = 10.0;
 
     /// <summary>
+    /// 연속 근무일을 늘린 근무표에서 4일을 넘는 연속 근무를 가장 적게 하는 근무표를 찾는 계산량(결정적 시간). 다 쓰면 그때까지 찾은 것을 쓴다.
+    /// </summary>
+    public const double RunRefineBudget = 10.0;
+
+    /// <summary>합집합 모델에서 좁히지 못했을 때 완화 단계마다 부딪히는 조건을 찾는 계산량(결정적 시간).</summary>
+    public const double StageConflictBudget = 5.0;
+
+    /// <summary>
     /// 첫 근무표를 찾은 뒤 공정성을 다듬는 단계의 계산량(결정적 시간). 첫 근무표를 찾는 단계에는 한도가 없다.
     /// </summary>
     public static double FairnessBudget(FairnessEffort effort) => effort switch

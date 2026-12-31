@@ -200,8 +200,9 @@ public class RelaxationSettingsTests : IDisposable
     [Fact]
     public void RelaxationOrder_PutsTheChosenFirstAndKeepsTheRestInTheDefaultOrder()
     {
-        Assert.Equal([RelaxationKind.OffDayDeviation, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.OffDayDeviation));
-        Assert.Equal([RelaxationKind.MidRemoval, RelaxationKind.OffDayDeviation], RelaxationOrder.From(RelaxationKind.MidRemoval));
+        Assert.Equal([RelaxationKind.OffDayDeviation, RelaxationKind.ConsecutiveDays, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.OffDayDeviation));
+        Assert.Equal([RelaxationKind.MidRemoval, RelaxationKind.OffDayDeviation, RelaxationKind.ConsecutiveDays], RelaxationOrder.From(RelaxationKind.MidRemoval));
+        Assert.Equal([RelaxationKind.ConsecutiveDays, RelaxationKind.OffDayDeviation, RelaxationKind.MidRemoval], RelaxationOrder.From(RelaxationKind.ConsecutiveDays));
     }
 
     // 설정 화면의 고르는 칸
@@ -214,11 +215,15 @@ public class RelaxationSettingsTests : IDisposable
         Assert.Equal((0, 0, 0), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
 
         page.RelaxationModeIndex = 1;
-        page.RelaxFirstIndex = 1;
+        page.RelaxFirstIndex = 2;
         page.RelaxLimitIndex = 2;
 
         Assert.Equal((RelaxationMode.Auto, RelaxationKind.MidRemoval, 3), (vm.RelaxationMode, vm.RelaxFirst, vm.RelaxOffDayLimit));
-        Assert.Equal((1, 1, 2), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
+        Assert.Equal((1, 2, 2), (page.RelaxationModeIndex, page.RelaxFirstIndex, page.RelaxLimitIndex));
+
+        page.RelaxFirstIndex = 1;
+        Assert.Equal(RelaxationKind.ConsecutiveDays, vm.RelaxFirst);
+        Assert.Equal("run", _db.GetSettings()[AppSettings.RelaxFirstName]);
 
         page.ResetCommand.Execute(null);
 

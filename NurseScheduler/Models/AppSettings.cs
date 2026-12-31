@@ -92,7 +92,7 @@ public sealed record AppSettings
             FixedSeed = ParseInt(Get(FixedSeedName)),
             FairnessBudget = ParseDouble(Get(FairnessBudgetName)) is double budget && IsValid(new GenerationOptions { FairnessBudget = budget }) ? budget : null,
             RelaxationMode = Get(RelaxationModeName) == "auto" ? RelaxationMode.Auto : RelaxationMode.DialogOnly,
-            RelaxFirst = Get(RelaxFirstName) == "mid" ? RelaxationKind.MidRemoval : RelaxationKind.OffDayDeviation,
+            RelaxFirst = Get(RelaxFirstName) switch { "mid" => RelaxationKind.MidRemoval, "run" => RelaxationKind.ConsecutiveDays, _ => RelaxationKind.OffDayDeviation },
             RelaxOffDayLimit = ParseInt(Get(RelaxOffDayLimitName)) is int limit && limit is >= RelaxationOptions.MinOffDayLimit and <= RelaxationOptions.MaxOffDayLimit
                 ? limit
                 : RelaxationOptions.MinOffDayLimit,
@@ -137,7 +137,7 @@ public sealed record AppSettings
         FixedSeedName => FixedSeed?.ToString(CultureInfo.InvariantCulture),
         FairnessBudgetName => FairnessBudget?.ToString("R", CultureInfo.InvariantCulture),
         RelaxationModeName => RelaxationMode == RelaxationMode.Auto ? "auto" : null,
-        RelaxFirstName => RelaxFirst == RelaxationKind.MidRemoval ? "mid" : null,
+        RelaxFirstName => RelaxFirst switch { RelaxationKind.MidRemoval => "mid", RelaxationKind.ConsecutiveDays => "run", _ => null },
         RelaxOffDayLimitName => RelaxOffDayLimit == RelaxationOptions.MinOffDayLimit ? null : RelaxOffDayLimit.ToString(CultureInfo.InvariantCulture),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "알 수 없는 설정입니다."),
     };

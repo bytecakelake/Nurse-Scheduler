@@ -12,8 +12,19 @@ namespace NurseScheduler.ViewModels.Errors;
 /// </summary>
 public static class RelaxationTexts
 {
-    /// <summary>쓴 완화의 내용: 휴무가 줄어든 직원과 일수, M을 없앴는지. 완화가 없으면 빈 글이다.</summary>
-    public static string Summary(int month, RosterRelaxation relaxation, Func<uint, string> nameOf)
+    /// <summary>쓴 완화의 내용: 휴무가 줄어든 직원과 일수, M을 없앴는지, 5일 이상 연속 근무하는 직원과 가장 긴 연속 근무일. 완화가 없으면 빈 글이다.</summary>
+    public static string Summary(int month, RosterRelaxation relaxation, Func<uint, string> nameOf) =>
+        string.Join(", ", OffDayParts(month, relaxation, nameOf).Concat(RunParts(relaxation, nameOf)));
+
+    /// <summary>쓴 휴무 기준 완화의 내용(휴무가 줄어든 직원, M을 없앴는지)만. 없으면 빈 글이다.</summary>
+    public static string OffDaySummary(int month, RosterRelaxation relaxation, Func<uint, string> nameOf) =>
+        string.Join(", ", OffDayParts(month, relaxation, nameOf));
+
+    /// <summary>쓴 연속 근무일 늘리기의 내용(5일 이상 연속 근무하는 직원과 가장 긴 연속 근무일)만. 없으면 빈 글이다.</summary>
+    public static string RunSummary(RosterRelaxation relaxation, Func<uint, string> nameOf) =>
+        string.Join(", ", RunParts(relaxation, nameOf));
+
+    private static List<string> OffDayParts(int month, RosterRelaxation relaxation, Func<uint, string> nameOf)
     {
         var parts = new List<string>();
         foreach (var (id, days) in relaxation.OffDayReductions.OrderBy(pair => pair.Key))
@@ -26,19 +37,28 @@ public static class RelaxationTexts
             parts.Add($"{month}월 M 근무 없앰");
         }
 
-        return string.Join(", ", parts);
+        return parts;
     }
+
+    private static List<string> RunParts(RosterRelaxation relaxation, Func<uint, string> nameOf) =>
+        [.. relaxation.RunLengths.OrderBy(pair => pair.Key).Select(pair => $"'{nameOf(pair.Key)}' {pair.Value}일 연속 근무")];
 
     /// <summary>저장 안내에 덧붙이는 말(앞에 쉼표나 마침표는 붙이지 않는다). 완화가 없으면 빈 글이다.</summary>
     public static string SaveNote(int year, int month, RosterRelaxation relaxation, Func<uint, string> nameOf)
     {
-        if (relaxation.IsNone)
+        var sentences = new List<string>();
+        if (relaxation.HasOffDayRelaxation)
         {
-            return string.Empty;
+            int weekends = RosterMath.WeekendDays(year, month);
+            sentences.Add($"휴무 기준(토·일 {weekends}일 + 1일 = {weekends + 1}일)을 완화했습니다: {string.Join(", ", OffDayParts(month, relaxation, nameOf))}");
         }
 
-        int weekends = RosterMath.WeekendDays(year, month);
-        return $"휴무 기준(토·일 {weekends}일 + 1일 = {weekends + 1}일)을 완화했습니다: {Summary(month, relaxation, nameOf)}";
+        if (relaxation.RunLengths.Count > 0)
+        {
+            sentences.Add($"연속 근무 한도({RelaxationOptions.StandardConsecutiveDays}일)를 늘렸습니다: {string.Join(", ", RunParts(relaxation, nameOf))}");
+        }
+
+        return string.Join(". ", sentences);
     }
 
     /// <summary>
@@ -57,26 +77,58 @@ public static class RelaxationTexts
         int people = request.WorkingStaff.Count;
         int limit = Math.Clamp(request.Options.Relaxation.OffDayLimit, RelaxationOptions.MinOffDayLimit, RelaxationOptions.MaxOffDayLimit);
         int mids = RosterMath.MidShiftDays(request.Year, request.Month);
-        string Name(RelaxationStage stage) => stage switch
+        string Name(RelaxationStage stage)
         {
-            { RemoveMid: true, OffDayDeviation: > 0 } => "휴무 줄이기와 M 없애기를 함께",
-            { RemoveMid: true } => $"M 없애기(월·금 M {mids}회)",
-            _ => $"휴무 줄이기(한 사람당 최대 {limit}일)",
-        };
+            var parts = new List<string>();
+            if (stage.OffDayDeviation > 0)
+            {
+                parts.Add($"휴무 줄이기(한 사람당 최대 {limit}일)");
+            }
 
-        return $"{request.Month}월은 휴무가 {plan.Shortfall}일 모자라(휴무 기준 {plan.Basis}일 × {people}명) 휴무 기준을 완화해 만듭니다. " +
-               $"완화 없이는 만들 수 없어 다음 순서로 시도하고, 앞의 것으로 되면 뒤의 것은 쓰지 않습니다: {string.Join(" → ", stages.Select(Name))}";
-    }
+            if (stage.RemoveMid)
+            {
+                parts.Add($"M 없애기(월·금 M {mids}회)");
+            }
 
-    /// <summary>불러온 근무표가 휴무 기준을 완화한 것으로 설명되어 그렇게 기록했다는 불러오기 안내. 완화가 없으면 빈 글이다.</summary>
-    public static string ImportNote(int year, int month, RosterRelaxation relaxation, Func<uint, string> nameOf)
-    {
-        if (relaxation.IsNone)
-        {
-            return string.Empty;
+            if (stage.RelaxRun)
+            {
+                parts.Add("연속 근무일 늘리기");
+            }
+
+            return string.Join("와 ", parts);
         }
 
-        int weekends = RosterMath.WeekendDays(year, month);
-        return $"휴무가 모자란 달이라 휴무 기준(토·일 {weekends}일 + 1일 = {weekends + 1}일)을 완화한 근무표로 보고 기록했습니다: {Summary(month, relaxation, nameOf)}";
+        string runNote = stages.Any(stage => stage.RelaxRun) ? " 연속 근무일 늘리기가 든 것은 그것이 없는 앞의 시도가 모두 불가능으로 증명된 뒤에만 씁니다." : string.Empty;
+        return $"{request.Month}월은 휴무가 {plan.Shortfall}일 모자라(휴무 기준 {plan.Basis}일 × {people}명) 휴무 기준을 완화해 만듭니다. " +
+               "완화 없이는 만들 수 없어 다음 순서로 시도합니다. 앞의 것으로 다음 달 1~5일까지 이어 갈 수 있으면 뒤의 것은 쓰지 않고, " +
+               $"다음 달을 이어 가는 것이 덜 많은 완화보다 앞서므로 앞의 것이 이어 가지 못하면 뒤의 것을 쓸 수 있습니다.{runNote} {string.Join(" → ", stages.Select(Name))}";
+    }
+
+    /// <summary>
+    /// 생성하기 대화상자가 시작 전에 알리는 말: 연속 근무일 늘리기를 허락했다는 것. 규칙을 모두 지키는 근무표가 없다고 증명될 때만 쓴다.
+    /// 완화를 허락하지 않았으면 빈 글이다.
+    /// </summary>
+    public static string RunPreview(ScheduleRequest request) =>
+        request.Options.Relaxation.Allowed
+            ? $"규칙을 모두 지키는 근무표가 없다고 증명되면 연속 근무 한도({RelaxationOptions.StandardConsecutiveDays}일)를 {RelaxationOptions.RelaxedConsecutiveDays}일까지 늘려 다시 시도합니다. " +
+              $"한도를 {RelaxationOptions.StandardConsecutiveDays}일보다 짧게 정한 직원은 늘리지 않고, 5일 이상 연속 근무는 가장 적게 합니다."
+            : string.Empty;
+
+    /// <summary>불러온 근무표가 완화한 것으로 설명되어 그렇게 기록했다는 불러오기 안내. 완화가 없으면 빈 글이다.</summary>
+    public static string ImportNote(int year, int month, RosterRelaxation relaxation, Func<uint, string> nameOf)
+    {
+        var sentences = new List<string>();
+        if (relaxation.HasOffDayRelaxation)
+        {
+            int weekends = RosterMath.WeekendDays(year, month);
+            sentences.Add($"휴무가 모자란 달이라 휴무 기준(토·일 {weekends}일 + 1일 = {weekends + 1}일)을 완화한 근무표로 보고 기록했습니다: {string.Join(", ", OffDayParts(month, relaxation, nameOf))}");
+        }
+
+        if (relaxation.RunLengths.Count > 0)
+        {
+            sentences.Add($"연속 근무 한도({RelaxationOptions.StandardConsecutiveDays}일)를 늘린 근무표로 보고 기록했습니다: {string.Join(", ", RunParts(relaxation, nameOf))}");
+        }
+
+        return string.Join(". ", sentences);
     }
 }

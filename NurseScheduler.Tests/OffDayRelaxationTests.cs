@@ -125,11 +125,14 @@ public class OffDayRelaxationTests
     // ---- 시도 순서 ----
 
     [Fact]
-    public void Planner_NoShortfall_OnlyTriesWithoutRelaxation_EvenWhenAllowed()
+    public void Planner_NoShortfall_OnlyTriesWithoutRelaxation_AndTheConsecutiveRelaxationWhenAllowed()
     {
+        // 휴무 합계가 모자라지 않은 달에는 휴무 줄이기와 M 없애기가 없고, 허락했으면 연속 근무일 늘리기가 완화 없음 뒤에 하나 더 있다.
+        Assert.Equal([RelaxationStage.None], RelaxationPlanner.FeasibleStages(Request(TwoTeams(5))));
         var request = Request(TwoTeams(5), allowed: true);
-        Assert.Equal([RelaxationStage.None], RelaxationPlanner.FeasibleStages(request));
-        Assert.Equal([RelaxationStage.None], RelaxationPlanner.Attempts(request).ToList());
+        var expected = new[] { RelaxationStage.None, new RelaxationStage(false, 0, RelaxRun: true) };
+        Assert.Equal(expected, RelaxationPlanner.FeasibleStages(request));
+        Assert.Equal(expected, RelaxationPlanner.Attempts(request).ToList());
     }
 
     [Fact]
@@ -142,11 +145,22 @@ public class OffDayRelaxationTests
     [Fact]
     public void Planner_FollowsTheFirstRelaxationSetting_AndSkipsTheCombinationOnceOneAlreadyFixesIt()
     {
+        // 우선순위는 먼저 쓸 완화 다음 기본 순서(휴무 줄이기, 연속 근무일 늘리기, M 없애기)다. 한 개씩, 두 개씩 묶는 순서로 시도한다.
+        // 연속 근무일 늘리기만으로는 합계를 메우지 못하고, 둘 다 쓰는 단계는 M 없애기만으로 메워지므로 없다.
         var deviationFirst = RelaxationPlanner.FeasibleStages(Request(OneTeam(), allowed: true, first: RelaxationKind.OffDayDeviation));
-        Assert.Equal([new RelaxationStage(false, 1), new RelaxationStage(true, 0)], deviationFirst);
+        Assert.Equal(
+            [new RelaxationStage(false, 1), new RelaxationStage(true, 0), new RelaxationStage(false, 1, RelaxRun: true), new RelaxationStage(true, 0, RelaxRun: true)],
+            deviationFirst);
 
         var midFirst = RelaxationPlanner.FeasibleStages(Request(OneTeam(), allowed: true, first: RelaxationKind.MidRemoval));
-        Assert.Equal([new RelaxationStage(true, 0), new RelaxationStage(false, 1)], midFirst);
+        Assert.Equal(
+            [new RelaxationStage(true, 0), new RelaxationStage(false, 1), new RelaxationStage(true, 0, RelaxRun: true), new RelaxationStage(false, 1, RelaxRun: true)],
+            midFirst);
+
+        var runFirst = RelaxationPlanner.FeasibleStages(Request(OneTeam(), allowed: true, first: RelaxationKind.ConsecutiveDays));
+        Assert.Equal(
+            [new RelaxationStage(false, 1), new RelaxationStage(true, 0), new RelaxationStage(false, 1, RelaxRun: true), new RelaxationStage(true, 0, RelaxRun: true)],
+            runFirst);
     }
 
     [Fact]
@@ -154,10 +168,10 @@ public class OffDayRelaxationTests
     {
         // 두 팀 8명(한 팀 4명) 2월: 휴무 합계 48일, 기준 합 72일 → 24일 모자란다. 한도 2일이면 휴무 줄이기만으로는 16일, M 없애기만으로는 한도가 0이라 메우지 못하고(56일 < 72일), 둘을 함께 쓰면 메운다.
         var request = Request(TwoTeams(4), month: 2, allowed: true, limit: 2);
-        Assert.Equal([new RelaxationStage(true, 2)], RelaxationPlanner.FeasibleStages(request));
+        Assert.Equal([new RelaxationStage(true, 2), new RelaxationStage(true, 2, RelaxRun: true)], RelaxationPlanner.FeasibleStages(request));
 
         // M을 없애도 16일이 모자라고 한 사람이 2일씩 줄이면 8명 모두가 줄어야 한다.
-        Assert.Equal([new RelaxationStage(true, 2, 8)], RelaxationPlanner.Attempts(request).ToList());
+        Assert.Equal([new RelaxationStage(true, 2, 8), new RelaxationStage(true, 2, 8, RelaxRun: true)], RelaxationPlanner.Attempts(request).ToList());
     }
 
     [Fact]
@@ -166,8 +180,12 @@ public class OffDayRelaxationTests
         var attempts = RelaxationPlanner.Attempts(Request(OneTeam(), allowed: true, limit: 2)).ToList();
 
         // 2일 모자란다. 줄임 상한 1일: 2명이 1일씩. 상한 2일: 가장 큰 줄임이 2일이려면 1명뿐이다. 그 뒤가 M 없애기다.
+        // 연속 근무일 늘리기가 든 시도는 그 뒤에 같은 순서로 이어진다.
         Assert.Equal(
-            [new RelaxationStage(false, 1, 2), new RelaxationStage(false, 2, 1), new RelaxationStage(true, 0)],
+            [
+                new RelaxationStage(false, 1, 2), new RelaxationStage(false, 2, 1), new RelaxationStage(true, 0),
+                new RelaxationStage(false, 1, 2, RelaxRun: true), new RelaxationStage(false, 2, 1, RelaxRun: true), new RelaxationStage(true, 0, RelaxRun: true),
+            ],
             attempts);
     }
 
@@ -175,7 +193,7 @@ public class OffDayRelaxationTests
     public void Planner_WithLimitThree_NeverTriesACutLargerThanTheShortfall()
     {
         // 모자람이 2일이면 한 사람이 3일을 줄일 일이 없으므로 줄임 상한 3의 시도는 없다.
-        var attempts = RelaxationPlanner.Attempts(Request(OneTeam(), allowed: true, limit: 3)).Where(a => a is { RemoveMid: false }).ToList();
+        var attempts = RelaxationPlanner.Attempts(Request(OneTeam(), allowed: true, limit: 3)).Where(a => a is { RemoveMid: false, RelaxRun: false }).ToList();
         Assert.Equal([new RelaxationStage(false, 1, 2), new RelaxationStage(false, 2, 1)], attempts);
     }
 
