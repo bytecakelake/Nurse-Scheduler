@@ -6,6 +6,13 @@ using NurseScheduler.Services.Logging;
 
 const int perWriter = 4000;
 const int fileCap = 10_000;
+if (args.Length == 4 && args[0] == "blocked-writer")
+{
+    using var log = new DiagnosticLog(args[1]);
+    log.Info("probe.blocked");
+    return log.Flush(TimeSpan.FromSeconds(10)) ? 0 : 3;
+}
+
 if (args.Length == 4 && args[0] == "writer")
 {
     var (folder, writer) = (args[1], args[2]);
@@ -23,6 +30,7 @@ if (args.Length == 4 && args[0] == "writer")
     return 0;
 }
 
+await RunWhileLockIsHeld();
 await Run(totalCap: 10_000_000, retainAll: true);
 await Run(totalCap: 30_000, retainAll: false);
 return 0;
@@ -77,12 +85,39 @@ static async Task Run(int totalCap, bool retainAll)
     }
 }
 
-static Process Start(string folder, string writer, int cap)
+static async Task RunWhileLockIsHeld()
+{
+    var dir = Directory.CreateTempSubdirectory("nurse-log-lock-probe-");
+    try
+    {
+        using var held = new FileStream(Path.Combine(dir.FullName, "diagnostic.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None);
+        using var child = Start(dir.FullName, "a", 0, mode: "blocked-writer");
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await child.WaitForExitAsync(deadline.Token);
+            if (child.ExitCode != 0 || dir.GetFiles("*.log").Length != 0)
+                throw new InvalidOperationException("A second process did not honor the folder lock.");
+        }
+        finally
+        {
+            Stop(child);
+        }
+        Console.WriteLine("PASS: a separate process honors the held folder lock.");
+    }
+    finally
+    {
+        dir.Delete(recursive: true);
+    }
+}
+
+static Process Start(string folder, string writer, int cap, string mode = "writer")
 {
     var launch = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
     if (Path.GetFileNameWithoutExtension(launch.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         launch.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "NurseScheduler.DiagnosticLogProbe.dll"));
-    foreach (string arg in new[] { "writer", folder, writer, cap.ToString(CultureInfo.InvariantCulture) })
+    foreach (string arg in new[] { mode, folder, writer, cap.ToString(CultureInfo.InvariantCulture) })
         launch.ArgumentList.Add(arg);
     return Process.Start(launch) ?? throw new InvalidOperationException("The log writer did not start.");
 }
