@@ -205,6 +205,40 @@ public class CapacityAdviceRelaxationTests
     }
 
     [Fact]
+    public void TooFewStaffToGiveAnyoneAnOffDay_TextsDoNotContradictThemselves_AndNoDoNothingAdviceIsAttached()
+    {
+        // 5월 한 팀 3명: 근무가 직원의 모든 날보다 많아 휴무 합계가 음수다. 막는 판단은 그대로이고 문장과 권고만 앞뒤가 맞아야 한다.
+        var request = Request(5, 3, 0, 4, allowed: false, limit: 1);
+        request.Teams = [request.Teams[0]];
+        var issues = InfeasibilityDiagnostics.PreValidateDetailed(request).Issues;
+
+        var over = issues.Where(i => i.Text.StartsWith("[희망 휴무 초과]")).ToList();
+        Assert.NotEmpty(over);
+        Assert.All(over, i =>
+        {
+            Assert.Contains("인원이 모자라 누구에게도 휴무를 줄 수 없습니다", i.Text);
+            Assert.DoesNotContain("최대 0일", i.Text);
+            Assert.Empty(i.Advice); // "0일 중 0일을 지우세요"는 아무것도 바꾸지 않는다
+        });
+        var basis = Assert.Single(issues, i => i.Text.StartsWith("[휴무 기준 미달]"));
+        Assert.Contains("휴무를 하루도 줄 수 없는데", basis.Text);
+        Assert.DoesNotContain("합쳐 0일뿐", basis.Text);
+        Assert.DoesNotContain("(부족", basis.Text);
+        Assert.DoesNotMatch("-[0-9]", basis.Text);
+    }
+
+    [Fact]
+    public void WhenSomeOffDaysExist_TheOverMaxAndBasisTextsKeepTheirNumbers()
+    {
+        var request = Request(6, 4, 4, 4, allowed: false, limit: 1);
+        request.WantedRequests = [.. Enumerable.Range(1, 14).Select(d => new WantedOffEntity { StaffMemberId = 2, Year = 2026, Month = 6, Day = d })];
+        var over = Assert.Single(InfeasibilityDiagnostics.PreValidateDetailed(request).Issues, i => i.Text.StartsWith("[희망 휴무 초과]"));
+
+        Assert.Contains("한 사람당 최대", over.Text);
+        Assert.Single(over.Advice);
+    }
+
+    [Fact]
     public void Allowed_TheAdviceNoLongerAsksToTurnItOn_AndHiringUsesTheRelaxedCapacity()
     {
         var issue = Capacity(Request(6, 4, 4, 2, allowed: true, limit: 1))!;

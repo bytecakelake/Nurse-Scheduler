@@ -141,8 +141,11 @@ public static class InfeasibilityDiagnostics
             // 6. 희망 휴무가 월 휴무 상한보다 많다
             if (wanted.Count > maxOff)
             {
-                Add($"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 휴무를 전 직원에게 고르게 나누면 한 사람당 최대 {PreValidateAdvisor.Shown(maxOff)}일입니다.",
-                    Advise(() => PreValidateAdvisor.WantedOverMax(s, wanted.Count, maxOff)));
+                // 직원이 너무 적어 계산식이 음수가 되면 누구에게도 휴무를 줄 수 없다. 이때는 희망 휴무를 지워도 소용없으므로 권고를 붙이지 않는다.
+                Add(maxOff < 0
+                        ? $"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 인원이 모자라 누구에게도 휴무를 줄 수 없습니다."
+                        : $"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 휴무를 전 직원에게 고르게 나누면 한 사람당 최대 {maxOff}일입니다.",
+                    maxOff < 0 ? null : Advise(() => PreValidateAdvisor.WantedOverMax(s, wanted.Count, maxOff)));
             }
 
             // 7. 전월 마지막 날 밤 근무 뒤 1일 희망 휴무
@@ -185,8 +188,8 @@ public static class InfeasibilityDiagnostics
         int needed = RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount);
         int total = staffCount * days - needed;
         int shortfall = staffCount * basis - total;
-        string facts = $"{request.Month}월은 매일 {teamCount * 3}명(월·금은 M 1명 더)이 일해야 해서 {staffCount}명이 한 달 근무 {needed}회를 나누면 휴무가 모두 합쳐 {PreValidateAdvisor.Shown(total)}일뿐인데, " +
-                       $"휴무 기준은 한 사람당 {basis}일(토·일 {weekends}일 + 1일)이라 {staffCount * basis}일이 필요합니다(부족 {shortfall}일).";
+        string facts = $"{request.Month}월은 매일 {teamCount * 3}명(월·금은 M 1명 더)이 일해야 해서 {staffCount}명이 한 달 근무 {needed}회를 나누면 {(total < 0 ? "휴무를 하루도 줄 수 없는데" : $"휴무가 모두 합쳐 {total}일뿐인데")}, " +
+                       $"휴무 기준은 한 사람당 {basis}일(토·일 {weekends}일 + 1일)이라 {staffCount * basis}일이 필요합니다{(total < 0 ? string.Empty : $"(부족 {shortfall}일)")}.";
         var advice = PreValidateAdvisor.Run(withAdvice, () => PreValidateAdvisor.OffDayBasis(request, staffCount, basis, shortfall)) ?? [];
         var options = request.Options.Relaxation;
         if (!options.Allowed)
