@@ -5,6 +5,7 @@ using NurseScheduler.Services.Errors;
 using NurseScheduler.Services.Logging;
 using NurseScheduler.Services.Scheduler;
 using NurseScheduler.ViewModels.Errors;
+using SQLite.Framework.Exceptions;
 
 namespace NurseScheduler.Cli;
 
@@ -17,12 +18,29 @@ internal static class GenerateCommand
 {
     public static int Run(CliContext c, CliArgs args)
     {
-        var term = c.Term;
         if (!CliArgs.TryParseMonth(args.Positionals[0], out int year, out int month))
         {
-            term.Notice(CliArgs.MonthError(args.Positionals[0]));
+            c.Term.Notice(CliArgs.MonthError(args.Positionals[0]));
             return ExitCode.Usage;
         }
+
+        // 저장소를 읽지 못하면(다른 프로그램이 잠근 경우 등) 앱과 같은 오류로 알린다. 읽기 실패는 저장 전에만 나므로 아무것도 바꾸지 않았다.
+        // 저장 트랜잭션 안의 실패는 RosterIo.Save가 저장 실패로 알린다.
+        var during = StorageErrors.ReadFailedWhile.StartingGeneration;
+        try
+        {
+            return Generate(c, args, year, month, ref during);
+        }
+        catch (SQLiteException e)
+        {
+            return c.Fail(StorageErrors.ReadRosterFailed(year, month, during, e));
+        }
+    }
+
+    // during은 지금 단계다. 계산을 마치면 만든 근무표를 확인하는 단계로 바꾼다.
+    private static int Generate(CliContext c, CliArgs args, int year, int month, ref StorageErrors.ReadFailedWhile during)
+    {
+        var term = c.Term;
 
         // 설정: 앱의 만들기 설정(공정성, 작업 수, 고정 시드, 계산량)이 기본값이고, 옵션은 이번 한 번만 덮어쓴다.
         var settings = AppSettings.FromStored(c.Db.GetSettings(), c.ProcessorCount);
@@ -123,6 +141,7 @@ internal static class GenerateCommand
 
         var started = InputSnapshot.FromRequest(request);
         var (result, stoppedByUser, elapsed) = Solve(c, request);
+        during = StorageErrors.ReadFailedWhile.CheckingResult;
         c.Log.Write(request, result, elapsed);
 
         if (stoppedByUser && !result.IsFeasible)

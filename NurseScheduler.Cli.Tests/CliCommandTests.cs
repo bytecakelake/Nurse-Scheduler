@@ -122,10 +122,13 @@ internal sealed class CliHarness : IDisposable
 
     public DatabaseService Open() => new(DbPath);
 
+    /// <summary>명령이 쓸 데이터베이스 연결을 연다. 시험이 읽기 실패를 끼워 넣으려고 바꾼다.</summary>
+    public Func<string, DatabaseService> OpenForCommand { get; set; } = path => new DatabaseService(path);
+
     public (int Code, FakeTerminal Term) Run(string[]? answers, params string[] args)
     {
         var term = answers is null ? FakeTerminal.Piped() : FakeTerminal.Answering(answers);
-        int code = CliApp.Run(args, term, () => new CliContext(Open(), term)
+        int code = CliApp.Run(args, term, () => new CliContext(OpenForCommand(DbPath), term)
         {
             Generate = (request, progress, token) =>
             {
