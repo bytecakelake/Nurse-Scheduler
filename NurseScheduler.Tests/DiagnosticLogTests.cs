@@ -898,6 +898,119 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.DoesNotContain("log.dropped", AllText());
     }
 
+    // 남겨진 줄이 든 묶음이 그 줄에서 다시 실패하면 그 줄은 버려지고, 아직 재시도하지 않은 새 줄만
+    // 남겨진다. 남긴 범위가 saved에서 시작하면(GetRange(saved, ...) 변이) 두 번 실패한 줄이 세 번째
+    // 시도에서 되살아나고 새 줄이 대신 버려진다.
+    [Fact]
+    public void AFailingMixedBatchDropsTheRetriedLineAndKeepsTheNewOne()
+    {
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var mixedEntered = new ManualResetEventSlim();
+        using var releaseMixed = new ManualResetEventSlim();
+        int delays = 0;
+        using var log = Open(retryDelay: () =>
+        {
+            int n = Interlocked.Increment(ref delays);
+            if (n == 1)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30)); // 첫 묶음 [lost]의 재시도를 붙잡아 둔다.
+                return 0;
+            }
+
+            // 묶음 [lost, kept]의 네 번째 실패, 곧 재시도를 포기하는 지점에서 기다린다. 포기 뒤에는
+            // 다시 쓰는 시도가 없으므로 이때 파일을 복구해도 실패한 묶음이 되살아나지 않는다.
+            if (n == 8)
+            {
+                mixedEntered.Set();
+                releaseMixed.Wait(TimeSpan.FromSeconds(30));
+            }
+            return 0;
+        });
+        try
+        {
+            log.Info("lost"); // [lost]가 실패해 남겨진다.
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+            log.Info("kept"); // 남겨진 lost와 새 줄 kept가 한 묶음이 된다.
+            release.Set();
+            Assert.True(mixedEntered.Wait(TimeSpan.FromSeconds(30)));
+            Directory.Delete(blocked); // lost의 두 번째 실패가 확정된 뒤에 복구한다.
+        }
+        finally
+        {
+            release.Set();
+            releaseMixed.Set();
+        }
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal(["kept", "log.dropped"], Lines().Select(line => line.Split(' ')[2]).ToList());
+        Assert.DoesNotContain(" INFO lost ", AllText()); // 두 번 실패한 줄은 버려진다.
+        Assert.Contains(" queue=0 write=1", AllText());
+    }
+
+    // 남기는 한도는 대기 줄과 남긴 줄을 합쳐서 센다. 쓰기가 막힌 동안 대기 줄을 1,999줄까지 채워 두면,
+    // 실패한 묶음의 새 줄 둘 가운데 앞의 하나만 남기고 뒤의 것(가장 새로운 줄)은 버려진다.
+    [Fact]
+    public void RestoredLinesCountTowardThePendingLineCap()
+    {
+        string blocked = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        Directory.CreateDirectory(blocked);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var mixedEntered = new ManualResetEventSlim();
+        using var releaseMixed = new ManualResetEventSlim();
+        int delays = 0;
+        using var log = Open(retryDelay: () =>
+        {
+            int n = Interlocked.Increment(ref delays);
+            if (n == 1)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30)); // 첫 묶음 [a]의 재시도를 붙잡아 둔다.
+                return 0;
+            }
+
+            // 묶음 [a, b, c]의 네 번째 실패, 곧 재시도를 포기하는 지점에서 기다린다. 그동안 대기 줄을 채운다.
+            if (n == 8)
+            {
+                mixedEntered.Set();
+                releaseMixed.Wait(TimeSpan.FromSeconds(30));
+            }
+            return 0;
+        });
+        try
+        {
+            log.Info("a"); // [a]가 실패해 남겨진다.
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+            log.Info("b"); // 남겨진 a와 새 줄 b, c가 한 묶음이 된다.
+            log.Info("c");
+            release.Set();
+            Assert.True(mixedEntered.Wait(TimeSpan.FromSeconds(30)));
+            for (int i = 0; i < 1999; i++) // 쓰기 동안 대기 줄이 1,999줄에 이르게 채운다.
+                log.Info("queued", ("n", i));
+            Directory.Delete(blocked); // a의 두 번째 실패가 확정된 뒤에 복구한다.
+        }
+        finally
+        {
+            release.Set();
+            releaseMixed.Set();
+        }
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        var numbers = Lines().Where(line => line.Contains(" queued ")).Select(line => int.Parse(Regex.Match(line, @" n=(\d+)").Groups[1].Value)).ToList();
+        Assert.Equal(Enumerable.Range(0, 1999), numbers);
+        Assert.Contains(" INFO b ", AllText()); // 한도에 남은 자리 하나에는 앞의 새 줄이 들어간다.
+        Assert.DoesNotContain(" INFO c ", AllText()); // 한도를 넘는 가장 새로운 줄은 버려진다.
+        Assert.DoesNotContain(" INFO a ", AllText()); // 두 번 실패한 줄은 버려진다.
+        Assert.Contains(" WARN log.dropped ", AllText());
+        Assert.Contains(" queue=0 write=2", AllText());
+    }
+
     [Fact]
     public void MixedBatchRetriesOnlyTheLinesNotYetRetried()
     {
