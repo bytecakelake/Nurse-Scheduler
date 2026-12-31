@@ -101,7 +101,7 @@ internal static class GenerateCommand
                 term.Notice($"  - {issue}");
             }
 
-            term.Notice("직원과 희망 휴무를 앱에서 고친 뒤 다시 실행해 주세요. 휴무 기준만 --relax나 앱 설정의 자동 완화로 낮출 수 있고, 다른 규칙은 완화하지 않습니다.");
+            term.Notice("직원과 희망 휴무를 앱에서 고친 뒤 다시 실행해 주세요. 휴무 기준과 연속 근무 4일 한도만 --relax나 앱 설정의 자동 완화로 낮출 수 있고, 다른 규칙은 완화하지 않습니다.");
             return ExitCode.Failed;
         }
 

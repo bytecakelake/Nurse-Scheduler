@@ -248,4 +248,35 @@ public class RelaxationSettingsTests : IDisposable
         Assert.Equal(RelaxationMode.DialogOnly, vm.RelaxationMode);
         Assert.True(vm.HasError);
     }
+
+    [Fact]
+    public void RelaxFirst_ReadsTheTwoOldValuesAndTheNewOne_AndFallsBackForAnythingElse()
+    {
+        // #42가 저장한 값(없음 = 휴무 줄이기, mid)은 그대로 읽고, run은 연속 근무일 늘리기이며, 알 수 없는 값은 기본값으로 읽되 고치지 않는다.
+        Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().RelaxFirst);
+
+        RawExecute("INSERT INTO AppSettingEntity (Name, Value) VALUES ('relax-first', 'mid')");
+        Assert.Equal(RelaxationKind.MidRemoval, NewSettings().RelaxFirst);
+
+        RawExecute("UPDATE AppSettingEntity SET Value = 'run' WHERE Name = 'relax-first'");
+        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().RelaxFirst);
+        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().Current.ToGenerationOptions().Relaxation.First);
+
+        RawExecute("UPDATE AppSettingEntity SET Value = 'someday' WHERE Name = 'relax-first'");
+        Assert.Equal(RelaxationKind.OffDayDeviation, NewSettings().RelaxFirst);
+        Assert.Equal("someday", _db.GetSettings()[AppSettings.RelaxFirstName]);
+    }
+
+    [Fact]
+    public void RelaxFirst_ConsecutiveDays_SurvivesARestartAndIsResetWithTheGenerationSettings()
+    {
+        var vm = NewSettings();
+        Assert.True(vm.SetRelaxFirst(RelaxationKind.ConsecutiveDays));
+        Restart();
+        Assert.Equal(RelaxationKind.ConsecutiveDays, NewSettings().RelaxFirst);
+
+        var again = NewSettings();
+        again.ResetGenerationCommand.Execute(null);
+        Assert.Empty(_db.GetSettings());
+    }
 }

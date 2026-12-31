@@ -167,4 +167,81 @@ public class CliRelaxationTests
 
         Assert.Contains("휴무 기준 완화: 5월 M 근무 없앰", cli.Run("check", Month).Term.Output);
     }
+
+    // 4월 근무표를 손으로 만들어 내보낸 파일: 직원 3(이간호)이 5일부터 days일 연속 근무하고 나머지는 모두 쉰다. 규칙을 어긴 파일이라도 불러올 수 있다.
+    private static string ExportedRosterWithARun(CliHarness cli, int days)
+    {
+        using (var db = cli.Open())
+        {
+            var staff = db.GetAllStaff();
+            var roster = staff.ToDictionary(
+                member => member.Id,
+                member => Enumerable.Range(1, 30).ToDictionary(d => d, d => member.Name == "이간호" && d >= 5 && d < 5 + days ? ShiftCodes.Day : ShiftCodes.Off));
+            db.ReplaceSavedSchedule(2026, 4, roster, new SavedRosterInfoEntity { MadeOn = "2026-03-20", Fingerprint = "abc123" });
+        }
+
+        string file = Path.Combine(cli.Folder, "run.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", "2026-04", file).Code);
+        return file;
+    }
+
+    [Fact]
+    public void Import_ALongRunOfAFourDayStaffMember_IsRecordedAnnouncedAndAcceptedByCheck()
+    {
+        using var cli = ShortMonthHarness();
+        string file = ExportedRosterWithARun(cli, days: 6);
+
+        var (code, import) = cli.Run("import", "2026-04", file, "--replace");
+
+        Assert.Equal(ExitCode.Ok, code);
+        using (var db = cli.Open())
+        {
+            uint id = db.GetAllStaff().First(member => member.Name == "이간호").Id;
+            Assert.Equal($"run={id}:6", db.GetSavedRosterInfo(2026, 4)!.Relaxations);
+        }
+
+        Assert.Contains("연속 근무 한도(4일)를 늘린 근무표로 보고 기록했습니다: '이간호' 6일 연속 근무", import.Output);
+
+        var (_, check) = cli.Run("check", "2026-04");
+        Assert.Contains("연속 근무 한도 완화: '이간호' 6일 연속 근무", check.Output);
+        Assert.DoesNotContain("최대 연속 근무일", check.Output + check.Errors);
+    }
+
+    [Fact]
+    public void Check_WithoutTheRunRecord_ReportsTheLongRunAsAViolation()
+    {
+        using var cli = ShortMonthHarness();
+        string file = ExportedRosterWithARun(cli, days: 6);
+        Assert.Equal(ExitCode.Ok, cli.Run("import", "2026-04", file, "--replace").Code);
+        using (var raw = new SQLiteDatabase(new SQLiteOptionsBuilder(cli.DbPath).Build()))
+        {
+            raw.OpenConnection();
+            raw.Execute("UPDATE SavedRosterInfoEntity SET Relaxations = ''");
+        }
+
+        var (code, check) = cli.Run("check", "2026-04");
+
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("최대 연속 근무일", check.Output + check.Errors);
+    }
+
+    [Fact]
+    public void Check_PrintsTheRunRecordSeparatelyFromTheOffDayRecord()
+    {
+        using var cli = ShortMonthHarness();
+        string file = ExportedRosterWithARun(cli, days: 6);
+        Assert.Equal(ExitCode.Ok, cli.Run("import", "2026-04", file, "--replace").Code);
+
+        var output = cli.Run("check", "2026-04").Term.Output;
+
+        Assert.DoesNotContain("휴무 기준 완화: ", output);
+        Assert.Contains("연속 근무 한도 완화: ", output);
+    }
+
+    [Fact]
+    public void Generate_RelaxFlagHelp_MentionsTheConsecutiveLimit()
+    {
+        using var cli = ShortMonthHarness();
+        Assert.Contains("연속 근무", cli.Run("help", "generate").Term.Output);
+    }
 }
