@@ -777,7 +777,7 @@ public partial class StaffManagementViewModel : ViewModelBase
     /// </summary>
     public bool RetireStaff(StaffMemberEntity staff, int lastWorkYear, int lastWorkMonth)
     {
-        if (Run(() => _databaseService.RetireStaff(staff.Id, lastWorkYear, lastWorkMonth)) is { } error)
+        if (_databaseService.RetireStaff(staff.Id, lastWorkYear, lastWorkMonth) is { } error)
         {
             ShowError(error);
             LoadStaffList();
@@ -802,7 +802,7 @@ public partial class StaffManagementViewModel : ViewModelBase
     /// <summary>퇴사 처리를 되돌려 다시 재직 중으로 둔다. 되돌리면 true.</summary>
     public bool ReinstateStaff(StaffMemberEntity staff)
     {
-        if (Run(() => _databaseService.ReinstateStaff(staff.Id)) is { } error)
+        if (_databaseService.ReinstateStaff(staff.Id) is { } error)
         {
             ShowError(error);
             LoadStaffList();
@@ -812,19 +812,6 @@ public partial class StaffManagementViewModel : ViewModelBase
         LoadStaffList();
         Toast.Show($"{staff.Name} 님을 재직으로 되돌렸습니다");
         return true;
-    }
-
-    // 저장소가 거부해 예외가 나면 오류 객체로 바꾼다.
-    private static AppError? Run(Func<AppError?> action)
-    {
-        try
-        {
-            return action();
-        }
-        catch (SQLiteException e)
-        {
-            return StaffErrors.SaveFailed(e);
-        }
     }
 
     /// <summary>
