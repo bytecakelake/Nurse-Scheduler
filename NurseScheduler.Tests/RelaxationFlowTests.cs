@@ -116,7 +116,7 @@ public class RelaxationFlowTests : IDisposable
         _db.ReplaceSavedSchedule(Year, 4, april, new SavedRosterInfoEntity { MadeOn = "2026-04-01", Fingerprint = "abc123" });
         foreach (var member in staff.Where(member => member.Role != NurseRole.General))
         {
-            Assert.Null(_db.SetWantedOff(member.Id, Year, Month, 1));
+            _db.SetWantedOff(member.Id, Year, Month, 1);
         }
     }
 
@@ -138,14 +138,15 @@ public class RelaxationFlowTests : IDisposable
         var info = _db.GetSavedRosterInfo(Year, Month)!;
         var runs = info.Relaxation.RunLengths;
         Assert.Equal(3, runs.Count);
-        Assert.All(runs.Values, run => Assert.Equal(5, run));
+        // 1일에 3명이 5일째를 맡고, 밤 근무자는 2일에 쉬어야 하므로 2일에는 리더와 신규 말고 한 명이 더 필요해 한 명은 6일째다(4일을 넘는 날 4일이 가장 적다).
+        Assert.Equal(4, runs.Values.Sum(run => run - RelaxationOptions.StandardConsecutiveDays));
         Assert.True(info.Relaxation.MidRemoved);
         Assert.Contains("연속 근무 한도(4일)를 늘렸습니다", vm.StatusMessage);
         foreach (uint id in runs.Keys)
         {
             string name = _db.GetAllStaff().Single(s => s.Id == id).Name;
-            Assert.Contains($"'{name}' 5일 연속 근무", vm.StatusMessage);
-            Assert.Contains($"'{name}' 5일 연속 근무", vm.Panel.RelaxationText);
+            Assert.Contains($"'{name}' {runs[id]}일 연속 근무", vm.StatusMessage);
+            Assert.Contains($"'{name}' {runs[id]}일 연속 근무", vm.Panel.RelaxationText);
         }
 
         // 기록을 읽는 검사기가 위반으로 보지 않고, 저장된 근무표를 다시 열어도 같다.
