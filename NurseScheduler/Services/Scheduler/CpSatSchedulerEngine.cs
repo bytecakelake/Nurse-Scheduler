@@ -562,9 +562,34 @@ public class CpSatSchedulerEngine
             workPenalties.Add(dev);
         }
 
+        var singletonNights = AddSingletonNightPenalties(built, request);
+        long lowerPriorityScale = singletonNights.Count + 1L;
         model.Minimize(
-            LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(days) +
-            LinearExpr.Sum(workPenalties));
+            (LinearExpr.Sum(shiftPenalties) * CpSatSolverSettings.FairnessWeight(days) +
+             LinearExpr.Sum(workPenalties)) * lowerPriorityScale + LinearExpr.Sum(singletonNights));
+    }
+
+    /// <summary>추가 밤 근무자의 이번 달 안에서 끝나는 하루짜리 묶음을 공정성 목적에만 센다.</summary>
+    internal static List<IntVar> AddSingletonNightPenalties(RosterModel built, ScheduleRequest request)
+    {
+        var penalties = new List<IntVar>();
+        foreach (var s in request.WorkingStaff.Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id)))
+        {
+            bool knownPrevious = request.Carryover.TryGetValue(s.Id, out var carry);
+            int firstDay = knownPrevious && carry!.ConsecutiveNightsAtMonthEnd == 0 ? 1 : 2;
+            for (int d = firstDay; d < built.DaysInMonth; d++)
+            {
+                var single = built.Model.NewBoolVar($"single_night_{s.Id}_{d}");
+                var night = built.X[(s.Id, d, ShiftCodes.Night)];
+                var next = built.X[(s.Id, d + 1, ShiftCodes.Night)];
+                if (d == 1)
+                    built.Model.Add(single >= night - next);
+                else
+                    built.Model.Add(single >= night - built.X[(s.Id, d - 1, ShiftCodes.Night)] - next);
+                penalties.Add(single);
+            }
+        }
+        return penalties;
     }
 }
 
