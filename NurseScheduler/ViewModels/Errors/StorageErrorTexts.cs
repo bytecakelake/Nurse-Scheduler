@@ -14,6 +14,8 @@ public static class StorageErrorTexts
             $"다른 곳에서 {error.Screen["year"]}년 {error.Screen["month"]}월 근무표가 바뀌어 저장하지 않았습니다. 현재 근무표를 확인한 뒤 다시 시도해 주세요.",
         StorageErrors.ReadRosterFailedCode =>
             $"{error.Screen["year"]}년 {error.Screen["month"]}월 {ReadFailed((StorageErrors.ReadFailedWhile)error.Screen["during"])} (원인: {error.Cause?.Message})",
+        StorageErrors.ReadWantedOffsFailedCode =>
+            $"{error.Screen["year"]}년 {error.Screen["month"]}월 희망 휴무를 읽지 못했습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다른 달로 갔다가 다시 열어 주세요. (원인: {error.Cause?.Message})",
         StorageErrors.SavedButNotShownCode =>
             $"{error.Screen["saved"]}. 다만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요. (원인: {error.Cause?.Message})",
         StorageErrors.DeleteStaffFailedCode =>

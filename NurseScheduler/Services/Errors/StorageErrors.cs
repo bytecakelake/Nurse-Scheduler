@@ -36,6 +36,15 @@ public static class StorageErrors
             log: AppError.Values(("year", year), ("month", month), ("during", during.ToString())),
             cause: cause);
 
+    public const string ReadWantedOffsFailedCode = "storage.read-wanted-offs-failed";
+
+    /// <summary>희망 휴무 화면에서 그 달의 직원이나 희망 휴무를 읽지 못했다. 칸을 비웠고 아무것도 쓰지 않았다.</summary>
+    public static AppError ReadWantedOffsFailed(int year, int month, Exception cause) =>
+        new(ReadWantedOffsFailedCode,
+            screen: AppError.Values(("year", year), ("month", month)),
+            log: AppError.Values(("year", year), ("month", month)),
+            cause: cause);
+
     public const string SavedButNotShownCode = "storage.saved-but-not-shown";
 
     /// <summary>근무표를 저장했지만 화면을 채우지 못했다. <paramref name="saved"/>는 저장했다는 안내 그대로다(완화 안내 포함).</summary>

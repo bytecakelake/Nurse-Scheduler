@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -92,7 +93,17 @@ public partial class WantedOffViewModel : ViewModelBase
 
     public string GenerateLabel => HasRoster ? "재생성하기" : "생성하기";
 
-    public string Hint => HasRoster ? "칸을 누르면 바로 저장됩니다. 바꾸면 재생성해야 합니다" : "칸을 누르면 바로 저장됩니다";
+    public string Hint => IsUnread
+        ? $"{SelectedMonth}월 희망 휴무를 읽지 못했습니다. 다른 달로 갔다가 다시 열어 주세요"
+        : HasRoster ? "칸을 누르면 바로 저장됩니다. 바꾸면 재생성해야 합니다" : "칸을 누르면 바로 저장됩니다";
+
+    /// <summary>
+    /// 이 달을 저장소에서 읽지 못해 칸을 비웠다. 읽지 못한 칸을 누르면 저장된 값과 어긋나게 저장하므로 칸을 보이지 않는다.
+    /// 근무표가 있는지(<see cref="HasRoster"/>)는 마지막으로 읽은 값을 그대로 둔다. 다시 읽으면 끝난다.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Hint))]
+    private bool _isUnread;
 
     /// <summary>만들기 대화상자를 열어 달라는 요청. 대화상자와 만들기는 근무표 화면의 것을 쓰고, 화면 전환은 <c>MainViewModel</c>이 한다.</summary>
     public event Action? GenerateRequested;
@@ -169,33 +180,68 @@ public partial class WantedOffViewModel : ViewModelBase
         ShowMonth(year, month);
     }
 
+    /// <summary>그 달의 직원과 희망 휴무를 읽어 칸을 채운다. 저장소를 읽지 못하면 던지지 않고 칸을 비운 채 '읽지 못함'으로 두고 알린다.</summary>
     public void LoadMonth()
     {
-        // 그 달에 일하는 직원만 보인다. 퇴사한 직원의 희망 휴무는 지우지 않고 남겨 둔다.
-        StaffList = new ObservableCollection<StaffMemberEntity>(_databaseService.GetStaffWorkingIn(SelectedYear, SelectedMonth));
-        var shownIds = StaffList.Select(staff => staff.Id).ToHashSet();
-        var selectedDays = _databaseService
-            .GetWantedOffs(SelectedYear, SelectedMonth)
+        List<StaffMemberEntity> staff;
+        List<WantedOffEntity> wanted;
+        List<TeamEntity> teams;
+        try
+        {
+            // 그 달에 일하는 직원만 보인다. 퇴사한 직원의 희망 휴무는 지우지 않고 남겨 둔다.
+            staff = _databaseService.GetStaffWorkingIn(SelectedYear, SelectedMonth);
+            wanted = _databaseService.GetWantedOffs(SelectedYear, SelectedMonth);
+            teams = _databaseService.GetTeams();
+        }
+        catch (SQLiteException e)
+        {
+            StaffList = [];
+            WantedOffRows = [];
+            IsUnread = true;
+            var error = StorageErrors.ReadWantedOffsFailed(SelectedYear, SelectedMonth, e);
+            _log.Error(error);
+            Toast.Show(ErrorTexts.Describe(error));
+            RefreshRosterState();
+            return;
+        }
+
+        IsUnread = false;
+        StaffList = new ObservableCollection<StaffMemberEntity>(staff);
+        var shownIds = StaffList.Select(s => s.Id).ToHashSet();
+        var selectedDays = wanted
             .Where(item => shownIds.Contains(item.StaffMemberId))
             .Select(item => (item.StaffMemberId, item.Day))
             .ToHashSet();
 
-        var monthTeams = TeamRoster.Resolve(_databaseService.GetTeams(), StaffList, SelectedYear, SelectedMonth);
-        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(StaffList.Select(staff => new WantedOffRowViewModel(
-            staff,
+        var monthTeams = TeamRoster.Resolve(teams, StaffList, SelectedYear, SelectedMonth);
+        WantedOffRows = new ObservableCollection<WantedOffRowViewModel>(StaffList.Select(person => new WantedOffRowViewModel(
+            person,
             this,
             SelectedYear,
             SelectedMonth,
             selectedDays)
         {
-            TeamLabel = monthTeams.FirstOrDefault(t => t.Id == staff.TeamId) is { } team ? TeamRoster.Label(team, monthTeams) : staff.TeamDisplayName,
+            TeamLabel = monthTeams.FirstOrDefault(t => t.Id == person.TeamId) is { } team ? TeamRoster.Label(team, monthTeams) : person.TeamDisplayName,
         }));
 
         RefreshRosterState();
     }
 
-    /// <summary>이 달의 근무표가 있는지 다시 읽는다. 만들기가 끝나면 버튼과 안내가 따라 바뀐다.</summary>
-    public void RefreshRosterState() => HasRoster = _databaseService.HasSavedSchedule(SelectedYear, SelectedMonth);
+    /// <summary>
+    /// 이 달의 근무표가 있는지 다시 읽는다. 만들기가 끝나면 버튼과 안내가 따라 바뀐다. 근무표를 읽지 못하면 던지지 않고 마지막으로 읽은 값을 둔다.
+    /// 읽지 못한 달을 근무표가 없는 달로 보이지 않으려는 것이다. 알리지는 않는다(같은 실패를 근무표 화면이나 칸 읽기가 이미 알린다).
+    /// 생성하기는 바꿀 근무표가 있는지 저장소에서 다시 읽어 정하므로 버튼 이름이 오래되어도 저장된 근무표를 묻지 않고 바꾸지는 않는다.
+    /// </summary>
+    public void RefreshRosterState()
+    {
+        try
+        {
+            HasRoster = _databaseService.HasSavedSchedule(SelectedYear, SelectedMonth);
+        }
+        catch (SQLiteException)
+        {
+        }
+    }
 
     /// <summary>
     /// 칸 하나를 저장한다. 저장하지 못하면 이유를 알리고 false를 돌려주며, 칸은 저장된 값 그대로 둔다.

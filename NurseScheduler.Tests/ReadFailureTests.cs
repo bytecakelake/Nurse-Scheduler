@@ -52,6 +52,13 @@ public class ReadFailureTests : IDisposable
 
         public bool StaffUnreadable { get; set; }
 
+        /// <summary>켜면 근무표 표의 모든 읽기(근무표, 있는지, 판)가 실패한다.</summary>
+        public bool RosterTableUnreadable { get; set; }
+
+        public override bool HasSavedSchedule(int year, int month) => RosterTableUnreadable ? throw Locked() : base.HasSavedSchedule(year, month);
+
+        public override RosterRevision GetRosterRevision(int year, int month) => RosterTableUnreadable ? throw Locked() : base.GetRosterRevision(year, month);
+
         /// <summary>있으면 저장이 이 예외로 실패한다.</summary>
         public Exception? SaveFailure { get; set; }
 
@@ -74,7 +81,7 @@ public class ReadFailureTests : IDisposable
         }
 
         public override List<ConfirmedScheduleEntity> GetSavedSchedule(int year, int month) =>
-            UnreadableRosters.Contains(month) ? throw Locked() : base.GetSavedSchedule(year, month);
+            RosterTableUnreadable || UnreadableRosters.Contains(month) ? throw Locked() : base.GetSavedSchedule(year, month);
 
         public override List<WantedOffEntity> GetWantedOffs(int year, int month) =>
             UnreadableWantedOffs.Contains(month) ? throw Locked() : base.GetWantedOffs(year, month);
@@ -382,6 +389,73 @@ public class ReadFailureTests : IDisposable
         await TestRosters.Within(import, vm);
         Assert.Equal(before, _db.GetRosterRevision(Year, Month));
         Assert.False(vm.IsBusy);
+    }
+
+    [UiFact]
+    public async Task WantedOffPageDoesNotRepeatTheFailedRosterReadOutsideTheGuard()
+    {
+        SaveRoster(Month);
+        var gen = new ControlledGenerator();
+        var main = new MainViewModel(() => { }, _db, generate: gen.Generate);
+        main.RosterVm.SelectedYear = Year;
+        main.RosterVm.SelectedMonth = Month;
+        main.ShowWantedOffCommand.Execute(null);
+        Assert.True(main.WantedOffVm.HasRoster);
+        _db.RosterTableUnreadable = true; // 근무표 표를 계속 읽지 못한다.
+
+        // 근무표 화면이 읽기 실패를 알리면 확인을 누른다. 그 뒤에 희망 휴무 화면이 근무표 표를 다시 읽다 던지면 작업이 실패로 끝난다.
+        var generation = main.GenerateFromWantedOffAsync();
+        var notices = new List<string>();
+        while (!generation.IsCompleted || main.Dialog.Current is NoticeDialogViewModel)
+        {
+            await TestRosters.WaitUntil(() => generation.IsCompleted || main.Dialog.Current is NoticeDialogViewModel, main.Dialog);
+            if (main.Dialog.Current is NoticeDialogViewModel notice)
+            {
+                notices.Add(notice.Message);
+                notice.Cancel();
+                await TestRosters.SettleAsync();
+            }
+        }
+
+        await generation;
+        Assert.NotEmpty(notices);
+        Assert.All(notices, m => Assert.StartsWith($"{Year}년 {Month}월 근무표를 읽지 못", m));
+
+        Assert.Equal(0, gen.Calls);
+        Assert.Equal(AppPage.WantedOff, main.Page);
+        Assert.True(main.WantedOffVm.HasRoster); // 읽지 못한 달을 근무표가 없는 달로 보이지 않는다.
+        Assert.Equal("재생성하기", main.WantedOffVm.GenerateLabel);
+        Assert.False(main.Toast.IsOpen); // 같은 실패를 두 번 알리지 않는다.
+    }
+
+    [UiFact]
+    public void WantedOffPage_WhenTheMonthCannotBeRead_ClearsTheCellsAndKeepsTheRosterState()
+    {
+        SaveRoster(Month);
+        var toast = new ToastViewModel();
+        var vm = new WantedOffViewModel(_db, new ShiftColorsViewModel(_db), new SettingsViewModel(_db), toast);
+        vm.ShowMonth(Year, Month);
+        Assert.NotEmpty(vm.WantedOffRows);
+        Assert.True(vm.HasRoster);
+        _db.UnreadableWantedOffs.Add(Month);
+        _db.RosterTableUnreadable = true;
+
+        vm.LoadMonth(); // 근무표 화면에서 희망 휴무 화면으로 들어오는 것과 같다.
+
+        Assert.True(vm.IsUnread);
+        Assert.Empty(vm.WantedOffRows); // 읽지 못한 칸을 저장된 값처럼 누르게 두지 않는다.
+        Assert.True(vm.HasRoster); // 마지막으로 읽은 값을 둔다.
+        Assert.Equal($"{Month}월 희망 휴무를 읽지 못했습니다. 다른 달로 갔다가 다시 열어 주세요", vm.Hint);
+        Assert.True(toast.IsOpen);
+        Assert.StartsWith($"{Year}년 {Month}월 희망 휴무를 읽지 못했습니다. 아무것도 바꾸지 않았습니다.", toast.Text);
+
+        _db.UnreadableWantedOffs.Clear();
+        _db.RosterTableUnreadable = false;
+        vm.StepMonthCommand.Execute(1);
+        vm.StepMonthCommand.Execute(-1);
+        Assert.False(vm.IsUnread);
+        Assert.NotEmpty(vm.WantedOffRows);
+        Assert.Equal("칸을 누르면 바로 저장됩니다. 바꾸면 재생성해야 합니다", vm.Hint);
     }
 
     [UiFact]

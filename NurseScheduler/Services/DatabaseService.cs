@@ -595,7 +595,7 @@ public class DatabaseService : IDisposable
             .Order()
             .ToList();
 
-    public bool HasSavedSchedule(int year, int month)
+    public virtual bool HasSavedSchedule(int year, int month)
     {
         return _db.Table<ConfirmedScheduleEntity>().Any(c => c.Year == year && c.Month == month);
     }
@@ -603,7 +603,7 @@ public class DatabaseService : IDisposable
     // 한 번 저장할 때마다 모든 칸을 새 자동 증가 번호로 넣는다. 직원 삭제로 일부 칸만 지워진 경우는 개수로 구별한다.
     public readonly record struct RosterRevision(uint LastCellId, int Count);
 
-    public RosterRevision GetRosterRevision(int year, int month)
+    public virtual RosterRevision GetRosterRevision(int year, int month)
     {
         var ids = _db.Table<ConfirmedScheduleEntity>().Where(c => c.Year == year && c.Month == month)
             .Select(c => new { c.Id }).ToList();

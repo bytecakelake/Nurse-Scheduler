@@ -39,6 +39,8 @@ public class ErrorObjectTests
             "2026년 5월 근무표를 확인할 내용을 읽지 못해 만든 근무표를 저장하지 않았습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 만들어 주세요. (원인: 원본 예외)" },
         { "storage.read-roster-failed", StorageErrors.ReadRosterFailed(2026, 5, StorageErrors.ReadFailedWhile.Importing, Cause),
             "2026년 5월 근무표를 확인할 내용을 읽지 못해 파일을 불러오지 않았습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 불러와 주세요. (원인: 원본 예외)" },
+        { "storage.read-wanted-offs-failed", StorageErrors.ReadWantedOffsFailed(2026, 5, Cause),
+            "2026년 5월 희망 휴무를 읽지 못했습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다른 달로 갔다가 다시 열어 주세요. (원인: 원본 예외)" },
         { "storage.saved-but-not-shown", StorageErrors.SavedButNotShown(2026, 5, "5월 근무표를 만들어 저장했습니다", Cause),
             "5월 근무표를 만들어 저장했습니다. 다만 화면에 보이지 못했습니다. 다른 달로 갔다가 다시 열어 주세요. (원인: 원본 예외)" },
         { "storage.delete-staff-failed", StorageErrors.DeleteStaffFailed(7, "김수간", Cause),

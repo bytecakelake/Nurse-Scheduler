@@ -119,7 +119,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // 희망 휴무 화면의 생성하기. 근무표 화면과 같은 생성하기 대화상자를 이 화면 위에 띄우고, 새 근무표를 저장하면 근무표 화면으로 간다.
     // 취소하거나 만들지 못하면 희망 휴무 화면에 머문다.
     // 근무표 화면이 작업 중(계산, 파일 고르기·읽기, 대답 기다리기)이면 생성하기를 시작하지 않으므로 달도 옮기지 않는다.
-    private async Task GenerateFromWantedOffAsync()
+    // 버튼은 끝나기를 기다리지 않으므로 여기서 예외가 나면 아무도 받지 못한다. 시험이 끝까지 기다릴 수 있게 internal이다.
+    internal async Task GenerateFromWantedOffAsync()
     {
         if (!RosterVm.TrySelectMonth(WantedOffVm.SelectedYear, WantedOffVm.SelectedMonth))
         {
