@@ -488,8 +488,8 @@ public class EngineAuditTests
 
         Assert.Equal("2,3,4,5 | 7,8,9,10 | 1,6", Describe(ShiftCodes.Day));
         Assert.Equal("2,3,4,5 | 7,8,9,10", Describe(ShiftCodes.Evening));
-        Assert.Equal("", Describe(ShiftCodes.Night)); // 밤 근무는 공정성 비교 그룹이 없다. 근속 순서와 1인 월 7회가 정한다.
-        Assert.DoesNotContain(groups, g => g.Shift == ShiftCodes.Night);
+        // 밤 근무는 같은 팀 추가 밤 근무자 중 근속이 같은 사람끼리만 비교한다(여기서는 모두 같은 근속). 추가 밤 근무자가 아닌 4, 5번과 리더는 넣지 않는다.
+        Assert.Equal("2,3 | 7,8,9,10", Describe(ShiftCodes.Night));
         Assert.Equal("2,3,4,5,7,8,9,10 | 1,6", Describe(ShiftCodes.Mid));
     }
 

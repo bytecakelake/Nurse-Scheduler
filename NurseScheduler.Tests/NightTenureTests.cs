@@ -179,11 +179,65 @@ public class NightTenureTests
     // ---- 공정성에서 밤 근무 제외 ----
 
     [Fact]
-    public void FairnessGroups_HaveNoNightGroupWhateverTheChoice()
+    public void FairnessGroups_HaveNoNightGroupWhenEveryTenureIsDifferent()
     {
+        // 근속이 모두 다르면 같은 근속의 묶음이 없다. 순서는 하드 제약이 정하므로 비교할 것이 없다.
         var groups = CpSatSchedulerEngine.FairnessGroups(Request());
         Assert.DoesNotContain(groups, g => g.Shift == ShiftCodes.Night);
         Assert.Contains(groups, g => g.Shift == ShiftCodes.Day);
+    }
+
+    [Fact]
+    public void FairnessGroups_HaveOneNightGroupPerTeamAndEqualTenureSetOfTwoOrMoreSelectedExtraNightWorkers()
+    {
+        // 1팀 일반 5명의 근속: 2번 24, 3번 24, 4번 30, 5번 30, 6번 30. 7번 이후 2팀: 8번 24, 9번 24(밤 근무자에서 뺀다), 10번 40, 11번 근속 없음, 12번 40.
+        var staff = Staff();
+        foreach (var s in staff)
+        {
+            s.TenureMonths = s.Id switch
+            {
+                2 or 3 or 8 or 9 => 24,
+                4 or 5 or 6 => 30,
+                10 or 12 => 40,
+                11 => null,
+                _ => null, // 리더
+            };
+        }
+
+        var delegates = staff.Where(s => s.Role != NurseRole.Leader && s.Id != 9).Select(s => s.Id).ToHashSet();
+        var nightGroups = CpSatSchedulerEngine.FairnessGroups(Request(staff, delegates: delegates)).Where(g => g.Shift == ShiftCodes.Night).ToList();
+
+        var ids = nightGroups.Select(g => g.Members.Select(m => m.Id).Order().ToArray()).OrderBy(g => g[0]).ToList();
+        Assert.Equal(new[] { new uint[] { 2, 3 }, [4, 5, 6], [10, 12] }, ids); // 9번은 밤 근무자가 아니라 8번 혼자라 그룹이 없고, 11번은 근속이 없다.
+        Assert.All(nightGroups, g => Assert.Single(g.Members.Select(m => (m.TeamId, m.TenureMonths)).Distinct()));
+        Assert.DoesNotContain(nightGroups, g => g.Members.Any(m => m.Role == NurseRole.Leader));
+    }
+
+    [Fact]
+    public void MaxFairnessSpread_CountsTheNightsOfEqualTenureExtraNightWorkers_ButNotOfDifferentTenures()
+    {
+        var staff = Staff();
+        staff[1].TenureMonths = 24; // 2번과 3번이 같은 근속이다.
+        staff[2].TenureMonths = 24;
+        var request = Request(staff, delegates: staff.Where(s => s.Role != NurseRole.Leader).Select(s => s.Id).ToHashSet());
+        var roster = Roster(staff, 30, (2, [1, 2, 3, 6, 7, 8, 11]), (4, [1, 2, 3]));
+
+        // 같은 근속인 2번(7회)과 3번(0회)은 7회 차이이고, 근속이 다른 4번(3회)과는 견주지 않는다.
+        Assert.Equal(7, CpSatSchedulerEngine.MaxFairnessSpread(request, roster));
+        staff[2].TenureMonths = 25;
+        Assert.Equal(0, CpSatSchedulerEngine.MaxFairnessSpread(Request(staff, delegates: request.LeaderNightDelegates), roster));
+    }
+
+    [Fact]
+    public void MaxSpread_OfASavedRoster_UsesTheSameNightGroups()
+    {
+        // 저장된 근무표는 추가 밤 근무자 선택을 모르므로, 밤 근무가 1회 이상인 리더가 아닌 직원을 선택한 것으로 본다.
+        var staff = Staff();
+        staff[1].TenureMonths = 24;
+        staff[2].TenureMonths = 24;
+        var roster = Roster(staff, 30, (2, [1, 2, 3, 6, 7, 8, 11]), (3, [20]));
+
+        Assert.Equal(6, RosterIssueFinder.MaxSpread(2026, 6, staff, [new() { Id = 1, Name = "1팀" }, new() { Id = 2, Name = "2팀" }], roster));
     }
 
     // ---- 규칙 검사기 ----

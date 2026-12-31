@@ -295,7 +295,9 @@ public class CpSatSchedulerEngine
     /// 비교 그룹:
     /// - 일반·신규는 팀 안에서 함께 비교한다(리더가 하지 않는 근무를 함께 나눠 맡는 구조).
     /// - 리더는 모든 팀의 리더끼리 비교한다.
-    /// - 밤 근무(N)는 비교 그룹이 없다. 추가 밤 근무자 사이의 횟수는 하드 제약(같은 팀 추가 밤 근무자의 근속 순서, 1인 월 7회)이 정한다.
+    /// - 밤 근무(N)는 같은 팀 추가 밤 근무자 중 근속 월수가 같은 사람끼리 비교한다(근속이 같은 사람이 둘 이상인 묶음마다 그룹 하나).
+    ///   근속이 다른 사람 사이의 순서와 1인 월 7회는 하드 제약이 정하므로 여기서 비교하지 않는다. 리더는 N이 4회로 고정이라 비교하지 않고,
+    ///   근속 월수가 없는 사람은 사전 점검이 먼저 막으므로 뺀다.
     /// - M 근무는 모든 팀의 일반·신규끼리, 리더끼리 비교한다.
     /// 편차는 그룹의 실제 평균 대비로 잰다: |n·횟수_i − 그룹 합계|. 2명 미만인 그룹은 비교할 것이 없어 뺀다.
     /// </summary>
@@ -312,6 +314,16 @@ public class CpSatSchedulerEngine
         }
 
         groups.Add((ShiftCodes.Day, leaders));
+
+        foreach (var team in staff
+            .Where(s => s.Role != NurseRole.Leader && s.TenureMonths is not null && request.LeaderNightDelegates.Contains(s.Id))
+            .GroupBy(s => s.TeamId))
+        {
+            foreach (var equalTenure in team.GroupBy(s => s.TenureMonths))
+            {
+                groups.Add((ShiftCodes.Night, equalTenure.ToList()));
+            }
+        }
 
         groups.Add((ShiftCodes.Mid, staff.Where(s => s.Role != NurseRole.Leader).ToList()));
         groups.Add((ShiftCodes.Mid, leaders));
