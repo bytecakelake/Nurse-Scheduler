@@ -15,7 +15,7 @@ using NurseScheduler.Services;
 //      Ctrl+C 처리가 정리가 끝나기 전에 닫히면 첫 SIGINT가 과정을 그대로 끝내므로 이 시나리오로 잡는다.
 // 하위 프로세스 모드는 `generate-child <데이터베이스 경로> <시나리오>`다. 계산만 정해 둔 동작으로 바꿔 끼우고
 // 나머지(터미널, Ctrl+C 처리, 진행 줄 출력, 명령 흐름, 종료 코드)는 명령줄의 실제 코드다.
-// Linux와 macOS에서 동작한다(FIONREAD 값이 운영체제마다 다르다). Windows에서는 실행하지 않는다.
+// Linux에서만 동작한다. macOS arm64는 가변 인자인 ioctl을 이 고정 인자 P/Invoke로 부를 수 없고, Windows에는 SIGINT와 FIONREAD가 없다.
 //
 // 표시 줄(마커)은 표준 오류가 막혀도 흐를 수 있어야 하므로 표준 출력에 libc write로 직접 쓴다. .NET의
 // Console/OpenStandard 출력·오류 스트림은 서로 잠금을 공유하는 듯하여, 표준 오류 쓰기가 막히면 표준 출력 쓰기도
@@ -160,9 +160,9 @@ int RunChild(string dbPath, string scenario)
 
 static int RunParent()
 {
-    if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+    if (!OperatingSystem.IsLinux())
     {
-        return Fail("이 탐침은 Linux와 macOS에서만 동작합니다.");
+        return Fail("이 탐침은 Linux에서만 동작합니다(macOS arm64의 가변 인자 ioctl 호출 규약 때문).");
     }
 
     var dir = Directory.CreateTempSubdirectory("nurse-cli55-");
@@ -536,10 +536,10 @@ file static class Native
     [DllImport("libc", SetLastError = true)]
     private static extern int ioctl(int fd, ulong request, out int pending);
 
-    // FIONREAD: Linux 0x541B, macOS 0x4004667F.
+    // FIONREAD는 Linux 값이다.
     public static bool IoctlFionRead(int fd, out int pending)
     {
-        ulong request = OperatingSystem.IsMacOS() ? 0x4004667FuL : 0x541BuL;
+        ulong request = 0x541BuL; // FIONREAD (Linux)
         return ioctl(fd, request, out pending) == 0;
     }
 }

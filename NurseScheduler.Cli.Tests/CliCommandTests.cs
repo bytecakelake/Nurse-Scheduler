@@ -988,8 +988,9 @@ public class CliCommandTests
         // 실제 하위 프로세스에서 다시 본다(문제 #55의 재현과 같다). 표준 오류를 소비자가 읽지 않는 파이프에
         // 연결해 가득 채운 뒤 실제 SIGINT를 보낸다. 계산만 정해 둔 동작으로 바꿔 끼우고 터미널, Ctrl+C 처리,
         // 진행 줄 출력, 명령 흐름, 종료 코드는 실제 명령줄 코드다(tests/CliInterruptProbe 설명 참고).
-        // 실제 신호와 파이프(FIONREAD)가 필요하므로 Linux와 macOS에서만 동작한다.
-        if (OperatingSystem.IsWindows())
+        // 실제 신호와 파이프(FIONREAD)가 필요하므로 Linux에서만 돌린다. macOS arm64는 가변 인자인 ioctl을 고정 인자 P/Invoke로
+        // 부르면 인자를 잘못 읽고, BSD의 FIONREAD는 파이프 쓰기 쪽 내용을 알려 주지 않을 수 있다.
+        if (!OperatingSystem.IsLinux())
         {
             return;
         }
