@@ -655,7 +655,7 @@ public class ConsecutiveRelaxationTests
         var text = RelaxationTexts.Preview(request);
         Assert.Contains("앞의 것이 이어 가지 못하면 뒤의 것을 쓸 수 있습니다", text);
         Assert.DoesNotContain("앞의 것으로 되면 뒤의 것은 쓰지 않습니다", text);
-        Assert.Contains("연속 근무일 늘리기", text);
+        Assert.Contains("연속 근무 한도 늘리기", text);
         Assert.Contains("30일", RelaxationTexts.RunPreview(request));
         Assert.Equal(string.Empty, RelaxationTexts.RunPreview(Scenario(allowed: false)));
     }

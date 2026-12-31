@@ -141,7 +141,7 @@ public static class InfeasibilityDiagnostics
             // 6. 희망 휴무가 월 휴무 상한보다 많다
             if (wanted.Count > maxOff)
             {
-                Add($"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 휴무를 전 직원에게 고르게 나누면 한 사람당 최대 {maxOff}일입니다.",
+                Add($"[희망 휴무 초과] '{s.Name}'의 희망 휴무가 {wanted.Count}일인데, 휴무를 전 직원에게 고르게 나누면 한 사람당 최대 {PreValidateAdvisor.Shown(maxOff)}일입니다.",
                     Advise(() => PreValidateAdvisor.WantedOverMax(s, wanted.Count, maxOff)));
             }
 
@@ -185,7 +185,7 @@ public static class InfeasibilityDiagnostics
         int needed = RosterMath.TotalWorkingShifts(request.Year, request.Month, teamCount);
         int total = staffCount * days - needed;
         int shortfall = staffCount * basis - total;
-        string facts = $"{request.Month}월은 매일 {teamCount * 3}명(월·금은 M 1명 더)이 일해야 해서 {staffCount}명이 한 달 근무 {needed}회를 나누면 휴무가 모두 합쳐 {total}일뿐인데, " +
+        string facts = $"{request.Month}월은 매일 {teamCount * 3}명(월·금은 M 1명 더)이 일해야 해서 {staffCount}명이 한 달 근무 {needed}회를 나누면 휴무가 모두 합쳐 {PreValidateAdvisor.Shown(total)}일뿐인데, " +
                        $"휴무 기준은 한 사람당 {basis}일(토·일 {weekends}일 + 1일)이라 {staffCount * basis}일이 필요합니다(부족 {shortfall}일).";
         var advice = PreValidateAdvisor.Run(withAdvice, () => PreValidateAdvisor.OffDayBasis(request, staffCount, basis, shortfall)) ?? [];
         var options = request.Options.Relaxation;
@@ -251,7 +251,7 @@ public static class InfeasibilityDiagnostics
         if (capacity < needed)
         {
             string text = $"[{teamName} 근무 인원 부족] {teamName}에서는 매일 3명씩 한 달 {needed}회 근무해야 하는데, " +
-                $"휴무를 전 직원에게 {minOff}~{maxOff}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
+                $"휴무를 전 직원에게 {PreValidateAdvisor.Shown(minOff)}~{PreValidateAdvisor.Shown(maxOff)}일씩 고르게 나누면 {members.Count}명이 최대 {capacity}회만 근무할 수 있습니다. " +
                 (team.IsDeleted ? DeletedTeamAdvice() : $"{teamName} 인원을 늘리거나 다른 팀에서 옮겨 주세요.");
             found.Add(new StaffingFinding(team.Id, "근무 인원 부족", text, Advise(() => PreValidateAdvisor.Capacity(request, team, teamName, members, days, needed, minOff))));
         }

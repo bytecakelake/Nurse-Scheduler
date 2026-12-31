@@ -99,6 +99,9 @@ public static class PreValidateAdvisor
     internal static int MostWorkPerMember(int days, int minOff, bool relaxRun = false) =>
         Math.Min(days - minOff, RosterMath.MaxWorkDaysByConsecutiveLimit(days, RunLimitOfNew(relaxRun)));
 
+    /// <summary>점검 문장에 보이는 휴무 일수. 직원이 너무 적으면 계산식이 음수가 되므로 0일로 보인다(막는 판단은 그대로다).</summary>
+    internal static int Shown(int offDays) => Math.Max(0, offDays);
+
     private static int RunLimitOfNew(bool relaxRun) =>
         relaxRun ? RelaxationOptions.RelaxedConsecutiveDays : StaffMemberEntity.ConsecutiveDaysLimit;
 
@@ -131,21 +134,28 @@ public static class PreValidateAdvisor
         var advice = new List<PreValidateAdvice>();
         if (!relax)
         {
+            // 사용자가 정한 한도보다 낮추라고는 하지 않는다: 한도는 그 값부터 올려 보고, 사용자의 한도에서는 안 풀리고 더 큰 한도에서만 풀리면 한도를 늘리라고 알린다.
+            // 최소 휴무는 한도에 따라 단조롭게 변하지 않으므로, 늘리라고 할 때는 그 값부터 최대까지 모두 풀려야 "이상"이라고 하고 아니면 그 값 하나만 말한다.
             int current = Math.Clamp(request.Options.Relaxation.OffDayLimit, RelaxationOptions.MinOffDayLimit, RelaxationOptions.MaxOffDayLimit);
-            for (int limit = RelaxationOptions.MinOffDayLimit; limit <= RelaxationOptions.MaxOffDayLimit; limit++)
+            int RelaxedMin(int limit) => RelaxationPlanner.OffDayBounds(WithRelaxation(request, true, limit)).Min;
+            bool Clears(int limit) => MemberCapacity(members, days, RelaxedMin(limit), true) >= needed;
+            for (int limit = current; limit <= RelaxationOptions.MaxOffDayLimit; limit++)
             {
-                int relaxedMin = RelaxationPlanner.OffDayBounds(WithRelaxation(request, true, limit)).Min;
-                if (MemberCapacity(members, days, relaxedMin, true) < needed)
+                if (!Clears(limit))
                 {
                     continue;
                 }
 
+                int relaxedMin = RelaxedMin(limit);
                 string how = MemberCapacity(members, days, minOff, true) >= needed
                     ? $"연속 근무 한도 늘리기({RelaxationOptions.StandardConsecutiveDays}일 → {RelaxationOptions.RelaxedConsecutiveDays}일)로"
                     : MemberCapacity(members, days, relaxedMin, false) >= needed
-                        ? $"휴무 기준 완화로 1인당 최소 휴무가 {minOff}일에서 {relaxedMin}일로 줄어"
-                        : $"연속 근무 한도 늘리기와 휴무 기준 완화(1인당 최소 휴무 {minOff}일 → {relaxedMin}일)로";
-                string raise = limit > current ? $" 설정의 휴무 줄이기 한도도 {current}일에서 {limit}일 이상으로 늘려야 합니다." : string.Empty;
+                        ? $"휴무 기준 완화로 1인당 최소 휴무가 {Shown(minOff)}일에서 {Shown(relaxedMin)}일로 줄어"
+                        : $"연속 근무 한도 늘리기와 휴무 기준 완화(1인당 최소 휴무 {Shown(minOff)}일 → {Shown(relaxedMin)}일)로";
+                bool upward = Enumerable.Range(limit, RelaxationOptions.MaxOffDayLimit - limit + 1).All(Clears);
+                string raise = limit > current
+                    ? $" 설정의 휴무 줄이기 한도도 {current}일에서 {limit}일{(upward ? " 이상으로 늘려야" : "로 늘려야")} 합니다."
+                    : string.Empty;
                 advice.Add(new($"{RelaxationTexts.RowName}를 켜세요({teamName}의 근무 인원 부족이 {how} 풀립니다).{raise}", PreValidateAdviceKind.EnableRelaxation, null, limit));
                 break;
             }
@@ -172,7 +182,7 @@ public static class PreValidateAdvisor
         if (picked > 0 && sum >= missing && (add is null || picked <= add))
         {
             string names = string.Join(", ", gains.Take(picked).Select(g => $"'{g.Staff.Name}'"));
-            advice.Add(new($"또는 {teamName}의 {names} 최대 연속 근무일을 {StaffMemberEntity.ConsecutiveDaysLimit}일로 올리면 직원을 더 두지 않아도 됩니다(다른 조건이 같을 때).", PreValidateAdviceKind.RaiseMaxConsecutive, team.Id, StaffMemberEntity.ConsecutiveDaysLimit));
+            advice.Add(new($"또는 {teamName}의 {names}의 최대 연속 근무일을 {StaffMemberEntity.ConsecutiveDaysLimit}일로 올리면 직원을 더 두지 않아도 됩니다(다른 조건이 같을 때).", PreValidateAdviceKind.RaiseMaxConsecutive, team.Id, StaffMemberEntity.ConsecutiveDaysLimit));
         }
 
         return advice;
@@ -296,7 +306,7 @@ public static class PreValidateAdvisor
     }
 
     internal static List<PreValidateAdvice> WantedOverMax(StaffMemberEntity s, int wanted, int maxOff) =>
-        [new($"'{s.Name}'의 희망 휴무 {wanted}일 중 {wanted - maxOff}일을 지우세요(최대 {maxOff}일).", PreValidateAdviceKind.ReduceWanted, (int)s.Id, wanted - maxOff)];
+        [new($"'{s.Name}'의 희망 휴무 {wanted}일 중 {wanted - Shown(maxOff)}일을 지우세요(최대 {Shown(maxOff)}일).", PreValidateAdviceKind.ReduceWanted, (int)s.Id, wanted - Shown(maxOff))];
 
     internal static List<PreValidateAdvice> WantedBeforeNight(StaffMemberEntity s) =>
         [new($"'{s.Name}'의 1일 희망 휴무 1건을 다른 날로 옮기세요.", PreValidateAdviceKind.ReduceWanted, (int)s.Id, 1)];

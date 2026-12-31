@@ -131,9 +131,9 @@ public class RelaxationFlowTests : IDisposable
         // 허락하지 않으면 시작은 막히고, 허락하면 연속 근무 한도 완화를 미리 알린다.
         Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화");
         setup.Relax = true;
-        // 휴무가 모자란 달이라 휴무 기준 완화 한 줄이 연속 근무일 늘리기까지 순서로 알린다(별도 줄은 없다).
+        // 휴무가 모자란 달이라 휴무 기준 완화 한 줄이 연속 근무 한도 늘리기까지 순서로 알린다(별도 줄은 없다).
         Assert.DoesNotContain(setup.Checks, check => check.Title == "연속 근무 한도 완화");
-        Assert.Contains(setup.Checks, check => check.Title == "휴무 기준 완화" && check.Detail.Contains("연속 근무일 늘리기"));
+        Assert.Contains(setup.Checks, check => check.Title == "휴무 기준 완화" && check.Detail.Contains("연속 근무 한도 늘리기"));
         setup.Start();
         await TestRosters.FinishAsync(vm, running);
 

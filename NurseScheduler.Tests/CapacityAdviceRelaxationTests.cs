@@ -95,10 +95,19 @@ public class CapacityAdviceRelaxationTests
                         break;
                     case PreValidateAdviceKind.EnableRelaxation:
                         Assert.False(allowed, where);
+                        Assert.True(advice.Amount >= limit, $"{where}: 사용자의 한도 {limit}일보다 낮은 한도 {advice.Amount}일을 권했습니다");
                         Assert.False(Blocked(Request(month, t1, t2, run, true, advice.Amount)), $"{where}: 완화(한도 {advice.Amount}일)를 켜도 막힘");
-                        if (advice.Amount > 1)
+                        if (advice.Amount > limit)
                         {
                             Assert.True(Blocked(Request(month, t1, t2, run, true, advice.Amount - 1)), $"{where}: 한도 {advice.Amount - 1}일로도 풀림");
+                        }
+
+                        if (advice.Amount > limit)
+                        {
+                            bool upward = Enumerable.Range(advice.Amount, 3 - advice.Amount + 1).All(l => !Blocked(Request(month, t1, t2, run, true, l)));
+                            Assert.Equal(upward, advice.Text.Contains($"{advice.Amount}일 이상으로 늘려야"));
+                            Assert.Equal(!upward, advice.Text.Contains($"{advice.Amount}일로 늘려야"));
+                            seen["monotone-" + upward] = seen.GetValueOrDefault("monotone-" + upward) + 1;
                         }
 
                         break;
@@ -126,6 +135,7 @@ public class CapacityAdviceRelaxationTests
         Assert.True(seen.GetValueOrDefault(PreValidateAdviceKind.TeamMembers) > 50, "직원 늘리기 권고가 너무 적습니다");
         Assert.True(seen.GetValueOrDefault(PreValidateAdviceKind.EnableRelaxation) > 5, "완화 켜기 권고가 너무 적습니다");
         Assert.True(seen.GetValueOrDefault(PreValidateAdviceKind.RaiseMaxConsecutive) > 5, "연속 근무일 올리기 권고가 너무 적습니다");
+        Assert.True(seen.GetValueOrDefault("monotone-True") > 0, "한도를 늘려야 풀리는 경우가 없습니다");
     }
 
     [Fact]
@@ -139,6 +149,59 @@ public class CapacityAdviceRelaxationTests
         Assert.StartsWith($"{RelaxationTexts.RowName}를 켜세요(1팀의 근무 인원 부족이", issue.Advice[0].Text);
         Assert.EndsWith("설정의 휴무 줄이기 한도도 1일에서 2일 이상으로 늘려야 합니다.", issue.Advice[0].Text);
         Assert.Equal("'휴무 기준과 연속 근무 한도 완화'", RelaxationTexts.RowName);
+    }
+
+    [Fact]
+    public void NeverAdvisesALimitBelowTheUsersOwn_EvenWhenOnlyALowerLimitWouldClearIt()
+    {
+        // 6월, 1팀 4명(리더 1, 직원 2는 연속 1일 한도): 설정의 한도가 2일이면 완화를 켜도 최소 휴무가 올라 근무 인원이 여전히 모자란다.
+        // 한도 1일로 보면 풀리지만 사용자의 한도(2일)보다 낮추라고는 하지 않으므로 완화 켜기 권고가 없다.
+        var request = Request(6, 4, 0, run: 1, allowed: false, limit: 2);
+        request.StaffMembers.First(s => s.Id == 3).MaxConsecutiveDays = 4;
+        request.Teams = [request.Teams[0]];
+        var issue = Capacity(request)!;
+        var relaxed = Request(6, 4, 0, run: 1, allowed: true, limit: 2);
+        relaxed.Teams = [relaxed.Teams[0]];
+        Assert.True(Blocked(relaxed));
+        var lower = Request(6, 4, 0, run: 1, allowed: true, limit: 1);
+        lower.Teams = [lower.Teams[0]];
+
+        Assert.DoesNotContain(issue.Advice, a => a.Kind == PreValidateAdviceKind.EnableRelaxation);
+        Assert.Contains(issue.Advice, a => a.Kind == PreValidateAdviceKind.TeamMembers);
+    }
+
+    [Fact]
+    public void RaiseRunGain_CountsTheRelaxedLimit_WhenRelaxationIsAllowed()
+    {
+        // 최소 휴무가 3일이라 늘린 한도로는 한 사람이 27회까지, 4일 한도로는 24회까지다. 한도 1일 직원은 15회라 올리면 12회(4일 한도로 세면 9회)가 늘어난다.
+        // 직원 4명(한도 1일 둘, 4일 둘)의 합이 84회이고 94회가 필요해 10회가 모자라므로, 한 명만 올리면 된다(4일 한도로 세면 두 명).
+        var request = Request(6, 4, 4, run: 4, allowed: true, limit: 1);
+        var members = new List<StaffMemberEntity>
+        {
+            new() { Id = 1, Name = "가", TeamId = 1, Role = NurseRole.Leader, MaxConsecutiveDays = 1 },
+            new() { Id = 2, Name = "나", TeamId = 1, Role = NurseRole.General, MaxConsecutiveDays = 1 },
+            new() { Id = 3, Name = "다", TeamId = 1, Role = NurseRole.General, MaxConsecutiveDays = 4 },
+            new() { Id = 4, Name = "라", TeamId = 1, Role = NurseRole.General, MaxConsecutiveDays = 4 },
+        };
+
+        var advice = PreValidateAdvisor.Capacity(request, request.Teams[0], "1팀", members, 30, 94, 3)!;
+
+        var raise = Assert.Single(advice, a => a.Kind == PreValidateAdviceKind.RaiseMaxConsecutive);
+        Assert.Equal("또는 1팀의 '가'의 최대 연속 근무일을 4일로 올리면 직원을 더 두지 않아도 됩니다(다른 조건이 같을 때).", raise.Text);
+    }
+
+    [Fact]
+    public void ShownOffDays_NeverGoBelowZero_WhenTheStaffIsSoSmallThatTheFormulaIsNegative()
+    {
+        // 5월에 한 팀 3명이면 필요한 근무가 직원의 모든 날보다 많아 1인당 휴무 계산이 음수가 된다. 막는 판단은 그대로이고 보이는 일수만 0이다.
+        var request = Request(5, 3, 0, 4, allowed: false, limit: 1);
+        request.Teams = [request.Teams[0]];
+        var issues = InfeasibilityDiagnostics.PreValidateDetailed(request).Issues;
+
+        var capacity = Assert.Single(issues, i => i.Text.Contains(Title));
+        Assert.Contains("고르게 나누면 3명이 최대", capacity.Text);
+        Assert.Contains("휴무를 전 직원에게 0~0일씩", capacity.Text);
+        Assert.DoesNotContain(issues, i => System.Text.RegularExpressions.Regex.IsMatch(i.Text + string.Join(" ", i.Advice.Select(a => a.Text)), "-[0-9]"));
     }
 
     [Fact]
@@ -178,7 +241,7 @@ public class CapacityAdviceRelaxationTests
 
         var raise = Assert.Single(issue.Advice, a => a.Kind == PreValidateAdviceKind.RaiseMaxConsecutive);
         Assert.Equal((1, 4), (raise.Target, raise.Amount));
-        Assert.Matches("^또는 1팀의 '직원[0-9]+'(, '직원[0-9]+')? 최대 연속 근무일을 4일로 올리면 직원을 더 두지 않아도 됩니다", raise.Text);
+        Assert.Matches("^또는 1팀의 '직원[0-9]+'(, '직원[0-9]+')?의 최대 연속 근무일을 4일로 올리면 직원을 더 두지 않아도 됩니다", raise.Text);
         var hire = Assert.Single(issue.Advice, a => a.Kind == PreValidateAdviceKind.TeamMembers);
         Assert.True(Regex.Matches(raise.Text, "'직원").Count <= hire.Amount);
     }

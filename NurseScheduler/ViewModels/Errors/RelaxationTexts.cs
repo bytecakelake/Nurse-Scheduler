@@ -95,13 +95,13 @@ public static class RelaxationTexts
 
             if (stage.RelaxRun)
             {
-                parts.Add("연속 근무일 늘리기");
+                parts.Add("연속 근무 한도 늘리기");
             }
 
             return string.Join("와 ", parts);
         }
 
-        string runNote = stages.Any(stage => stage.RelaxRun) ? " 연속 근무일 늘리기가 든 것은 그것이 없는 앞의 시도가 모두 불가능으로 증명된 뒤에만 씁니다." : string.Empty;
+        string runNote = stages.Any(stage => stage.RelaxRun) ? " 연속 근무 한도 늘리기가 든 것은 그것이 없는 앞의 시도가 모두 불가능으로 증명된 뒤에만 씁니다." : string.Empty;
         return $"{request.Month}월은 휴무가 {plan.Shortfall}일 모자라(휴무 기준 {plan.Basis}일 × {people}명) 휴무 기준을 완화해 만듭니다. " +
                $"완화 없이는 만들 수 없어 다음 순서로 시도합니다. 앞의 것으로 다음 달 1~{CpSatSolverSettings.LookaheadDays}일까지 이어 갈 수 있으면 뒤의 것은 쓰지 않고, " +
                $"다음 달을 이어 가는 것이 덜 많은 완화보다 앞서므로 앞의 것이 이어 가지 못하면 뒤의 것을 쓸 수 있습니다.{runNote} {string.Join(" → ", stages.Select(Name))}";
