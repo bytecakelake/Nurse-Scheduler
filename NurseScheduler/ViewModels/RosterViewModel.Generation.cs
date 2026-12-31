@@ -254,6 +254,14 @@ public partial class RosterViewModel
         {
             result = await Task.Run(() => _generate(request, reporter.Report, cts.Token));
         }
+        catch (Exception e)
+        {
+            // 솔버를 부르다 던진 예외(예: 네이티브 라이브러리를 읽지 못함)는 앱을 멈추거나 진행 대화상자를 남기지 않는다. 저장된 근무표는 그대로다.
+            Dialog.Close(running);
+            LoadSavedSchedule();
+            ShowError(GenerationErrors.SolverFailed(year, month, savedRosterKept: RosterRows.Count > 0, e));
+            return false;
+        }
         finally
         {
             ticking.Cancel();

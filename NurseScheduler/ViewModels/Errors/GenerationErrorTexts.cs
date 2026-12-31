@@ -14,6 +14,8 @@ public static class GenerationErrorTexts
         GenerationErrors.RuleCheckFailedCode => "근무표를 만들었지만 규칙 검사에서 위반이 나와 쓰지 않았습니다. 프로그램 오류이니 개발자에게 알려 주세요.",
         GenerationErrors.ResultBreaksRulesCode =>
             $"만든 근무표가 근무 규칙을 {error.Screen["count"]}건 어겨 저장하지 않았습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} {error.Screen["firstMessage"]}",
+        GenerationErrors.SolverFailedCode =>
+            $"근무표를 만드는 중 프로그램 오류가 나서 만들지 못했습니다.{((bool)error.Screen["savedRosterKept"] ? " 저장된 근무표는 그대로입니다." : string.Empty)} 다시 만들어 보고, 같은 오류가 나면 개발자에게 알려 주세요.",
         GenerationErrors.TooFewStaffCode => $"최소 {error.Screen["required"]}명 이상의 간호사가 필요합니다.",
         GenerationErrors.InputChangedWhileAskingCode =>
             (bool)error.Screen["teamsChanged"]

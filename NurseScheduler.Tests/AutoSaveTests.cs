@@ -125,6 +125,61 @@ public class AutoSaveTests : IDisposable
 
     // ---- 생성하기 대화상자 ---------------------------------------------------------------------------------------
 
+    // ---- 솔버 예외(planning#51) ----------------------------------------------------------------------------------
+
+    [UiFact]
+    public async Task SolverThrows_ClosesTheRunningDialog_ReportsTheCause_KeepsTheSavedRoster_AndAllowsRetry()
+    {
+        var (_, _, old) = await WithSavedRosterAsync();
+        bool fail = true;
+        var healthy = new ControlledGenerator { Result = Alternative() };
+        var retryVm = new RosterViewModel(_db, (request, report, token) => fail
+            ? throw new DllNotFoundException("ortools")
+            : healthy.Generate(request, report, token)) { SelectedYear = Year, SelectedMonth = Month };
+
+        var generation = retryVm.GenerateScheduleCommand.ExecuteAsync(null);
+        (await TestRosters.SetupDialogAsync(retryVm)).Start();
+        await TestRosters.WaitUntil(() => retryVm.Dialog.Current is NoticeDialogViewModel, retryVm.Dialog);
+
+        Assert.False(retryVm.IsGenerating);
+        Assert.IsNotType<RunningDialogViewModel>(retryVm.Dialog.Current);
+        Assert.True(retryVm.HasError);
+        Assert.Contains("프로그램 오류", retryVm.StatusMessage);
+        Assert.Contains("저장된 근무표는 그대로입니다", retryVm.StatusMessage);
+        Assert.Equal(old, Saved());
+        Assert.Equal(old, Shown(retryVm));
+
+        ((NoticeDialogViewModel)retryVm.Dialog.Current!).Cancel();
+        await Within(generation, retryVm);
+        Assert.False(retryVm.IsBusy);
+        Assert.False(retryVm.Dialog.IsOpen);
+
+        fail = false; // 다시 만들 수 있다.
+        await Within(TestRosters.GenerateAsync(retryVm), retryVm);
+        Assert.Equal(Cells(Alternative()), Saved());
+    }
+
+    [UiFact]
+    public async Task SolverThrows_FromTheWantedOffPage_ClosesTheDialog_AndLeavesTheWindowUsable()
+    {
+        var main = new MainViewModel(() => { }, _db, generate: (_, _, _) => throw new DllNotFoundException("ortools"));
+        main.RosterVm.SelectedYear = Year;
+        main.RosterVm.SelectedMonth = Month;
+        main.ShowWantedOffCommand.Execute(null);
+
+        main.WantedOffVm.GenerateCommand.Execute(null);
+        var setup = await TestRosters.SetupDialogAsync(main.RosterVm);
+        setup.Start();
+        await TestRosters.WaitUntil(() => main.Dialog.Current is NoticeDialogViewModel, main.Dialog);
+
+        Assert.False(main.RosterVm.IsGenerating);
+        Assert.True(main.RosterVm.HasError);
+        Assert.Equal(AppPage.WantedOff, main.Page);
+        ((NoticeDialogViewModel)main.Dialog.Current!).Cancel();
+        await TestRosters.WaitUntil(() => !main.RosterVm.IsBusy, main.Dialog);
+        Assert.False(main.Dialog.IsOpen);
+    }
+
     [UiFact]
     public async Task Generate_AlwaysShowsTheDialogFirst_AndNothingStartsBeforeStart()
     {

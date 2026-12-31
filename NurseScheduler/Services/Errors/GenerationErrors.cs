@@ -15,6 +15,7 @@ public static class GenerationErrors
     public const string ModelFailedCode = "generation.model-failed";
     public const string RuleCheckFailedCode = "generation.rule-check-failed";
     public const string ResultBreaksRulesCode = "generation.result-breaks-rules";
+    public const string SolverFailedCode = "generation.solver-failed";
     public const string TooFewStaffCode = "generation.too-few-staff";
     public const string InputChangedWhileAskingCode = "generation.input-changed-while-asking";
     public const string InputChangedWhileCalculatingCode = "generation.input-changed-while-calculating";
@@ -50,6 +51,13 @@ public static class GenerationErrors
         new(ResultBreaksRulesCode,
             screen: AppError.Values(("count", violations.Count), ("firstMessage", violations[0].Message), ("savedRosterKept", savedRosterKept)),
             log: ViolationLog(violations, year, month));
+
+    /// <summary>솔버를 부르다 예외가 났다(예: 네이티브 라이브러리를 읽지 못함). 원본 예외는 <c>Cause</c>에 담는다. <paramref name="savedRosterKept"/>는 저장된 근무표가 화면에 남았는지다.</summary>
+    public static AppError SolverFailed(int year, int month, bool savedRosterKept, Exception cause) =>
+        new(SolverFailedCode,
+            screen: AppError.Values(("savedRosterKept", savedRosterKept)),
+            log: AppError.Values(("year", year), ("month", month)),
+            cause: cause);
 
     public static AppError TooFewStaff(int staffCount, int required) =>
         new(TooFewStaffCode,
