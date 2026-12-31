@@ -49,6 +49,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="NurseScheduler.Cli.Tests" />
+    <InternalsVisibleTo Include="NurseScheduler.DiagnosticLogProbe" />
   </ItemGroup>
 
 </Project>

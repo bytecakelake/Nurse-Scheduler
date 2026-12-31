@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using NLog;
@@ -32,61 +30,62 @@ internal sealed partial class DiagnosticFileStore(
         Action reportedDrops,
         DateTimeOffset now)
     {
-        // 원자적 덧붙이기만으로는 크기 확인과 삭제까지 원자적이지 않습니다. 한 묶음의 쓰기와 정리를 함께 잠급니다.
-        string path = OperatingSystem.IsWindows() ? _folder.ToUpperInvariant() : _folder;
-        string key = "NurseScheduler.DiagnosticLog." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        using var mutex = new Mutex(false, key, new NamedWaitHandleOptions { CurrentUserOnly = OperatingSystem.IsWindows(), CurrentSessionOnly = false });
+        if (lines.Count == 0 && !Directory.Exists(_folder) && queueDropped == 0 && writeDropped == 0 && _pruneFailures == 0)
+            return;
+
+        // Unix NativeAOT의 이름 있는 Mutex는 프로세스 안에서만 동작합니다. 폴더 안 고정 파일의 OS 잠금을 씁니다.
+        // 원자적 덧붙이기만으로는 크기 확인과 삭제까지 보호하지 못하므로, 한 묶음의 쓰기와 정리를 함께 잠급니다.
+        Directory.CreateDirectory(_folder);
+        using var folderLock = LockFolder();
+        if (Directory.Exists(_folder))
+            _pruneFailures += Prune(now, byAge: true);
         try
         {
-            if (!mutex.WaitOne(TimeSpan.FromSeconds(1)))
-                return;
-        }
-        catch (AbandonedMutexException)
-        {
-            // 먼저 쓰던 프로세스가 끝났지만 잠금은 얻었습니다. 디스크에 있는 파일부터 다시 봅니다.
-        }
-
-        try
-        {
-            if (lines.Count == 0 && !Directory.Exists(_folder) && queueDropped == 0 && writeDropped == 0 && _pruneFailures == 0)
-                return;
-
-            if (Directory.Exists(_folder))
-                _pruneFailures += Prune(now, byAge: true);
-            try
+            if (lines.Count > 0 || queueDropped > 0 || writeDropped > 0)
             {
-                if (lines.Count > 0 || queueDropped > 0 || writeDropped > 0)
+                using var factory = Open(out var sink);
+                foreach (string line in lines)
                 {
-                    using var factory = Open(out var sink);
-                    foreach (string line in lines)
-                    {
-                        WriteLine(sink, line);
-                        saved();
-                    }
-
-                    if (queueDropped > 0 || writeDropped > 0)
-                    {
-                        WriteLine(sink, format(LogLevel.Warn, "log.dropped", [("queue", queueDropped), ("write", writeDropped)]));
-                        reportedDrops();
-                    }
+                    WriteLine(sink, line);
+                    saved();
                 }
-            }
-            finally
-            {
-                if (Directory.Exists(_folder))
-                    _pruneFailures += Prune(now, byAge: false);
-            }
 
-            if (_pruneFailures > 0)
-            {
-                using (var factory = Open(out var sink))
-                    WriteLine(sink, format(LogLevel.Warn, "log.prune-failed", [("count", _pruneFailures)]));
-                _pruneFailures = Prune(now, byAge: false);
+                if (queueDropped > 0 || writeDropped > 0)
+                {
+                    WriteLine(sink, format(LogLevel.Warn, "log.dropped", [("queue", queueDropped), ("write", writeDropped)]));
+                    reportedDrops();
+                }
             }
         }
         finally
         {
-            mutex.ReleaseMutex();
+            if (Directory.Exists(_folder))
+                _pruneFailures += Prune(now, byAge: false);
+        }
+
+        if (_pruneFailures > 0)
+        {
+            using (var factory = Open(out var sink))
+                WriteLine(sink, format(LogLevel.Warn, "log.prune-failed", [("count", _pruneFailures)]));
+            _pruneFailures = Prune(now, byAge: false);
+        }
+    }
+
+    private FileStream LockFolder()
+    {
+        string path = Path.Combine(_folder, "diagnostic.lock");
+        long deadline = Environment.TickCount64 + 1000;
+        while (true)
+        {
+            try
+            {
+                // 다른 프로세스가 같은 파일을 열어 기다릴 수 있으므로 잠금 파일 자체는 지우지 않습니다.
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(10);
+            }
         }
     }
 
