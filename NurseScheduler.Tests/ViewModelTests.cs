@@ -621,6 +621,27 @@ public class ViewModelTests : IDisposable
         _dbService.GetAllStaff().Select(s => $"{s.Id}|{s.Name}|{s.Role}|{s.TeamId}|{s.MaxConsecutiveDays}").ToList();
 
     [UiFact]
+    public async Task Import_ToastCountEqualsThePanelCount_AndTenureOrderComparesOnlyPeopleWithNights()
+    {
+        // 1팀 일반 2번(근속 40개월)이 밤 근무 1회, 더 짧은 3번(10개월)은 밤 근무 0회. 선택을 모르는 불러온 근무표는 밤 근무가 1회 이상인 사람끼리만 견준다.
+        foreach (var (id, tenure) in new (uint, int)[] { (2, 40), (3, 10) })
+        {
+            var person = _dbService.GetAllStaff().Single(s => s.Id == id);
+            person.TenureMonths = tenure;
+            Assert.Null(_dbService.UpdateStaff(person));
+        }
+
+        var vm = new RosterViewModel(_dbService, new ControlledGenerator().Generate) { SelectedYear = 2026, SelectedMonth = 5 };
+        var longer = _dbService.GetAllStaff().Single(s => s.Id == 2);
+
+        await TestRosters.ImportAsync(vm, WriteRosterFile(31, (longer.Id.ToString(), longer.Name, ["N"])), accept: true);
+
+        Assert.True(vm.HasRoster);
+        Assert.DoesNotContain(vm.ValidationWarnings, w => w.RuleName == NurseScheduler.Services.Scheduler.RosterValidator.TenureOrderRule);
+        Assert.Contains($"확인할 내용 {vm.Panel.Count}건", vm.Toast.Text);
+    }
+
+    [UiFact]
     public async Task Import_SavesTheFileAtOnce_EvenWhenItBreaksRules_AndRefreshesWarningsTotalsAndSummary()
     {
         var vm = await GenerateAsync(5);
