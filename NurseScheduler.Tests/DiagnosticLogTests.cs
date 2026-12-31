@@ -253,6 +253,27 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void HeldFolderLockPreventsWritingAndReportsDroppedLineAfterRelease()
+    {
+        Directory.CreateDirectory(_folder);
+        using var log = Open();
+        using (var held = new FileStream(Path.Combine(_folder, "diagnostic.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None))
+        {
+            log.Info("blocked");
+            Assert.True(log.Flush(TimeSpan.FromSeconds(10)));
+            Assert.Empty(Files());
+        }
+
+        log.Info("resumed");
+        Assert.True(log.Flush());
+        Assert.Contains(" INFO resumed ", AllText());
+        Assert.Contains(" WARN log.dropped ", AllText());
+        Assert.Contains(" queue=0 write=1", AllText());
+        Assert.DoesNotContain(" INFO blocked ", AllText());
+    }
+
+    [Fact]
     public void ABlockedFileDropsTheBatchAndReportsItOnceWritingResumes()
     {
         string active = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
