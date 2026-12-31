@@ -663,7 +663,7 @@ public partial class RosterViewModel : ViewModelBase
                 ShownYear, ShownMonth, StaffList, MonthTeams(ShownYear, ShownMonth), assignments, _databaseService.GetWantedOffs(ShownYear, ShownMonth), ValidationWarnings, info);
             int spread = RosterIssueFinder.MaxSpread(ShownYear, ShownMonth, RosterRows.Select(r => r.Staff).ToList(), MonthTeams(ShownYear, ShownMonth), assignments);
             string relaxationText = info is { Relaxation.IsNone: false }
-                ? RelaxationTexts.Summary(ShownYear, ShownMonth, info.Relaxation, NameOfStaff)
+                ? RelaxationTexts.Summary(ShownMonth, info.Relaxation, NameOfStaff)
                 : string.Empty;
             Panel.Update(ShownYear, ShownMonth, issues, info, spread, failure, relaxationText);
         }

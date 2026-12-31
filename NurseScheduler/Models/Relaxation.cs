@@ -59,8 +59,9 @@ public sealed class RelaxationOptions
 /// <summary>
 /// 만들기가 시도하는 완화의 한 단계. <see cref="None"/>이 완화 없음이다.
 /// <see cref="MaxReducedPeople"/>은 휴무 줄이기에서 휴무가 줄어드는 사람 수의 상한이며 모르면 null이다(제한 없음).
+/// <see cref="Union"/>은 불가능 진단만 쓰는 단계로, 허락한 완화를 모두 합친 가장 느슨한 모델(휴무 범위는 가능한 단계의 합집합, M은 월·금에 0~1명)을 뜻한다.
 /// </summary>
-public readonly record struct RelaxationStage(bool RemoveMid, int OffDayDeviation, int? MaxReducedPeople = null)
+public readonly record struct RelaxationStage(bool RemoveMid, int OffDayDeviation, int? MaxReducedPeople = null, bool Union = false)
 {
     public static RelaxationStage None => default;
 

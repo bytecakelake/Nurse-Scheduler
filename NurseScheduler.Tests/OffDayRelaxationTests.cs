@@ -161,12 +161,22 @@ public class OffDayRelaxationTests
     }
 
     [Fact]
-    public void Planner_TriesTheFewestReducedPeopleFirstAndWidensOneByOne()
+    public void Planner_TriesTheSmallestLargestCutFirst_ThenTheFewestPeople()
     {
         var attempts = RelaxationPlanner.Attempts(Request(OneTeam(), allowed: true, limit: 2)).ToList();
-        // 휴무 줄이기(한도 2일): 2일 모자라니 1명이 2일 줄이면 된다. 1명부터 직원 수(5명)까지 하나씩 늘린다. 그 뒤가 M 없애기다.
-        Assert.Equal([1, 2, 3, 4, 5], attempts.Where(a => a is { RemoveMid: false }).Select(a => a.MaxReducedPeople!.Value));
-        Assert.Equal(new RelaxationStage(true, 0), attempts[^1]);
+
+        // 2일 모자란다. 줄임 상한 1일: 2명이 1일씩. 상한 2일: 가장 큰 줄임이 2일이려면 1명뿐이다. 그 뒤가 M 없애기다.
+        Assert.Equal(
+            [new RelaxationStage(false, 1, 2), new RelaxationStage(false, 2, 1), new RelaxationStage(true, 0)],
+            attempts);
+    }
+
+    [Fact]
+    public void Planner_WithLimitThree_NeverTriesACutLargerThanTheShortfall()
+    {
+        // 모자람이 2일이면 한 사람이 3일을 줄일 일이 없으므로 줄임 상한 3의 시도는 없다.
+        var attempts = RelaxationPlanner.Attempts(Request(OneTeam(), allowed: true, limit: 3)).Where(a => a is { RemoveMid: false }).ToList();
+        Assert.Equal([new RelaxationStage(false, 1, 2), new RelaxationStage(false, 2, 1)], attempts);
     }
 
     // ---- 엔진: 완화 없이는 만들지 않고, 완화하면 쓴 것을 알린다 ----
@@ -205,13 +215,16 @@ public class OffDayRelaxationTests
     }
 
     [Fact]
-    public void Engine_WithAHigherLimit_ReducesOnePersonByTwoDaysInsteadOfTwoPeople()
+    public void Engine_WithAHigherLimit_StillCutsOneDayEachWhenThatSuffices()
     {
-        var result = Solve(Request(OneTeam(), allowed: true, limit: 2));
+        // 한도 2·3일은 상한일 뿐이다. 1일씩 줄여 메울 수 있으면 아무도 2일을 줄이지 않는다.
+        foreach (int limit in new[] { 2, 3 })
+        {
+            var result = Solve(Request(OneTeam(), allowed: true, limit: limit));
 
-        var (id, days) = Assert.Single(result.Relaxation!.OffDayReductions);
-        Assert.Equal(2, days);
-        Assert.Equal(Basis - 2, OffDays(result, id));
+            Assert.Equal(2, result.Relaxation!.OffDayReductions.Count);
+            Assert.All(result.Relaxation.OffDayReductions.Values, days => Assert.Equal(1, days));
+        }
     }
 
     [Fact]
@@ -492,17 +505,133 @@ public class OffDayRelaxationTests
         Assert.DoesNotContain(issues, text => text.StartsWith("[휴무 기준"));
     }
 
+    private static List<string> ConflictsFor(RelaxationKind first, int limit = 1, int wishedDays = 14)
+    {
+        var request = Request(OneTeam(), allowed: true, first: first, limit: limit);
+        request.WantedRequests = [.. Enumerable.Range(1, wishedDays).Select(d => new WantedOffEntity { StaffMemberId = 3, Year = Year, Month = May, Day = d })];
+        return CpSatSchedulerEngine.FindConflicts(request, CancellationToken.None);
+    }
+
     [Fact]
     public void FindConflicts_NamesTheBasisAsAConditionOnEveryone()
     {
-        // 완화로 메워지는 입력에서 휴무가 허용한 범위(M 없애기 단계 12~13일)보다 많은 희망 휴무가 부딪히면 원인에 휴무 기준이 들어간다.
-        var staff = OneTeam();
-        var request = Request(staff, allowed: true);
-        request.WantedRequests = [.. Enumerable.Range(1, 14).Select(d => new WantedOffEntity { StaffMemberId = 3, Year = Year, Month = May, Day = d })];
+        // 완화로 메워지는 입력에서 휴무가 허용한 범위(12~13일)보다 많은 희망 휴무가 부딪히면 원인에 휴무 기준이 들어간다.
+        var conflicts = ConflictsFor(RelaxationKind.OffDayDeviation);
 
-        var conflicts = CpSatSchedulerEngine.FindConflicts(request, CancellationToken.None);
         Assert.Contains(conflicts, text => text.Contains("직원3") && text.Contains("희망 휴무"));
         Assert.Contains(conflicts, text => text.Contains("직원3") && text.Contains("토·일 10일 + 1일"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void FindConflicts_DoesNotDependOnWhichRelaxationComesFirst(int limit)
+    {
+        // 진단은 허락한 완화를 모두 합친 모델로 하므로 먼저 쓸 완화 설정이 결과를 바꾸지 않는다.
+        Assert.Equal(ConflictsFor(RelaxationKind.OffDayDeviation, limit), ConflictsFor(RelaxationKind.MidRemoval, limit));
+        Assert.Equal(RelaxationPlanner.Loosest(Request(OneTeam(), allowed: true, first: RelaxationKind.OffDayDeviation, limit: limit)),
+                     RelaxationPlanner.Loosest(Request(OneTeam(), allowed: true, first: RelaxationKind.MidRemoval, limit: limit)));
+    }
+
+    [Fact]
+    public void FindConflicts_UnionModel_AllowsAnyRelaxedShapeButNotAnImpossibleOne()
+    {
+        // 합집합 모델: 한 사람의 휴무를 기준 − 한도(10일)까지 줄이는 것도, M 없는 12~13일도 모두 풀린다. 한도 밖(9일)은 아니다.
+        var request = Request(OneTeam(), allowed: true);
+        var built = RosterModel.Build(request, diagnosticMode: true, lookaheadDays: 0, stage: RelaxationPlanner.Loosest(request));
+        built.Model.AddAssumptions(built.Groups.Keys.ToList());
+        Assert.True(IsSolvable(built, Off(built, 3) == Basis - 1));
+        Assert.True(IsSolvable(built, Off(built, 3) == 13));
+        Assert.False(IsSolvable(built, Off(built, 3) == Basis - 2));
+        Assert.True(IsSolvable(built, built.X[(3, 1, ShiftCodes.Mid)] == 1)); // 5월 1일은 금요일: M이 있어도 없어도 된다
+    }
+
+    // ---- 불러온 근무표의 완화 추정 ----
+
+    private static RosterRelaxation Infer(ScheduleRequest request, ScheduleResult result) =>
+        RelaxationPlanner.Infer(request.Year, request.Month, request.WorkingStaff, result.Assignments, request.Teams);
+
+    [Fact]
+    public void Infer_ReadsTheDeviationAndTheMidRemovalBackFromTheRoster()
+    {
+        var request = Request(OneTeam(), allowed: true);
+        var cut = Solve(request);
+        var inferredCut = Infer(request, cut);
+        Assert.Equal(cut.Relaxation!.OffDayReductions.OrderBy(p => p.Key), inferredCut.OffDayReductions.OrderBy(p => p.Key));
+        Assert.False(inferredCut.MidRemoved);
+
+        var noMidRequest = Request(OneTeam(), allowed: true, first: RelaxationKind.MidRemoval);
+        var noMid = Solve(noMidRequest);
+        var inferredMid = Infer(noMidRequest, noMid);
+        Assert.True(inferredMid.MidRemoved);
+        Assert.Empty(inferredMid.OffDayReductions);
+        Assert.Empty(Hard(Validate(noMidRequest, noMid, inferredMid, saved: true)));
+        Assert.Empty(Hard(Validate(request, cut, inferredCut, saved: true)));
+    }
+
+    [Fact]
+    public void Infer_IsNothing_ForAMonthWhoseOffDaysAreNotShort()
+    {
+        var request = Request(TwoTeams(5), allowed: true);
+        var result = Solve(request);
+
+        Assert.True(Infer(request, result).IsNone);
+    }
+
+    [Fact]
+    public void Infer_KeepsWhatBeyondTheLimitAsAWarning_AndIgnoresAPartialMidGap()
+    {
+        var request = Request(OneTeam(), allowed: true);
+        var result = Solve(request);
+        var (cutPerson, _) = result.Relaxation!.OffDayReductions.First();
+
+        // 한 사람의 휴무를 3일 더 줄인다(기준 11일에서 4일 모자람). 한도 3일을 넘으므로 그 사람은 추정하지 않아 위반으로 남는다.
+        foreach (var day in result.Assignments[cutPerson].Where(pair => pair.Value == ShiftCodes.Off).Select(pair => pair.Key).Take(3).ToList())
+        {
+            result.Assignments[cutPerson][day] = ShiftCodes.Day;
+        }
+
+        var inferred = Infer(request, result);
+        Assert.DoesNotContain(cutPerson, inferred.OffDayReductions.Keys);
+        Assert.Contains(RosterValidator.OffDayBasisRule, Hard(Validate(request, result, inferred, saved: true)));
+
+        // M이 월·금 일부에만 없으면(M 하나가 남아 있으면) M 없애기로 보지 않는다.
+        var noMidRequest = Request(OneTeam(), allowed: true, first: RelaxationKind.MidRemoval);
+        var noMid = Solve(noMidRequest);
+        Assert.True(Infer(noMidRequest, noMid).MidRemoved);
+        var (person, midDay) = noMidRequest.WorkingStaff
+            .SelectMany(m => Enumerable.Range(1, 31).Where(d => RosterMath.IsMidShiftDay(Year, May, d) && ShiftCodes.IsOff(noMid.Assignments[m.Id][d])).Select(d => (m.Id, d)))
+            .First();
+        noMid.Assignments[person][midDay] = ShiftCodes.Mid;
+        Assert.False(Infer(noMidRequest, noMid).MidRemoved);
+    }
+
+    // ---- 시작 전 안내와 사전 점검 문구 ----
+
+    [Fact]
+    public void Preview_TellsTheShortfallAndTheOrder_OnlyWhenRelaxationWillBeUsed()
+    {
+        var text = ViewModels.Errors.RelaxationTexts.Preview(Request(OneTeam(), allowed: true));
+        Assert.Contains("5월은 휴무가 2일 모자라(휴무 기준 11일 × 5명)", text);
+        Assert.Contains("휴무 줄이기(한 사람당 최대 1일) → M 없애기(월·금 M 9회)", text);
+
+        Assert.Contains("M 없애기(월·금 M 9회) → 휴무 줄이기", ViewModels.Errors.RelaxationTexts.Preview(Request(OneTeam(), allowed: true, first: RelaxationKind.MidRemoval)));
+        Assert.Equal(string.Empty, ViewModels.Errors.RelaxationTexts.Preview(Request(OneTeam(), allowed: false)));
+        Assert.Equal(string.Empty, ViewModels.Errors.RelaxationTexts.Preview(Request(TwoTeams(5), allowed: true)));
+    }
+
+    [Fact]
+    public void PreValidate_DoesNotAdviseRaisingTheLimitWhenItIsAlreadyThree()
+    {
+        // 한 팀 4명 5월은 22일 모자라 M 없애기 9일 + 4명 × 한도로 메우려면 한도 3일(12일)로도 1일 모자란다.
+        string Issue(int limit) => Assert.Single(InfeasibilityDiagnostics.PreValidate(Request(OneTeam(4), allowed: true, limit: limit)).Issues,
+            text => text.StartsWith("[휴무 기준 완화로도 부족]"));
+
+        Assert.Contains("설정의 휴무 줄이기 한도를 늘려 주세요", Issue(2));
+        var atMax = Issue(3);
+        Assert.DoesNotContain("한도를 늘려", atMax);
+        Assert.Contains("이미 최대(3일)", atMax);
+        Assert.Contains("1일이 모자랍니다", atMax);
     }
 
     // ---- 이월 ----

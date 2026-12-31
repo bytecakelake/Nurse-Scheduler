@@ -71,8 +71,10 @@ public static class RelaxationPlanner
     };
 
     /// <summary>
-    /// 엔진이 풀어 볼 단계를 순서대로 돌려준다. 휴무 줄이기가 든 단계는 줄어드는 사람 수의 상한을 가장 작은 수부터 직원 수까지 하나씩 늘려 가며 시도한다
-    /// (줄어드는 사람 수를 가장 적게 하기 위해서다). 앞의 상한에서 규칙을 지키는 근무표가 있으면 더 큰 상한은 풀지 않는다.
+    /// 엔진이 풀어 볼 단계를 순서대로 돌려준다. 휴무 줄이기가 든 단계는 한도를 사람마다의 상한으로 보고, 가장 큰 줄임을 가장 작게(1일부터 한도까지),
+    /// 그다음 줄어드는 사람 수를 가장 적게, 줄이는 날 수는 모자란 일수로 정해져 있으므로 따로 줄이지 않는 순서로 시도한다.
+    /// 줄임 상한 c에서는 줄어드는 사람 수의 상한을 ceil(모자란 일수 / c)부터 min(직원 수, 모자란 일수 − (c − 1))까지 하나씩 늘린다
+    /// (앞 상한이 모두 안 되었으므로 가장 큰 줄임이 정확히 c인 경우만 남고, 그 경우 줄어드는 사람은 모자란 일수 − (c − 1)명을 넘을 수 없다).
     /// </summary>
     public static IEnumerable<RelaxationStage> Attempts(ScheduleRequest request)
     {
@@ -87,21 +89,43 @@ public static class RelaxationPlanner
                 continue;
             }
 
-            for (int people = Math.Max(1, plan.MinReducedPeople); people <= Math.Max(1, staffCount); people++)
+            for (int cut = 1; cut <= stage.OffDayDeviation; cut++)
             {
-                yield return stage with { MaxReducedPeople = people };
+                int most = Math.Min(staffCount, plan.Shortfall - (cut - 1));
+                for (int people = (plan.Shortfall + cut - 1) / cut; people <= most; people++)
+                {
+                    yield return stage with { OffDayDeviation = cut, MaxReducedPeople = people };
+                }
             }
         }
     }
 
     /// <summary>
-    /// 가장 느슨한 단계(허락한 완화를 모두 쓴 것). 불가능 진단이 사용자가 바꿀 수 있는 조건을 찾을 때, 사전 점검이 필요조건을 셀 때 쓴다.
-    /// 휴무 합계가 모자라지 않거나 완화를 허락하지 않았으면 완화 없음이다.
+    /// 불가능 진단이 쓰는 가장 느슨한 모델: 허락한 완화를 모두 합친 것(<see cref="RelaxationStage.Union"/>). 먼저 쓸 완화 설정과 상관없이 같다.
+    /// 어느 단계로도 근무표가 없다는 것은 이 모델에도 없다는 뜻이므로, 여기서 찾은 부딪히는 조건은 시도 순서와 상관없이 맞다.
+    /// 휴무 합계가 모자라지 않거나 완화를 허락하지 않았거나 허락한 완화로도 메우지 못하면 완화 없음이다.
     /// </summary>
     public static RelaxationStage Loosest(ScheduleRequest request)
     {
-        var stages = FeasibleStages(request);
-        return stages.Count == 0 ? RelaxationStage.None : stages[^1];
+        if (FeasibleStages(request).Count == 0)
+        {
+            return RelaxationStage.None;
+        }
+
+        int limit = Math.Clamp(request.Options.Relaxation.OffDayLimit, RelaxationOptions.MinOffDayLimit, RelaxationOptions.MaxOffDayLimit);
+        return new RelaxationStage(RemoveMid: true, OffDayDeviation: limit, Union: true);
+    }
+
+    /// <summary>
+    /// 합집합 모델(<see cref="RelaxationStage.Union"/>)의 1인당 휴무 범위: 가능한 모든 단계의 범위를 합친 것(가장 작은 최소, 가장 큰 최대).
+    /// 합집합 모델은 근무표를 만들지 않고 진단에만 쓰므로 줄어드는 사람 수는 따로 세지 않는다.
+    /// </summary>
+    internal static OffDayPlan UnionPlan(ScheduleRequest request)
+    {
+        int staffCount = request.WorkingStaff.Count;
+        int teamCount = request.MonthTeams.Count;
+        var plans = FeasibleStages(request).Select(stage => RosterMath.PlanOffDays(request.Year, request.Month, staffCount, teamCount, stage)).ToList();
+        return new OffDayPlan(plans[0].Basis, plans.Min(plan => plan.Min), plans.Max(plan => plan.Max), plans.Min(plan => plan.Shortfall), true, 0);
     }
 
     /// <summary>
@@ -120,6 +144,49 @@ public static class RelaxationPlanner
 
         var plans = stages.Select(stage => RosterMath.PlanOffDays(request.Year, request.Month, staffCount, teamCount, stage)).ToList();
         return (plans.Min(plan => plan.Min), plans.Max(plan => plan.Max));
+    }
+
+    /// <summary>
+    /// 불러온 근무표가 휴무 기준 완화로 설명되는지 본다. 휴무 합계가 모자라 기준을 지킬 수 없는 달(규칙 검사기와 같은 직원과 팀으로 센다)에서만 추정하고,
+    /// 월요일과 금요일 모두에 M이 없으면 M 없애기, 휴무가 기준보다 적은 직원(한도 <see cref="RelaxationOptions.MaxOffDayLimit"/>일 이내)은 휴무 줄이기로 본다.
+    /// 합계가 모자라지 않거나, 줄임이 한도를 넘거나, M이 월·금 일부에만 없으면 그만큼은 추정하지 않으므로 규칙 검사기가 위반으로 알린다.
+    /// 추정한 완화는 저장된 정보에 기록하고 불러오기 안내에 알린다. 완화 없이 설명되면 <see cref="RosterRelaxation.None"/>이다.
+    /// </summary>
+    public static RosterRelaxation Infer(
+        int year,
+        int month,
+        IReadOnlyList<StaffMemberEntity> allStaff,
+        IReadOnlyDictionary<uint, Dictionary<int, string>> assignments,
+        IReadOnlyList<TeamEntity>? teamList)
+    {
+        var staff = StaffRoster.InRoster(allStaff, year, month, assignments.Keys);
+        Dictionary<int, string> DaysOf(uint id) => assignments.TryGetValue(id, out var days) ? days : [];
+        var teams = TeamRoster.ResolveSaved(teamList, allStaff, year, month, assignments.Keys);
+        if (staff.Count == 0 || RosterMath.PlanOffDays(year, month, staff.Count, teams.Count, RelaxationStage.None).Shortfall == 0)
+        {
+            return RosterRelaxation.None;
+        }
+
+        int days = DateTime.DaysInMonth(year, month);
+        var midDays = Enumerable.Range(1, days).Where(day => RosterMath.IsMidShiftDay(year, month, day)).ToList();
+        bool midRemoved = midDays.Count > 0 && staff.All(s => midDays.All(day => DaysOf(s.Id).GetValueOrDefault(day, ShiftCodes.Off) != ShiftCodes.Mid));
+
+        var reductions = new Dictionary<uint, int>();
+        if (RosterMath.PlanOffDays(year, month, staff.Count, teams.Count, new RelaxationStage(midRemoved, 0)).Shortfall > 0)
+        {
+            int basis = RosterMath.OffDayBasis(year, month);
+            foreach (var s in staff)
+            {
+                int cut = basis - DaysOf(s.Id).Values.Count(ShiftCodes.IsOff);
+                if (cut > 0 && cut <= RelaxationOptions.MaxOffDayLimit)
+                {
+                    reductions[s.Id] = cut;
+                }
+            }
+        }
+
+        var inferred = new RosterRelaxation(midRemoved, reductions, RelaxationOptions.MaxOffDayLimit);
+        return inferred.IsNone ? RosterRelaxation.None : inferred;
     }
 
     /// <summary>

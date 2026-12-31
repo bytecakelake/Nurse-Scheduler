@@ -167,7 +167,7 @@ public static class InfeasibilityDiagnostics
         int mids = RosterMath.MidShiftDays(request.Year, request.Month);
         int left = shortfall - mids - staffCount * limit;
         return $"[휴무 기준 완화로도 부족] {facts} 휴무 줄이기(한 사람당 최대 {limit}일)와 M 없애기({mids}회)를 모두 써도 {left}일이 모자랍니다. " +
-               "직원을 늘리거나 설정의 휴무 줄이기 한도를 늘려 주세요.";
+               (limit < RelaxationOptions.MaxOffDayLimit ? "직원을 늘리거나 설정의 휴무 줄이기 한도를 늘려 주세요." : "휴무 줄이기 한도가 이미 최대(3일)이므로 직원을 늘려 주세요.");
     }
 
     /// <summary>
