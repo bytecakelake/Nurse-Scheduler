@@ -212,7 +212,18 @@ internal static class TestRosters
     /// 흐름이 멈춘 것으로 보는 한도. 시험이 PC 속도에 기대지 않도록 정상으로 끝나는 시험은 이 한도에 닿지 않고,
     /// 닿으면 어딘가 영영 기다리는 것이므로 실패한다.
     /// </summary>
-    public static readonly TimeSpan Stalled = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan Stalled = ReadStalled();
+
+    /// <summary>
+    /// 감시 한도를 초 단위로 바꾸는 환경 변수. 멈춘 시험을 보고하는 회귀 시험(<c>UiWatchdogTests</c>)이 자식 프로세스에서만 줄여 쓴다.
+    /// 일반 실행에서는 설정하지 않는다. 정상 시험이 한도에 닿으면 실패하기 때문이다.
+    /// </summary>
+    internal const string StalledSecondsVariable = "NURSE_SCHEDULER_TEST_STALLED_SECONDS";
+
+    private static TimeSpan ReadStalled()
+        => double.TryParse(Environment.GetEnvironmentVariable(StalledSecondsVariable), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 0
+            ? TimeSpan.FromSeconds(seconds)
+            : TimeSpan.FromMinutes(5);
 
     // 대답을 기다리는 대화상자가 이만큼(20ms 간격 기준 5초) 살펴보는 동안 그대로이면 아무도 대답하지 않는 것으로 본다.
     internal const int UnansweredChecks = 250;

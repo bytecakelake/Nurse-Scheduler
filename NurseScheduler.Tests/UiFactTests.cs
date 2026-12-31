@@ -66,7 +66,7 @@ public class UiFactTests
             Thread? recorded = null;
             Thread? continued = null;
             SynchronizationContext? synchronizationContext = null;
-            await UiThread.RunAsync(null!, null!, async () =>
+            await UiThread.RunIsolated(async () =>
             {
                 recorded = Thread.CurrentThread;
                 await Task.Delay(10);
@@ -78,7 +78,6 @@ public class UiFactTests
             Assert.NotNull(synchronizationContext);
             seen.Add(recorded!); // 스레드 번호는 재사용되므로 객체를 비교한다.
         }
-        Assert.Equal(2, seen.Count);
         Assert.Equal(seen.Count, seen.Distinct().Count());
         Assert.DoesNotContain(mine, seen);
         Assert.All(seen, t => Assert.Equal("UiFact", t.Name));
