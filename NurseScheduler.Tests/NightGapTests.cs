@@ -603,7 +603,8 @@ public class NightGapTests
     {
         var request = Request(1, size, month: 1);
         request.LeaderNightDelegates = request.StaffMembers.Where(s => s.Role == NurseRole.General).Take(delegates).Select(s => s.Id).ToHashSet();
-        request.Options = new GenerationOptions { Workers = 8, FixedSeed = 1, FairnessBudget = 0.05 };
+        // 설정 검사는 작업자 수를 CPU 수 이하로만 받는다. 4코어 CI에서도 돌도록 CPU 수에 맞춘다.
+        request.Options = new GenerationOptions { Workers = Math.Min(8, Environment.ProcessorCount), FixedSeed = 1, FairnessBudget = 0.05 };
         return request;
     }
 
