@@ -6,6 +6,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NurseScheduler.Models;
+using NurseScheduler.Services.Scheduler;
 
 namespace NurseScheduler.ViewModels;
 
@@ -32,9 +33,18 @@ public enum GenerationCheckKind
     Info,
 }
 
-/// <summary>생성하기 전 확인 한 줄. <see cref="Fix"/>가 있으면 고칠 곳으로 가는 버튼이 붙는다.</summary>
+/// <summary>생성하기 전 확인 한 줄. <see cref="Fix"/>가 있으면 고칠 곳으로 가는 버튼이 붙고, <see cref="Advice"/>가 있으면 그 아래에 무엇을 얼마나 바꿀지 한 줄씩 보인다.</summary>
 public sealed record GenerationCheck(GenerationCheckKind Kind, string Title, string Detail, GenerateChoice? Fix, string? FixLabel)
 {
+    public IReadOnlyList<string> Advice { get; init; } = [];
+
+    public bool HasAdvice => Advice.Count > 0;
+
+    /// <summary>권고가 있는 마지막 확인 항목 바로 아래에 주의 문장을 한 번 보이기 위한 표시.</summary>
+    public bool ShowsDisclaimer { get; init; }
+
+    public string Disclaimer => PreCheckTexts.AdviceDisclaimer;
+
     public bool IsBlocking => Kind == GenerationCheckKind.Blocking;
 
     public bool IsWarning => Kind == GenerationCheckKind.Warning;
@@ -125,7 +135,7 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
         Replaces = replaces;
         _evaluate = evaluate;
         _relaxationMode = relaxationMode;
-        _checks = evaluate(nightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet(), IsRelaxAllowed);
+        _checks = MarkDisclaimer(evaluate(nightGroups.SelectMany(g => g.Members).Where(m => m.IsSelected).Select(m => m.StaffId).ToHashSet(), IsRelaxAllowed));
         OkSummary = okSummary;
         NightGroups = nightGroups;
         _setNightChoice = setNightChoice;
@@ -185,19 +195,38 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
     private readonly int _month;
     private IReadOnlyList<GenerationCheck> _checks;
 
+    // 주의 문장은 권고가 있는 마지막 확인 항목 바로 아래에 한 번만 보인다.
+    private static IReadOnlyList<GenerationCheck> MarkDisclaimer(IReadOnlyList<GenerationCheck> checks)
+    {
+        int last = -1;
+        for (int i = 0; i < checks.Count; i++)
+        {
+            if (checks[i].HasAdvice)
+            {
+                last = i;
+            }
+        }
+
+        return last < 0 ? checks : [.. checks.Select((c, i) => i == last ? c with { ShowsDisclaimer = true } : c)];
+    }
+
     public IReadOnlyList<GenerationCheck> Checks
     {
         get => _checks;
         private set
         {
-            _checks = value;
+            _checks = MarkDisclaimer(value);
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasChecks));
+            OnPropertyChanged(nameof(HasAdvice));
             OnPropertyChanged(nameof(Description));
         }
     }
 
     public bool HasChecks => Checks.Count > 0;
+
+    /// <summary>권고가 하나라도 있으면 권고가 답을 보장하지 않는다는 주의 문장을 한 번 보인다.</summary>
+    public bool HasAdvice => Checks.Any(c => c.HasAdvice);
 
     /// <summary>설정이 대화상자에서 켤 때만이라 완화 선택을 보인다.</summary>
     public bool ShowsRelaxChoice => _relaxationMode == RelaxationMode.DialogOnly;
@@ -281,5 +310,5 @@ public sealed class GenerateDialogViewModel : DialogContent<GenerateChoice>
     /// <summary>확인 항목의 고칠 곳으로 가는 버튼.</summary>
     public ICommand FixCommand { get; }
 
-    public override string? Description => Checks.Count == 0 ? null : string.Join(" ", Checks.Select(c => $"{c.Title} {c.Detail}"));
+    public override string? Description => Checks.Count == 0 ? null : string.Join(" ", Checks.Select(c => $"{c.Title} {c.Detail} {string.Join(" ", c.Advice)}".TrimEnd()));
 }

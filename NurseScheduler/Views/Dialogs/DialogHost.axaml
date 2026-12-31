@@ -32,15 +32,27 @@
                 <ItemsControl ItemsSource="{Binding Checks}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:GenerationCheck">
+                            <StackPanel>
                             <Border Classes="note" Classes.error="{Binding IsBlocking}" Classes.warn="{Binding IsWarning}" Margin="0,0,0,1">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap">
-                                        <Run Text="{Binding Title}" FontWeight="Bold" /><Run Text=" — " /><Run Text="{Binding Detail}" />
-                                    </TextBlock>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="4">
+                                        <TextBlock TextWrapping="Wrap">
+                                            <Run Text="{Binding Title}" FontWeight="Bold" /><Run Text=" — " /><Run Text="{Binding Detail}" />
+                                        </TextBlock>
+                                        <ItemsControl ItemsSource="{Binding Advice}" IsVisible="{Binding HasAdvice}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StringFormat='→ {0}'}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                     <Button Grid.Column="1" Classes="sm" Content="{Binding FixLabel}" IsVisible="{Binding HasFix}"
                                             Command="{Binding $parent[ItemsControl].((vm:GenerateDialogViewModel)DataContext).FixCommand}" CommandParameter="{Binding}" />
                                 </Grid>
                             </Border>
+                            <TextBlock Classes="sub" Margin="20,6,20,6" TextWrapping="Wrap" Text="{Binding Disclaimer}" IsVisible="{Binding ShowsDisclaimer}" />
+                            </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -328,7 +340,7 @@
                 <Border BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
                     <TextBlock Classes="title" Text="{Binding Current.Title}" TextWrapping="Wrap" LineHeight="26" />
                 </Border>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="BodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ContentControl Content="{Binding Current}" />
                 </ScrollViewer>
                 <Border Grid.Row="2" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,1,0,0" Padding="20,12">

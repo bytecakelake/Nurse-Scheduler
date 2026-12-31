@@ -24,7 +24,7 @@ public partial class DialogHost : UserControl
                     if (e.PropertyName == nameof(DialogHostViewModel.Current))
                     {
                         WatchButtons(host.Current);
-                        FocusInitialButton();
+                        FocusInitialButton(resetScroll: true);
                     }
                 };
             }
@@ -60,7 +60,7 @@ public partial class DialogHost : UserControl
         _watched?.Buttons.CollectionChanged += OnButtonsChanged;
     }
 
-    private void OnButtonsChanged(object? sender, NotifyCollectionChangedEventArgs e) => FocusInitialButton();
+    private void OnButtonsChanged(object? sender, NotifyCollectionChangedEventArgs e) => FocusInitialButton(resetScroll: false);
 
     private void EscapeKeyDown(object? sender, KeyEventArgs e)
     {
@@ -74,8 +74,10 @@ public partial class DialogHost : UserControl
     /// <summary>
     /// 대화상자가 새로 뜨면 내용이 정한 버튼에 포커스를 둔다. 키보드로 옮겨 온 것처럼 포커스 표시를 보여야 어디에 있는지 알 수 있다.
     /// 같은 대화상자에서 내용만 바뀌어도 새 내용의 버튼으로 옮긴다.
+    /// 대화상자가 새로 뜬 때는(<paramref name="resetScroll"/>) 아래 버튼에 포커스가 가며 본문이 아래로 밀리지 않도록 맨 위로 되돌려 첫 항목부터 보인다.
+    /// 고르는 동안 확인 항목이 다시 계산되어도 읽던 자리는 그대로다.
     /// </summary>
-    private void FocusInitialButton()
+    private void FocusInitialButton(bool resetScroll)
     {
         if (DataContext is not DialogHostViewModel { Current: { } content })
         {
@@ -97,6 +99,10 @@ public partial class DialogHost : UserControl
                 ?? buttons.FirstOrDefault(b => b.Tag is DialogButton { IsPrimary: true } && b.IsEffectivelyEnabled)
                 ?? buttons.FirstOrDefault(b => b.IsEffectivelyEnabled);
             target?.Focus(NavigationMethod.Tab);
+            if (resetScroll)
+            {
+                BodyScroll.Offset = default;
+            }
         }, DispatcherPriority.Loaded);
     }
 }

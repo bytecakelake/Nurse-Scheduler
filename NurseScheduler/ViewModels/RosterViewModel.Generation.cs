@@ -130,11 +130,14 @@ public partial class RosterViewModel
             var found = new List<GenerationCheck>();
             if (staff.Count < minimumStaff)
             {
-                found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, minimumStaff)), GenerateChoice.GoStaff, "직원으로"));
+                found.Add(new GenerationCheck(GenerationCheckKind.Blocking, "직원이 모자랍니다", ErrorTexts.Describe(GenerationErrors.TooFewStaff(staff.Count, minimumStaff)), GenerateChoice.GoStaff, "직원으로")
+                {
+                    Advice = [PreValidateAdvisor.TooFewStaff(staff.Count, minimumStaff).Text],
+                });
             }
 
             var probe = BuildRequest(year, month, staff, nightDelegates.ToHashSet(), Settings.Current.ToGenerationOptions(relaxThisTime: relax), RandomSeed);
-            found.AddRange(InfeasibilityDiagnostics.PreValidate(probe).Issues.Select(PreCheckIssue.Describe));
+            found.AddRange(InfeasibilityDiagnostics.PreValidateDetailed(probe).Issues.Select(PreCheckIssue.Describe));
             if (RelaxationTexts.Preview(probe) is { Length: > 0 } relaxing)
             {
                 found.Add(new GenerationCheck(GenerationCheckKind.Warning, "휴무 기준 완화", relaxing, null, null));

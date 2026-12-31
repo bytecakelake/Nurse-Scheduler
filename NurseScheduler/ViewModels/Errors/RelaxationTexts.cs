@@ -12,6 +12,9 @@ namespace NurseScheduler.ViewModels.Errors;
 /// </summary>
 public static class RelaxationTexts
 {
+    /// <summary>생성하기 대화상자의 완화 선택 줄 이름. 사전 점검 권고가 켜라고 알릴 때 같은 이름을 쓴다.</summary>
+    public const string RowName = "'휴무 기준과 연속 근무 한도 완화'";
+
     /// <summary>쓴 완화의 내용: 휴무가 줄어든 직원과 일수, M을 없앴는지, 5일 이상 연속 근무하는 직원과 가장 긴 연속 근무일. 완화가 없으면 빈 글이다.</summary>
     public static string Summary(int month, RosterRelaxation relaxation, Func<uint, string> nameOf) =>
         string.Join(", ", OffDayParts(month, relaxation, nameOf).Concat(RunParts(relaxation, nameOf)));

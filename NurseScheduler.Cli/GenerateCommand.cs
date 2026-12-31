@@ -75,7 +75,10 @@ internal static class GenerateCommand
         int minimum = 3 * monthTeams.Count;
         if (staff.Count < minimum)
         {
-            return c.Fail(GenerationErrors.TooFewStaff(staff.Count, minimum));
+            var failed = c.Fail(GenerationErrors.TooFewStaff(staff.Count, minimum));
+            term.Notice($"  권고: {PreValidateAdvisor.TooFewStaff(staff.Count, minimum).Text}");
+            term.Notice(PreCheckTexts.AdviceDisclaimer);
+            return failed;
         }
 
         var request = new ScheduleRequest
@@ -92,13 +95,13 @@ internal static class GenerateCommand
         };
 
         // 사전 점검: 앱처럼 풀기 전에 확실히 불가능한 조건을 알린다. 막히면 저장된 근무표를 바꾸겠느냐고 묻지 않는다.
-        var (isValid, issues) = InfeasibilityDiagnostics.PreValidate(request);
+        var (isValid, issues) = InfeasibilityDiagnostics.PreValidateDetailed(request);
         if (!isValid)
         {
             term.Notice($"{RosterIo.MonthText(year, month)} 근무표를 만들 수 있는 조건이 갖춰지지 않았습니다:");
-            foreach (string issue in issues)
+            foreach (string line in PreCheckTexts.CliLines(issues))
             {
-                term.Notice($"  - {issue}");
+                term.Notice(line);
             }
 
             term.Notice("직원과 희망 휴무를 앱에서 고친 뒤 다시 실행해 주세요. 휴무 기준과 연속 근무 4일 한도만 --relax나 앱 설정의 자동 완화로 낮출 수 있고, 다른 규칙은 완화하지 않습니다.");
