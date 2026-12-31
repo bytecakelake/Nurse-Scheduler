@@ -433,8 +433,7 @@ public class ReadFailureTests : IDisposable
     {
         SaveRoster(Month);
         var toast = new ToastViewModel();
-        var vm = new WantedOffViewModel(_db, new ShiftColorsViewModel(_db), new SettingsViewModel(_db), toast);
-        vm.ShowMonth(Year, Month);
+        var vm = NewWantedOffPage(toast);
         Assert.NotEmpty(vm.WantedOffRows);
         Assert.True(vm.HasRoster);
         _db.UnreadableWantedOffs.Add(Month);
@@ -456,6 +455,49 @@ public class ReadFailureTests : IDisposable
         Assert.False(vm.IsUnread);
         Assert.NotEmpty(vm.WantedOffRows);
         Assert.Equal("칸을 누르면 바로 저장됩니다. 바꾸면 재생성해야 합니다", vm.Hint);
+    }
+
+    private WantedOffViewModel NewWantedOffPage(ToastViewModel? toast = null)
+    {
+        var vm = new WantedOffViewModel(_db, new ShiftColorsViewModel(_db), new SettingsViewModel(_db), toast);
+        vm.ShowMonth(Year, Month);
+        return vm;
+    }
+
+    [UiFact]
+    public void WantedOffPage_SteppingBetweenUnreadMonths_TheBoundHintFollowsTheMonth()
+    {
+        var vm = NewWantedOffPage();
+        _db.UnreadableWantedOffs.Add(Month);
+        _db.UnreadableWantedOffs.Add(Month + 1);
+        vm.LoadMonth();
+        Assert.True(vm.IsUnread);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        vm.StepMonthCommand.Execute(1); // 읽지 못한 5월에서 읽지 못한 6월로 간다. 읽지 못함 상태는 그대로다.
+
+        Assert.True(vm.IsUnread);
+        Assert.Contains(nameof(WantedOffViewModel.Hint), raised); // 화면의 안내가 다시 그려진다.
+        Assert.Equal($"{Month + 1}월 희망 휴무를 읽지 못했습니다. 다른 달로 갔다가 다시 열어 주세요", vm.Hint);
+    }
+
+    [UiFact]
+    public void WantedOffPage_ACellKeptFromBeforeTheFailedReload_DoesNotSaveWhileUnread()
+    {
+        var toast = new ToastViewModel();
+        var vm = NewWantedOffPage(toast);
+        var kept = vm.WantedOffRows[0].Cells[4]; // 읽기에 실패하기 전에 받아 둔 칸(예: 화면이 아직 들고 있는 명령).
+        Assert.False(kept.IsWantedOff);
+        _db.UnreadableWantedOffs.Add(Month);
+        vm.LoadMonth();
+        Assert.True(vm.IsUnread);
+        _db.UnreadableWantedOffs.Clear();
+
+        kept.ToggleCommand.Execute(null);
+
+        Assert.False(kept.IsWantedOff);
+        Assert.Empty(_db.GetWantedOffs(Year, Month)); // 읽지 못한 달에는 신청을 넣지 않는다.
     }
 
     [UiFact]

@@ -77,6 +77,7 @@ public partial class WantedOffViewModel : ViewModelBase
     private int _selectedYear;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Hint))] // 읽지 못했다는 안내에 달이 들어간다.
     private int _selectedMonth;
 
     [ObservableProperty]
@@ -248,6 +249,12 @@ public partial class WantedOffViewModel : ViewModelBase
     /// </summary>
     internal bool Save(WantedOffCellViewModel cell, bool wanted)
     {
+        // 읽지 못한 달에는 칸이 없다. 그 전에 받아 둔 칸이 눌려도 저장된 값을 모르므로 저장하지 않는다. 안내 자리가 이유를 보인다.
+        if (IsUnread)
+        {
+            return false;
+        }
+
         try
         {
             if (wanted)
