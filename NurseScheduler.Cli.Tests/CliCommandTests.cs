@@ -871,7 +871,7 @@ public class CliCommandTests
         // 마지막 안내는 결과여야 한다(오래된 진행 줄이 결과 뒤에 이어서 남으면 안 된다).
         Assert.Contains("더 공정한 근무표를 찾는 중", errors, StringComparison.Ordinal);
         Assert.DoesNotContain("멈추는 중입니다", errors, StringComparison.Ordinal);
-        string[] lines = [.. errors.Split('\n').Where(line => line.Length > 0)];
+        string[] lines = [.. errors.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0)];
         Assert.Equal("생성을 취소했습니다. 바뀐 것은 없습니다.", lines[^1]);
         Assert.Empty(cli.Saved(2026, 5));
     }
