@@ -240,6 +240,19 @@ public class NightTenureTests
         Assert.Equal(6, RosterIssueFinder.MaxSpread(2026, 6, staff, [new() { Id = 1, Name = "1팀" }, new() { Id = 2, Name = "2팀" }], roster));
     }
 
+    [Fact]
+    public void MaxSpread_OfASavedRoster_DoesNotCompareAnEqualTenureNonLeaderWithoutNights()
+    {
+        // 같은 근속의 2번(밤 7회)과 3번(밤 0회): 저장된 근무표는 밤 근무가 1회 이상인 사람만 추가 밤 근무자로 보므로 2번 혼자라 비교 그룹이 없다.
+        // 리더가 아닌 모든 직원을 밤 근무자로 보면 7회 차이가 난다.
+        var staff = Staff();
+        staff[1].TenureMonths = 24;
+        staff[2].TenureMonths = 24;
+        var roster = Roster(staff, 30, (2, [1, 2, 3, 6, 7, 8, 11]));
+
+        Assert.Equal(0, RosterIssueFinder.MaxSpread(2026, 6, staff, [new() { Id = 1, Name = "1팀" }, new() { Id = 2, Name = "2팀" }], roster));
+    }
+
     // ---- 규칙 검사기 ----
 
     private static Dictionary<uint, Dictionary<int, string>> Roster(List<StaffMemberEntity> staff, int days, params (uint Id, int[] NightDays)[] nights)
