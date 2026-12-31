@@ -72,9 +72,10 @@ public sealed class DiagnosticLog : IDisposable
         Func<DateTimeOffset>? now = null,
         Func<int>? retryDelay = null,
         Action<string>? delete = null,
-        int maintenanceMs = 60_000)
+        int maintenanceMs = 60_000,
+        Action<string>? beforeFileOpen = null)
     {
-        _store = new DiagnosticFileStore(folder, maxFileBytes, maxTotalBytes, retryDelay, delete);
+        _store = new DiagnosticFileStore(folder, maxFileBytes, maxTotalBytes, retryDelay, delete, beforeFileOpen);
         _now = now ?? _now;
         _maintenanceMs = maintenanceMs;
     }

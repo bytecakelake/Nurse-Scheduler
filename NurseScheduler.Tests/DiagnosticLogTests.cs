@@ -808,6 +808,36 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Equal(500, new FileInfo(active).Length);
     }
 
+    [Fact]
+    public void FailedNextFileCreationCannotGrowFullFileAndReportsTheDroppedLine()
+    {
+        Directory.CreateDirectory(_folder);
+        string active = Path.Combine(_folder, DiagnosticFileStore.ActiveName);
+        string next = Path.Combine(_folder, "diagnostic-v2_00000001.log");
+        File.WriteAllText(active, new string('x', 500));
+        bool failCreation = true;
+        using var log = new DiagnosticLog(_folder, maxFileBytes: 500, now: () => Moment, retryDelay: () => 0,
+            beforeFileOpen: path =>
+            {
+                if (path == next && failCreation)
+                    throw new IOException("다음 파일을 만들 수 없습니다.");
+            });
+
+        log.Info("blocked");
+        Assert.True(log.Flush());
+        Assert.Equal(500, new FileInfo(active).Length);
+        Assert.False(File.Exists(next));
+
+        failCreation = false;
+        log.Info("resumed");
+        Assert.True(log.Flush());
+        Assert.Equal(500, new FileInfo(active).Length);
+        string recovered = File.ReadAllText(next);
+        Assert.Contains(" INFO resumed ", recovered);
+        Assert.Contains(" WARN log.dropped ", recovered);
+        Assert.Contains(" queue=0 write=1", recovered);
+    }
+
     [WindowsFact]
     public void ASharingViolationDuringRollingNeverAppendsToTheFullFile()
     {

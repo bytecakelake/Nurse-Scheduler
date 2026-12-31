@@ -14,7 +14,8 @@ namespace NurseScheduler.Services.Logging;
 
 /// <summary>NLog에 쓰기, 롤링, 재시도를 맡기고 새 파일과 2.0.0 파일을 하나의 보관 한도로 정리합니다.</summary>
 internal sealed partial class DiagnosticFileStore(
-    string folder, int maxFileBytes, int maxTotalBytes, Func<int>? retryDelay, Action<string>? delete)
+    string folder, int maxFileBytes, int maxTotalBytes, Func<int>? retryDelay, Action<string>? delete,
+    Action<string>? beforeFileOpen = null)
 {
     internal const string ActiveName = "diagnostic-v2.log";
     private const int RetentionDays = 365;
@@ -92,7 +93,7 @@ internal sealed partial class DiagnosticFileStore(
     private LogFactory Open(out RetryingTargetWrapper sink)
     {
         string file = Path.Combine(_folder, ActiveName);
-        var target = new CappedFileTarget(maxFileBytes)
+        var target = new CappedFileTarget(maxFileBytes, beforeFileOpen)
         {
             Name = "diagnostic-file",
             FileName = Layout.FromMethod(_ => file),
@@ -128,10 +129,13 @@ internal sealed partial class DiagnosticFileStore(
 
     // NLog 6.2.2가 롤링 중 IOException을 만나 기존 파일을 다시 열어도, 가득 찬 파일에는 덧붙이지 않습니다.
     // 파일 열기와 다음 파일명 선택, 쓰기 재시도는 NLog가 맡습니다.
-    private sealed class CappedFileTarget(long limit) : FileTarget
+    private sealed class CappedFileTarget(long limit, Action<string>? beforeFileOpen) : FileTarget
     {
-        protected override Stream CreateFileStream(string filePath, int bufferSize) =>
-            new CappedStream(base.CreateFileStream(filePath, bufferSize), limit);
+        protected override Stream CreateFileStream(string filePath, int bufferSize)
+        {
+            beforeFileOpen?.Invoke(filePath);
+            return new CappedStream(base.CreateFileStream(filePath, bufferSize), limit);
+        }
     }
 
     private sealed class CappedStream(Stream stream, long limit) : Stream
