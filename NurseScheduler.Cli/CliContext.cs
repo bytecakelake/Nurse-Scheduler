@@ -225,7 +225,7 @@ internal sealed record InputSnapshot(
     List<string> TeamNames,
     List<(uint StaffId, int Day, string Shift)> Wanted,
     List<(uint StaffId, int Day, string Shift)> NextMonthWanted,
-    List<(uint StaffId, int Work, int Nights, int OffAfter, bool OffOnly, string Last4)> Carryover)
+    List<(uint StaffId, int Work, int Nights, int OffAfter, bool OffOnly, bool LastDayKnown, string Last4)> Carryover)
 {
     public static InputSnapshot FromRequest(ScheduleRequest request)
     {
@@ -266,7 +266,7 @@ internal sealed record InputSnapshot(
             [.. wanted.Where(w => w.Year == following.Year && w.Month == following.Month && w.Day >= 1 && w.Day <= CpSatSolverSettings.LookaheadDays && nextWorking.Contains(w.StaffMemberId))
                 .Select(w => (w.StaffMemberId, w.Day, w.ShiftCode)).Order()],
             [.. carryover.Where(p => ids.Contains(p.Key))
-                .Select(p => (p.Key, p.Value.ConsecutiveWorkDaysAtMonthEnd, p.Value.ConsecutiveNightsAtMonthEnd, p.Value.OffDaysAfterLastNightAtMonthEnd, p.Value.OffOnlySinceLastNightAtMonthEnd, string.Join(",", p.Value.Last4DaysShifts)))
+                .Select(p => (p.Key, p.Value.ConsecutiveWorkDaysAtMonthEnd, p.Value.ConsecutiveNightsAtMonthEnd, p.Value.OffDaysAfterLastNightAtMonthEnd, p.Value.OffOnlySinceLastNightAtMonthEnd, p.Value.HasKnownPreviousMonthLastDay, string.Join(",", p.Value.Last4DaysShifts)))
                 .Order()]);
     }
 

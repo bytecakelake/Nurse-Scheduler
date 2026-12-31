@@ -576,7 +576,7 @@ public class CpSatSchedulerEngine
         foreach (var s in request.WorkingStaff.Where(s => s.Role != NurseRole.Leader && request.LeaderNightDelegates.Contains(s.Id)))
         {
             bool knownPrevious = request.Carryover.TryGetValue(s.Id, out var carry);
-            int firstDay = knownPrevious && carry!.ConsecutiveNightsAtMonthEnd == 0 ? 1 : 2;
+            int firstDay = knownPrevious && carry!.HasKnownPreviousMonthLastDay && carry.ConsecutiveNightsAtMonthEnd == 0 ? 1 : 2;
             for (int d = firstDay; d < built.DaysInMonth; d++)
             {
                 var single = built.Model.NewBoolVar($"single_night_{s.Id}_{d}");

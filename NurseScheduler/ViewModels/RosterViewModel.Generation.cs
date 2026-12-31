@@ -461,6 +461,15 @@ public partial class RosterViewModel
     /// <summary>저장하지 못한 만든 결과. 입력이 바뀌지 않았는지 다시 확인한 뒤에야 다시 저장한다.</summary>
     private sealed record KeptResult(ScheduleRequest Request, Dictionary<uint, Dictionary<int, string>> Assignments, SavedRosterInfoEntity Info, DatabaseService.RosterRevision Expected, RosterRelaxation Relaxation);
 
+    private static bool IsSameCarryover(IReadOnlyDictionary<uint, PreviousMonthCarryover> a, IReadOnlyDictionary<uint, PreviousMonthCarryover> b) =>
+        a.Count == b.Count && b.All(pair => a.TryGetValue(pair.Key, out var old) &&
+            old.HasKnownPreviousMonthLastDay == pair.Value.HasKnownPreviousMonthLastDay &&
+            old.ConsecutiveWorkDaysAtMonthEnd == pair.Value.ConsecutiveWorkDaysAtMonthEnd &&
+            old.ConsecutiveNightsAtMonthEnd == pair.Value.ConsecutiveNightsAtMonthEnd &&
+            old.OffDaysAfterLastNightAtMonthEnd == pair.Value.OffDaysAfterLastNightAtMonthEnd &&
+            old.OffOnlySinceLastNightAtMonthEnd == pair.Value.OffOnlySinceLastNightAtMonthEnd &&
+            old.Last4DaysShifts.SequenceEqual(pair.Value.Last4DaysShifts));
+
     // 저장할 값 자체를 검사한다. 최초 저장과 재시도 모두 저장 트랜잭션의 쓰기 잠금 안에서 현재 이월 등 입력을 읽는다.
     private AppError? SaveGenerated(KeptResult kept)
     {
@@ -469,12 +478,7 @@ public partial class RosterViewModel
         {
             var carryover = _databaseService.GetCarryover(request.Year, request.Month, request.StaffMembers);
             var changed = ChangedInputSince(request, feasible: true);
-            if (carryover.Any(pair => !request.Carryover.TryGetValue(pair.Key, out var old) ||
-                old.ConsecutiveWorkDaysAtMonthEnd != pair.Value.ConsecutiveWorkDaysAtMonthEnd ||
-                old.ConsecutiveNightsAtMonthEnd != pair.Value.ConsecutiveNightsAtMonthEnd ||
-                old.OffDaysAfterLastNightAtMonthEnd != pair.Value.OffDaysAfterLastNightAtMonthEnd ||
-                old.OffOnlySinceLastNightAtMonthEnd != pair.Value.OffOnlySinceLastNightAtMonthEnd ||
-                !old.Last4DaysShifts.SequenceEqual(pair.Value.Last4DaysShifts)))
+            if (!IsSameCarryover(request.Carryover, carryover))
             {
                 changed |= GenerationErrors.ChangedInput.Carryover;
             }

@@ -952,6 +952,24 @@ public class CliCommandTests
     }
 
     [Fact]
+    public void Import_LastDayKnownChangesWhileAsking_RefusesSave()
+    {
+        using var cli = new CliHarness();
+        Assert.Equal(ExitCode.Ok, cli.Run("generate", Month).Code);
+        string file = Path.Combine(cli.Folder, "out.xlsx");
+        Assert.Equal(ExitCode.Ok, cli.Run("export", Month, file).Code);
+        var before = cli.Revision(2026, 5);
+        var (code, term) = cli.RunAfterAction("y", () =>
+        {
+            using var other = cli.Open();
+            other.ReplaceSavedSchedule(2026, 4, new() { [1] = new() { [30] = ShiftCodes.Off } });
+        }, "import", Month, file);
+        Assert.Equal(ExitCode.Failed, code);
+        Assert.Contains("전월 말 근무", term.Errors);
+        Assert.Equal(before, cli.Revision(2026, 5));
+    }
+
+    [Fact]
     public void Import_WantedOffRemovedWhileAsking_DoesNotSaveTheStaleRoster()
     {
         using var cli = new CliHarness();

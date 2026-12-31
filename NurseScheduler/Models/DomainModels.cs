@@ -266,6 +266,9 @@ public class PreviousMonthCarryover
 {
     public uint StaffMemberId { get; set; }
 
+    /// <summary>전월 마지막 날의 근무가 저장된 근무표에 실제로 있는지 여부.</summary>
+    public bool HasKnownPreviousMonthLastDay { get; set; }
+
     /// <summary>
     /// Shifts on the last 4 days of previous month (index 0 = D-3, 1 = D-2, 2 = D-1, 3 = D-0 / last day)
     /// </summary>

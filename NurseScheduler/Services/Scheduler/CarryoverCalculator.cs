@@ -16,7 +16,7 @@ public static class CarryoverCalculator
     {
         string ShiftOn(int day) => previousMonth.TryGetValue(day, out var code) ? code : ShiftCodes.Off;
 
-        var carryover = new PreviousMonthCarryover { StaffMemberId = staffId };
+        var carryover = new PreviousMonthCarryover { StaffMemberId = staffId, HasKnownPreviousMonthLastDay = previousMonth.ContainsKey(previousMonthDays) };
 
         for (int d = Math.Max(1, previousMonthDays - 3); d <= previousMonthDays; d++)
         {

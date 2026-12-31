@@ -1,4 +1,7 @@
 using System.Linq;
+using System;
+using System.IO;
+using NurseScheduler.Services;
 using System.Collections.Generic;
 using Google.OrTools.Sat;
 using NurseScheduler.Models;
@@ -36,7 +39,7 @@ public class NightPairPreferenceTests
     [InlineData("0000001", true, 0, 0)]
     public void SingletonPenaltyCountsOnlyKnownCompleteBlocks(string pattern, bool knownCarry, int priorNights, int expected)
     {
-        var (model, nights, _) = MakeModel(knownCarry ? new PreviousMonthCarryover { ConsecutiveNightsAtMonthEnd = priorNights } : null);
+        var (model, nights, _) = MakeModel(knownCarry ? new PreviousMonthCarryover { HasKnownPreviousMonthLastDay = true, ConsecutiveNightsAtMonthEnd = priorNights } : null);
         for (int i = 0; i < nights.Length; i++) model.Add(nights[i] == (pattern[i] == '1' ? 1 : 0));
         var solver = new CpSolver { StringParameters = "num_workers:1" };
         Assert.Equal(CpSolverStatus.Optimal, solver.Solve(model));
@@ -55,6 +58,28 @@ public class NightPairPreferenceTests
         Assert.Equal(CpSolverStatus.Optimal, solver.Solve(model));
         Assert.True(solver.BooleanValue(nights[2]));
         Assert.False(solver.BooleanValue(nights[4]));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("OFF", true)]
+    [InlineData("N", false)]
+    public void SavedPreviousMonthControlsDayOnePenalty(string? previousLastDay, bool expectDayOnePenalty)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"night-preference-{Guid.NewGuid()}.db");
+        try
+        {
+            using var db = TestRosters.OpenWithStaff(path);
+            var staff = db.GetAllStaff().First(s => s.Role == NurseRole.General);
+            if (previousLastDay is not null)
+                db.ReplaceSavedSchedule(2026, 4, new() { [staff.Id] = new() { [30] = previousLastDay } });
+            var carry = db.GetCarryover(2026, 5, [staff])[staff.Id];
+            var request = new ScheduleRequest { Year = 2026, Month = 5, StaffMembers = [staff], LeaderNightDelegates = [staff.Id], Carryover = new() { [staff.Id] = carry } };
+            var proto = CpSatSchedulerEngine.BuildPhaseModels(request, 0).Fairness.Model.Model;
+            Assert.Equal(expectDayOnePenalty, proto.Variables.Any(v => v.Name == $"single_night_{staff.Id}_1"));
+            if (previousLastDay == "N") Assert.Equal(1, carry.ConsecutiveNightsAtMonthEnd);
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

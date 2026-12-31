@@ -1176,6 +1176,34 @@ public class AutoSaveTests : IDisposable
         Assert.False(vm.HasKeptResult);
     }
 
+    [UiFact]
+    public async Task ConcurrentMonth_OnlyLastDayKnownChanging_DiscardsGeneratedResult()
+    {
+        using var other = new DatabaseService(_dbPath);
+        var (vm, gen, old, flow, _) = await RunningOverSavedRosterAsync();
+        uint worker = _db.GetAllStaff().First().Id;
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Off } });
+        gen.Let();
+        await Within(flow, vm);
+        Assert.Equal(old, Saved());
+        Assert.Contains("전월", vm.StatusMessage);
+    }
+
+    [UiFact]
+    public async Task Import_OnlyLastDayKnownChanging_RefusesSave()
+    {
+        var (vm, _, old) = await WithSavedRosterAsync();
+        using var other = new DatabaseService(_dbPath);
+        var importing = vm.ImportFromExcelCommand.ExecuteAsync(ExportedAlternative());
+        await TestRosters.WaitUntil(() => vm.Dialog.Current is ImportDialogViewModel, vm.Dialog);
+        uint worker = _db.GetAllStaff().First().Id;
+        other.ReplaceSavedSchedule(Year, Month - 1, new() { [worker] = new() { [30] = ShiftCodes.Off } });
+        ((ImportDialogViewModel)vm.Dialog.Current!).Save();
+        await Within(importing, vm);
+        Assert.Equal(old, Saved());
+        Assert.Contains("전월", vm.StatusMessage);
+    }
+
     // ---- 불러오기 ------------------------------------------------------------------------------------------------
 
     [UiFact]

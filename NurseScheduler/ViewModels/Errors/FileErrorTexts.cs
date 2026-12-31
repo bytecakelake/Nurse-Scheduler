@@ -66,5 +66,10 @@ public static class FileErrorTexts
             names.Add(("희망 휴무", "가"));
         }
 
+        if (changed.HasFlag(GenerationErrors.ChangedInput.Carryover))
+        {
+            names.Add(("전월 말 근무", "가"));
+        }
+
         return $"불러오는 동안 {string.Join(", ", names.Select(n => n.Name))}{names[^1].Josa} 바뀌어 저장하지 않았습니다. 다시 불러와 주세요.";
     }}
