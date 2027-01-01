@@ -183,6 +183,42 @@ public class WantedOffPageTests : IDisposable
     }
 
     [Fact]
+    public void ACellKeptFromAnotherMonth_SavesNothingIntoEitherMonth()
+    {
+        var vm = New();
+        vm.ShowMonth(Year, Month - 1); // 4월
+        var kept = vm.WantedOffRows[0].Cells[9]; // 4월 10일. 화면이 다시 그려지기 전에 받아 둔 칸과 같다.
+        Assert.False(kept.IsWantedOff);
+
+        vm.StepMonthCommand.Execute(1); // 5월로 간다.
+        kept.ToggleCommand.Execute(null);
+
+        Assert.Empty(_db.GetWantedOffs(Year, Month)); // 지금 보이는 5월에 넣지 않는다.
+        Assert.Empty(_db.GetWantedOffs(Year, Month - 1)); // 4월에도 넣지 않는다(칸이 보이지 않는 달이다).
+        Assert.False(kept.IsWantedOff);
+        Assert.False(vm.WantedOffRows[0].Cells[9].IsWantedOff);
+    }
+
+    [Fact]
+    public void ACellKeptFromTheSameMonthOfAnotherYear_DoesNotRemoveTheShownRequest()
+    {
+        uint staffId = _db.GetAllStaff().First().Id;
+        _db.SetWantedOff(staffId, Year, 12, 10);
+        _db.SetWantedOff(staffId, Year + 1, 12, 10);
+        var vm = New();
+        vm.ShowMonth(Year, 12);
+        var kept = vm.WantedOffRows.Single(r => r.Staff.Id == staffId).Cells[9]; // 2026년 12월 10일, 신청함
+        Assert.True(kept.IsWantedOff);
+
+        vm.ShowMonth(Year + 1, 12); // 달은 같고 해만 다르다.
+        kept.ToggleCommand.Execute(null);
+
+        Assert.Single(_db.GetWantedOffs(Year + 1, 12)); // 지금 보이는 해의 신청을 지우지 않는다.
+        Assert.Single(_db.GetWantedOffs(Year, 12));
+        Assert.True(kept.IsWantedOff);
+    }
+
+    [Fact]
     public void TheMainViewModelShareItsToastWithThePage()
     {
         var main = new MainViewModel(() => { }, _db, generate: TestRosters.Generate);

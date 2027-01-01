@@ -19,15 +19,23 @@ public partial class WantedOffCellViewModel : ObservableObject
     private readonly WantedOffViewModel _owner;
 
     public uint StaffId { get; }
+
+    /// <summary>이 칸을 만든 달. 화면이 다른 달로 옮겨 간 뒤에 남은 칸이 눌려도 지금 보이는 달에 저장하지 않으려고 기억한다.</summary>
+    public int Year { get; }
+
+    public int Month { get; }
+
     public int Day { get; }
 
     [ObservableProperty]
     private bool _isWantedOff;
 
-    public WantedOffCellViewModel(WantedOffViewModel owner, uint staffId, int day, bool isWantedOff)
+    public WantedOffCellViewModel(WantedOffViewModel owner, uint staffId, int year, int month, int day, bool isWantedOff)
     {
         _owner = owner;
         StaffId = staffId;
+        Year = year;
+        Month = month;
         Day = day;
         _isWantedOff = isWantedOff;
     }
@@ -64,7 +72,7 @@ public sealed class WantedOffRowViewModel
         int daysInMonth = DateTime.DaysInMonth(year, month);
         Cells = new ObservableCollection<WantedOffCellViewModel>(
             Enumerable.Range(1, daysInMonth).Select(day =>
-                new WantedOffCellViewModel(owner, staff.Id, day, selectedDays.Contains((staff.Id, day)))));
+                new WantedOffCellViewModel(owner, staff.Id, year, month, day, selectedDays.Contains((staff.Id, day)))));
     }
 }
 
@@ -251,6 +259,13 @@ public partial class WantedOffViewModel : ViewModelBase
     {
         // 읽지 못한 달에는 칸이 없다. 그 전에 받아 둔 칸이 눌려도 저장된 값을 모르므로 저장하지 않는다. 안내 자리가 이유를 보인다.
         if (IsUnread)
+        {
+            return false;
+        }
+
+        // 다른 달을 보일 때 만든 칸이다(달을 옮기기 전에 받아 둔 칸). 지금 보이는 달에 넣으면 누른 적 없는 날이 신청되고,
+        // 그 칸의 달에 넣으면 보이지 않는 달이 바뀌므로 어느 쪽에도 저장하지 않는다. 칸은 그대로 둔다.
+        if ((cell.Year, cell.Month) != (SelectedYear, SelectedMonth))
         {
             return false;
         }
